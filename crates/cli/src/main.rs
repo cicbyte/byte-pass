@@ -1,5 +1,7 @@
 //! byte-pass CLI：密码管理器命令行工具
 
+mod tui;
+
 use clap::{Parser, Subcommand};
 use byte_pass_core::{commands, vault, model, Result};
 
@@ -346,9 +348,7 @@ fn main() -> Result<()> {
         }
 
         Commands::Tui => {
-            // TODO: 实现 TUI 界面
-            eprintln!("TUI 功能尚未实现");
-            std::process::exit(1);
+            tui::run().map_err(|e| byte_pass_core::Error::Vault(e.to_string()))?;
         }
 
         Commands::Check { query } => {
