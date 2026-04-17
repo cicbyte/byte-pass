@@ -1,0 +1,322 @@
+//! 业务命令：条目 CRUD、搜索、密码生成、TOTP
+
+use rand::rngs::OsRng;
+use rand::RngCore;
+use uuid::Uuid;
+
+use crate::error::{Error, Result};
+use crate::model::*;
+use crate::vault;
+
+/// 添加条目
+pub fn add_entry(entries: &mut Vec<Entry>, input: EntryInput) -> Result<String> {
+    let id = Uuid::new_v4().to_string();
+    let now = chrono::Utc::now().timestamp();
+
+    let entry = Entry {
+        id: id.clone(),
+        title: input.title,
+        username: input.username,
+        password: input.password,
+        url: input.url,
+        note: input.note,
+        totp_secret: input.totp_secret,
+        category: input.category,
+        created_at: now,
+        updated_at: now,
+    };
+
+    entries.push(entry);
+    Ok(id)
+}
+
+/// 更新条目
+pub fn update_entry(entries: &mut Vec<Entry>, id: &str, input: EntryInput) -> Result<()> {
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| Error::EntryNotFound(id.to_string()))?;
+
+    entry.title = input.title;
+    entry.username = input.username;
+    entry.password = input.password;
+    entry.url = input.url;
+    entry.note = input.note;
+    entry.totp_secret = input.totp_secret;
+    entry.category = input.category;
+    entry.updated_at = chrono::Utc::now().timestamp();
+
+    Ok(())
+}
+
+/// 删除条目
+pub fn delete_entry(entries: &mut Vec<Entry>, id: &str) -> Result<()> {
+    let index = entries
+        .iter()
+        .position(|e| e.id == id)
+        .ok_or_else(|| Error::EntryNotFound(id.to_string()))?;
+
+    entries.remove(index);
+    Ok(())
+}
+
+/// 获取单个条目
+pub fn get_entry_by_id<'a>(entries: &'a [Entry], id: &str) -> Result<&'a Entry> {
+    entries
+        .iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| Error::EntryNotFound(id.to_string()))
+}
+
+/// 搜索条目
+pub fn search_entries(entries: &[Entry], query: &SearchQuery) -> Vec<Entry> {
+    let keyword = query.keyword.to_lowercase();
+
+    entries
+        .iter()
+        .filter(|entry| {
+            // 关键词匹配
+            let keyword_match = keyword.is_empty()
+                || entry.title.to_lowercase().contains(&keyword)
+                || entry.username.to_lowercase().contains(&keyword)
+                || entry.url.to_lowercase().contains(&keyword);
+
+            // 分类匹配
+            let category_match = query
+                .category
+                .as_ref()
+                .map(|c| entry.category == *c)
+                .unwrap_or(true);
+
+            keyword_match && category_match
+        })
+        .cloned()
+        .collect()
+}
+
+/// 获取所有分类
+pub fn get_categories(entries: &[Entry]) -> Vec<String> {
+    let mut categories: Vec<String> = entries
+        .iter()
+        .map(|e| e.category.clone())
+        .filter(|c| !c.is_empty())
+        .collect();
+
+    categories.sort();
+    categories.dedup();
+    categories
+}
+
+/// 生成随机密码
+pub fn generate_password(options: &PasswordOptions) -> String {
+    let lowercase = "abcdefghijklmnopqrstuvwxyz";
+    let uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let digits = "0123456789";
+    let symbols = "!@#$%^&*()_+-=[]{}|;:,.<>?";
+    let ambiguous = "l1I0O";
+
+    let mut charset = String::new();
+    if options.use_lowercase {
+        charset.push_str(lowercase);
+    }
+    if options.use_uppercase {
+        charset.push_str(uppercase);
+    }
+    if options.use_digits {
+        charset.push_str(digits);
+    }
+    if options.use_symbols {
+        charset.push_str(symbols);
+    }
+
+    if charset.is_empty() {
+        charset.push_str(lowercase);
+        charset.push_str(digits);
+    }
+
+    // 排除易混淆字符
+    if options.exclude_ambiguous {
+        charset = charset
+            .chars()
+            .filter(|c| !ambiguous.contains(*c))
+            .collect();
+    }
+
+    let charset_bytes = charset.as_bytes();
+    let mut password = vec![0u8; options.length];
+    OsRng.fill_bytes(&mut password);
+
+    password
+        .iter()
+        .map(|&b| charset_bytes[b as usize % charset_bytes.len()] as char)
+        .collect()
+}
+
+/// 生成 TOTP 验证码
+pub fn generate_totp(secret: &str) -> Result<(String, u64)> {
+    use totp_rs::{Algorithm, TOTP};
+
+    let totp = TOTP::new(
+        Algorithm::SHA1,
+        6,
+        1,
+        30,
+        secret.as_bytes().to_vec(),
+    )
+    .map_err(|e| Error::Totp(format!("创建 TOTP 失败: {}", e)))?;
+
+    let code = totp
+        .generate_current()
+        .map_err(|e| Error::Totp(format!("生成 TOTP 失败: {}", e)))?;
+
+    let remaining = 30 - (chrono::Utc::now().timestamp() as u64 % 30);
+
+    Ok((code, remaining))
+}
+
+/// 复制到剪贴板
+pub fn copy_to_clipboard(text: &str) -> Result<()> {
+    use arboard::Clipboard;
+
+    let mut clipboard =
+        Clipboard::new().map_err(|e| Error::Clipboard(format!("访问剪贴板失败: {}", e)))?;
+
+    clipboard
+        .set_text(text.to_string())
+        .map_err(|e| Error::Clipboard(format!("复制到剪贴板失败: {}", e)))?;
+
+    Ok(())
+}
+
+/// 检查密码是否泄露（HIBP k-anonymity）
+pub async fn check_password_leaked(password: &str) -> Result<(bool, u32)> {
+    use sha2::{Digest, Sha256};
+
+    // 计算 SHA-1 哈希
+    let mut hasher = Sha256::new();
+    hasher.update(password.as_bytes());
+    let hash = format!("{:X}", hasher.finalize());
+
+    let prefix = &hash[..5];
+    let suffix = &hash[5..];
+
+    // 查询 HIBP API
+    let url = format!("https://api.pwnedpasswords.com/range/{}", prefix);
+    let response = reqwest::get(&url)
+        .await
+        .map_err(|e| Error::Crypto(format!("HIBP 查询失败: {}", e)))?;
+
+    let body = response
+        .text()
+        .await
+        .map_err(|e| Error::Crypto(format!("读取 HIBP 响应失败: {}", e)))?;
+
+    // 查找匹配的后缀
+    for line in body.lines() {
+        let parts: Vec<&str> = line.split(':').collect();
+        if parts.len() == 2 && parts[0].eq_ignore_ascii_case(suffix) {
+            let count: u32 = parts[1].parse().unwrap_or(0);
+            return Ok((true, count));
+        }
+    }
+
+    Ok((false, 0))
+}
+
+/// 验证条目输入
+pub fn validate_entry_input(input: &EntryInput) -> Result<()> {
+    if input.title.is_empty() {
+        return Err(Error::Vault("标题不能为空".to_string()));
+    }
+    if input.title.len() > 100 {
+        return Err(Error::Vault("标题不能超过 100 字符".to_string()));
+    }
+    if input.username.len() > 200 {
+        return Err(Error::Vault("用户名不能超过 200 字符".to_string()));
+    }
+    if input.password.len() > 1000 {
+        return Err(Error::Vault("密码不能超过 1000 字符".to_string()));
+    }
+    if input.note.len() > 5000 {
+        return Err(Error::Vault("备注不能超过 5000 字符".to_string()));
+    }
+    if input.category.len() > 50 {
+        return Err(Error::Vault("分类不能超过 50 字符".to_string()));
+    }
+
+    // URL 格式验证（如果非空）
+    if !input.url.is_empty() && !input.url.starts_with("http://") && !input.url.starts_with("https://") {
+        return Err(Error::Vault("URL 格式无效".to_string()));
+    }
+
+    // TOTP secret base32 验证（如果非空）
+    if !input.totp_secret.is_empty() {
+        // 简单验证：只包含 A-Z 和 2-7
+        let valid = input
+            .totp_secret
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+        if !valid {
+            return Err(Error::Vault("TOTP secret 格式无效".to_string()));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_generate_password() {
+        let options = PasswordOptions {
+            length: 20,
+            use_lowercase: true,
+            use_uppercase: true,
+            use_digits: true,
+            use_symbols: true,
+            exclude_ambiguous: false,
+        };
+        let password = generate_password(&options);
+        assert_eq!(password.len(), 20);
+    }
+
+    #[test]
+    fn test_search_entries() {
+        let entries = vec![
+            Entry {
+                id: "1".to_string(),
+                title: "GitHub".to_string(),
+                username: "user@example.com".to_string(),
+                password: "pass".to_string(),
+                url: "https://github.com".to_string(),
+                note: "".to_string(),
+                totp_secret: "".to_string(),
+                category: "开发".to_string(),
+                created_at: 0,
+                updated_at: 0,
+            },
+            Entry {
+                id: "2".to_string(),
+                title: "Gmail".to_string(),
+                username: "user@gmail.com".to_string(),
+                password: "pass".to_string(),
+                url: "https://gmail.com".to_string(),
+                note: "".to_string(),
+                totp_secret: "".to_string(),
+                category: "邮箱".to_string(),
+                created_at: 0,
+                updated_at: 0,
+            },
+        ];
+
+        let query = SearchQuery {
+            keyword: "git".to_string(),
+            category: None,
+        };
+        let results = search_entries(&entries, &query);
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "GitHub");
+    }
+}

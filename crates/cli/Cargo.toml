@@ -1,0 +1,22 @@
+[package]
+name = "byte-pass-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bp"
+path = "src/main.rs"
+
+[dependencies]
+byte-pass-core = { path = "../core" }
+clap = { version = "4", features = ["derive"] }
+ratatui = "0.28"
+crossterm = "0.28"
+rpassword = "7"
+dialoguer = "0.11"
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }

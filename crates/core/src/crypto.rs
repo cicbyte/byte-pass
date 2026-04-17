@@ -1,0 +1,142 @@
+//! 加密模块：Argon2id 密钥派生 + XChaCha20-Poly1305 加解密
+
+use argon2::Argon2;
+use chacha20poly1305::{
+    aead::{Aead, KeyInit},
+    XChaCha20Poly1305, XNonce,
+};
+use rand::rngs::OsRng;
+use rand::RngCore;
+use zeroize::Zeroize;
+
+use crate::error::{Error, Result};
+use crate::model::KdfParams;
+
+/// 默认 KDF 参数
+pub fn default_kdf_params() -> KdfParams {
+    KdfParams {
+        algorithm: "argon2id".to_string(),
+        salt: generate_salt(16),
+        mem_cost: 65536, // 64 MiB
+        time_cost: 3,
+        parallelism: 4,
+    }
+}
+
+/// 生成随机 salt
+pub fn generate_salt(len: usize) -> Vec<u8> {
+    let mut salt = vec![0u8; len];
+    OsRng.fill_bytes(&mut salt);
+    salt
+}
+
+/// 生成随机 nonce (24 bytes for XChaCha20)
+pub fn generate_nonce() -> Vec<u8> {
+    let mut nonce = vec![0u8; 24];
+    OsRng.fill_bytes(&mut nonce);
+    nonce
+}
+
+/// 使用 Argon2id 从主密码派生密钥
+pub fn derive_key(password: &[u8], kdf_params: &KdfParams) -> Result<Vec<u8>> {
+    let mut key = vec![0u8; 32]; // 256-bit key
+
+    let params = argon2::Params::new(
+        kdf_params.mem_cost,
+        kdf_params.time_cost,
+        kdf_params.parallelism,
+        Some(32),
+    )
+    .map_err(|e| Error::Crypto(format!("Argon2 参数错误: {}", e)))?;
+
+    let argon2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
+
+    argon2
+        .hash_password_into(password, &kdf_params.salt, &mut key)
+        .map_err(|e| Error::Crypto(format!("密钥派生失败: {}", e)))?;
+
+    Ok(key)
+}
+
+/// 使用 XChaCha20-Poly1305 加密数据
+pub fn encrypt(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+    let cipher = XChaCha20Poly1305::new_from_slice(key)
+        .map_err(|e| Error::Crypto(format!("创建加密器失败: {}", e)))?;
+
+    let nonce = XNonce::from_slice(nonce);
+
+    cipher
+        .encrypt(nonce, plaintext)
+        .map_err(|e| Error::Crypto(format!("加密失败: {}", e)))
+}
+
+/// 使用 XChaCha20-Poly1305 解密数据
+pub fn decrypt(key: &[u8], nonce: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>> {
+    let cipher = XChaCha20Poly1305::new_from_slice(key)
+        .map_err(|e| Error::Decrypt(format!("创建解密器失败: {}", e)))?;
+
+    let nonce = XNonce::from_slice(nonce);
+
+    cipher
+        .decrypt(nonce, ciphertext)
+        .map_err(|e| Error::Decrypt(format!("解密失败: {}", e)))
+}
+
+/// 检查密码强度
+pub fn check_password_strength(password: &str) -> (String, bool) {
+    let len = password.len();
+    let has_lower = password.chars().any(|c| c.is_lowercase());
+    let has_upper = password.chars().any(|c| c.is_uppercase());
+    let has_digit = password.chars().any(|c| c.is_ascii_digit());
+    let has_symbol = password.chars().any(|c| !c.is_alphanumeric());
+
+    let score = (len >= 8) as u32
+        + (len >= 12) as u32
+        + has_lower as u32
+        + has_upper as u32
+        + has_digit as u32
+        + has_symbol as u32;
+
+    let (strength, is_valid) = match score {
+        0..=2 => ("弱".to_string(), false),
+        3..=4 => ("中".to_string(), true),
+        5..=6 => ("强".to_string(), true),
+        _ => ("非常强".to_string(), true),
+    };
+
+    (strength, is_valid)
+}
+
+/// 安全擦除内存
+pub fn secure_zero(data: &mut Vec<u8>) {
+    data.zeroize();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_encrypt_decrypt_roundtrip() {
+        let password = b"test_password_123!";
+        let kdf_params = default_kdf_params();
+        let key = derive_key(password, &kdf_params).unwrap();
+        let nonce = generate_nonce();
+
+        let plaintext = b"Hello, byte-pass!";
+        let ciphertext = encrypt(&key, &nonce, plaintext).unwrap();
+        let decrypted = decrypt(&key, &nonce, &ciphertext).unwrap();
+
+        assert_eq!(plaintext.to_vec(), decrypted);
+    }
+
+    #[test]
+    fn test_password_strength() {
+        assert_eq!(check_password_strength("123"), ("弱".to_string(), false));
+        assert_eq!(check_password_strength("Password1!"), ("强".to_string(), true));
+        assert_eq!(
+            check_password_strength("MyV3ryStr0ng!P@ssw0rd"),
+            ("非常强".to_string(), true)
+        );
+    }
+}

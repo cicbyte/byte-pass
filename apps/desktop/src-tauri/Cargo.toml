@@ -1,24 +1,24 @@
 [package]
-name = "cicbyte-desktop"
+name = "byte-pass-desktop"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
-description = "ByteLog Desktop 桌面端（Tauri v2）——对接 bytelog 博客后端的写作专用客户端"
+description = "byte-pass 密码管理器桌面端（Tauri v2）"
 
 [lib]
-name = "cicbyte_desktop_lib"
+name = "byte_pass_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+byte-pass-core = { path = "../../../crates/core" }
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
-reqwest = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }

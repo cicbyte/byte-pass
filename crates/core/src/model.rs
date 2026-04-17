@@ -1,0 +1,117 @@
+//! 数据模型定义
+
+use serde::{Deserialize, Serialize};
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// 密码条目
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct Entry {
+    pub id: String,
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub url: String,
+    pub note: String,
+    pub totp_secret: String,
+    pub category: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// 新增/编辑条目输入
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EntryInput {
+    pub title: String,
+    pub username: String,
+    pub password: String,
+    pub url: String,
+    pub note: String,
+    pub totp_secret: String,
+    pub category: String,
+}
+
+/// Vault 文件头（明文存储）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultHeader {
+    pub version: u8,
+    pub kdf: KdfParams,
+    pub cipher: String,
+    pub nonce: Vec<u8>,
+    pub hint: String,
+}
+
+/// KDF 参数
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KdfParams {
+    pub algorithm: String,
+    pub salt: Vec<u8>,
+    pub mem_cost: u32,
+    pub time_cost: u32,
+    pub parallelism: u32,
+}
+
+/// Vault 完整结构（加密后存储）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultFile {
+    pub header: VaultHeader,
+    pub ciphertext: Vec<u8>,
+}
+
+/// 内存中的 Vault 状态（解密后）
+#[derive(Debug)]
+pub struct VaultState {
+    pub entries: Vec<Entry>,
+    pub is_locked: bool,
+    pub master_key: Option<Vec<u8>>,
+}
+
+/// 用户配置
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Config {
+    pub auto_lock_minutes: u32,
+    pub clipboard_clear_seconds: u32,
+    pub theme: String,
+    pub language: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            auto_lock_minutes: 5,
+            clipboard_clear_seconds: 20,
+            theme: "dark".to_string(),
+            language: "zh".to_string(),
+        }
+    }
+}
+
+/// 密码生成选项
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasswordOptions {
+    pub length: usize,
+    pub use_lowercase: bool,
+    pub use_uppercase: bool,
+    pub use_digits: bool,
+    pub use_symbols: bool,
+    pub exclude_ambiguous: bool,
+}
+
+impl Default for PasswordOptions {
+    fn default() -> Self {
+        Self {
+            length: 20,
+            use_lowercase: true,
+            use_uppercase: true,
+            use_digits: true,
+            use_symbols: true,
+            exclude_ambiguous: false,
+        }
+    }
+}
+
+/// 条目搜索查询
+#[derive(Debug, Clone, Default)]
+pub struct SearchQuery {
+    pub keyword: String,
+    pub category: Option<String>,
+}
