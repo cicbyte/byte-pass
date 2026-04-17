@@ -40,6 +40,15 @@ pub fn run() {
             commands::vault::get_config,
             commands::vault::update_config,
         ])
+        .setup(|app| {
+            // 设置系统托盘
+            #[cfg(desktop)]
+            {
+                use tauri::Manager;
+                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("运行 byte-pass 时出错");
 }
