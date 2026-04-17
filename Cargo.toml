@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["cicbyte"]
+license = "MIT"
+repository = "https://github.com/cicbyte/byte-app"
+
+[workspace.dependencies]
+# === 序列化 ===
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# === HTTP：rustls 纯 Rust TLS，不依赖系统 OpenSSL（直连 bytelog REST API）===
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
+# === 异步运行时 ===
+tokio = { version = "1", features = ["full"] }
+# === 错误处理 ===
+anyhow = "1"
+thiserror = "2"
+
+[profile.release]
+opt-level = "z"      # 体积优先
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
