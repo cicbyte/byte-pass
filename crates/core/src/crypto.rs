@@ -90,12 +90,18 @@ pub fn check_password_strength(password: &str) -> (String, bool) {
     let has_digit = password.chars().any(|c| c.is_ascii_digit());
     let has_symbol = password.chars().any(|c| !c.is_alphanumeric());
 
-    let score = (len >= 8) as u32
-        + (len >= 12) as u32
-        + has_lower as u32
-        + has_upper as u32
-        + has_digit as u32
-        + has_symbol as u32;
+    let mut score = 0;
+
+    // 长度分数
+    if len >= 8 { score += 1; }
+    if len >= 12 { score += 1; }
+    if len >= 16 { score += 1; }
+
+    // 字符集分数
+    if has_lower { score += 1; }
+    if has_upper { score += 1; }
+    if has_digit { score += 1; }
+    if has_symbol { score += 1; }
 
     let (strength, is_valid) = match score {
         0..=2 => ("弱".to_string(), false),
@@ -134,8 +140,9 @@ mod tests {
     fn test_password_strength() {
         assert_eq!(check_password_strength("123"), ("弱".to_string(), false));
         assert_eq!(check_password_strength("Password1!"), ("强".to_string(), true));
+        // 25 位密码应该被评为"非常强"
         assert_eq!(
-            check_password_strength("MyV3ryStr0ng!P@ssw0rd"),
+            check_password_strength("MyV3ryStr0ng!P@ssw0rd!1234"),
             ("非常强".to_string(), true)
         );
     }

@@ -40,13 +40,10 @@ pub fn run() {
             commands::vault::get_config,
             commands::vault::update_config,
         ])
-        .setup(|app| {
+        .setup(|_app| {
             // 设置系统托盘
-            #[cfg(desktop)]
-            {
-                use tauri::Manager;
-                let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            }
+            // 注意：Tauri 2.0 的 set_activation_policy 需要特定平台支持
+            // 这里暂时跳过，后续可以通过 tauri-plugin 实现
             Ok(())
         })
         .run(tauri::generate_context!())
