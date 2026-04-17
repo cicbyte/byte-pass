@@ -72,6 +72,18 @@ enum Commands {
         /// 排除易混淆字符
         #[arg(long)]
         no_ambig: bool,
+
+        /// 生成口令短语
+        #[arg(long)]
+        passphrase: bool,
+
+        /// 口令短语词数
+        #[arg(long, default_value = "4")]
+        words: usize,
+
+        /// 口令短语分隔符
+        #[arg(long, default_value = "-")]
+        separator: String,
     },
 
     /// 获取 TOTP 验证码
@@ -315,18 +327,23 @@ fn main() -> Result<()> {
             }
         }
 
-        Commands::Gen { len, no_symbols, no_ambig } => {
-            let options = model::PasswordOptions {
-                length: len,
-                use_lowercase: true,
-                use_uppercase: true,
-                use_digits: true,
-                use_symbols: !no_symbols,
-                exclude_ambiguous: no_ambig,
-            };
+        Commands::Gen { len, no_symbols, no_ambig, passphrase, words, separator } => {
+            if passphrase {
+                let phrase = commands::generate_passphrase(words, &separator);
+                println!("{}", phrase);
+            } else {
+                let options = model::PasswordOptions {
+                    length: len,
+                    use_lowercase: true,
+                    use_uppercase: true,
+                    use_digits: true,
+                    use_symbols: !no_symbols,
+                    exclude_ambiguous: no_ambig,
+                };
 
-            let password = commands::generate_password(&options);
-            println!("{}", password);
+                let password = commands::generate_password(&options);
+                println!("{}", password);
+            }
         }
 
         Commands::Totp { query } => {

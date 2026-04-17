@@ -152,6 +152,35 @@ pub fn generate_password(options: &PasswordOptions) -> String {
         .collect()
 }
 
+/// 生成口令短语
+pub fn generate_passphrase(word_count: usize, separator: &str) -> String {
+    // 常用英文单词列表（简化版）
+    let words = vec![
+        "apple", "banana", "cherry", "dragon", "eagle", "falcon", "grape", "honey",
+        "ivory", "jungle", "knight", "lemon", "mango", "noble", "ocean", "pearl",
+        "queen", "river", "stone", "tiger", "ultra", "violet", "winter", "xenon",
+        "yellow", "zebra", "amber", "blaze", "coral", "delta", "ember", "frost",
+        "giant", "haven", "ivory", "jewel", "karma", "lunar", "magic", "nexus",
+        "orbit", "prism", "quest", "royal", "solar", "temp", "unity", "vault",
+        "wave", "xray", "yoga", "zenith", "arch", "bolt", "crest", "dawn",
+        "echo", "flame", "gleam", "haze", "iron", "jade", "kite", "lark",
+        "mist", "nova", "opal", "peak", "rain", "sage", "tide", "urge",
+        "veil", "wisp", "yarn", "zest", "alps", "beam", "cove", "dune",
+        "fern", "glow", "harp", "isle", "jazz", "kelp", "lime", "moss",
+        "neon", "oak", "pine", "reef", "silk", "thorn", "urn", "vine",
+        "willow", "yew", "zinc", "ash", "bay", "cedar", "dew", "elm",
+        "fir", "glen", "heath", "iris", "jet", "knot", "lynx", "myth",
+    ];
+
+    let mut passphrase = Vec::new();
+    for _ in 0..word_count {
+        let index = (OsRng.next_u32() as usize) % words.len();
+        passphrase.push(words[index].to_string());
+    }
+
+    passphrase.join(separator)
+}
+
 /// 生成 TOTP 验证码
 pub fn generate_totp(secret: &str) -> Result<(String, u64)> {
     use totp_rs::{Algorithm, TOTP};
