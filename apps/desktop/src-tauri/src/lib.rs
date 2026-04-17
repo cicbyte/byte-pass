@@ -1,9 +1,6 @@
-//! ByteLog Desktop 桌面端 Tauri 后端
+//! byte-pass 密码管理器桌面端 Tauri 后端
 //!
-//! 薄客户端：通过 reqwest 直连用户自部署的远程 bytelog 实例（REST API + JWT）。
-//! 本地不维护业务数据库，仅持有连接配置与凭据（Stronghold 加密）+ UI 偏好。
-//!
-//! 日志写 stderr（沿用模板约定；虽已移除 MCP stdio，仍保持该习惯）。
+//! 本地优先的密码管理器，使用 Tauri 2.0 + Rust + Vue 3 构建。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -23,11 +20,26 @@ pub fn run() {
             commands::system::data_dir,
             commands::system::open_in_folder,
             commands::system::open_url,
-            // 壁纸（本地外壳能力）
-            commands::wallpaper::upload_wallpaper,
-            commands::wallpaper::list_wallpapers,
-            commands::wallpaper::delete_wallpaper,
+            // Vault 管理
+            commands::vault::create_vault,
+            commands::vault::unlock_vault,
+            commands::vault::lock_vault,
+            commands::vault::vault_exists,
+            commands::vault::get_hint,
+            // 条目管理
+            commands::vault::get_entries,
+            commands::vault::get_entry,
+            commands::vault::create_entry,
+            commands::vault::update_entry,
+            commands::vault::delete_entry,
+            // 工具
+            commands::vault::copy_to_clipboard,
+            commands::vault::generate_password,
+            commands::vault::get_totp,
+            // 配置
+            commands::vault::get_config,
+            commands::vault::update_config,
         ])
         .run(tauri::generate_context!())
-        .expect("运行 ByteLog Desktop 时出错");
+        .expect("运行 byte-pass 时出错");
 }

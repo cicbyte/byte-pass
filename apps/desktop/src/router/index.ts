@@ -3,59 +3,46 @@ import { createRouter, createWebHashHistory } from "vue-router";
 const routes = [
   {
     path: "/",
-    name: "dashboard",
-    component: () => import("@/views/dashboard/index.vue"),
-    meta: { title: "仪表盘", fullsize: true },
+    redirect: "/unlock",
   },
-  // ===== 文章 =====
+  // ===== 解锁页 =====
   {
-    path: "/articles",
-    name: "articles",
-    component: () => import("@/views/articles/index.vue"),
-    meta: { title: "文章", fullsize: true },
+    path: "/unlock",
+    name: "unlock",
+    component: () => import("@/views/Unlock.vue"),
+    meta: { title: "解锁", fullsize: true },
   },
+  // ===== 主界面 =====
   {
-    path: "/articles/new",
-    name: "article-new",
-    component: () => import("@/views/articles/Editor.vue"),
-    meta: { title: "新建文章", fullsize: true },
-  },
-  {
-    path: "/articles/:id",
-    name: "article-edit",
-    component: () => import("@/views/articles/Editor.vue"),
-    meta: { title: "编辑文章", fullsize: true },
-  },
-  // ===== 管理 =====
-  {
-    path: "/categories",
-    name: "categories",
-    component: () => import("@/views/categories/index.vue"),
-    meta: { title: "分类", fullsize: true },
+    path: "/list",
+    name: "list",
+    component: () => import("@/views/List.vue"),
+    meta: { title: "密码列表", fullsize: true },
   },
   {
-    path: "/tags",
-    name: "tags",
-    component: () => import("@/views/tags/index.vue"),
-    meta: { title: "标签", fullsize: true },
+    path: "/entry/:id",
+    name: "entry-detail",
+    component: () => import("@/views/EntryDetail.vue"),
+    meta: { title: "条目详情", fullsize: true },
   },
   {
-    path: "/media",
-    name: "media",
-    component: () => import("@/views/media/index.vue"),
-    meta: { title: "媒体", fullsize: true },
+    path: "/entry/new",
+    name: "entry-new",
+    component: () => import("@/views/EntryDetail.vue"),
+    meta: { title: "新建条目", fullsize: true },
   },
-  // ===== 系统 =====
+  // ===== 工具 =====
   {
-    path: "/docs",
-    name: "docs",
-    component: () => import("@/views/docs/index.vue"),
-    meta: { title: "文档", fullsize: true },
+    path: "/generator",
+    name: "generator",
+    component: () => import("@/views/Generator.vue"),
+    meta: { title: "密码生成器", fullsize: true },
   },
+  // ===== 设置 =====
   {
     path: "/settings",
     name: "settings",
-    component: () => import("@/views/settings/index.vue"),
+    component: () => import("@/views/Settings.vue"),
     meta: { title: "设置", fullsize: true },
   },
 ];
