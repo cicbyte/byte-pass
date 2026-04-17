@@ -1,16 +1,52 @@
-//! 应用状态：ByteLog Desktop 薄客户端，本地不维护业务数据库。
-//!
-//! 业务数据（文章/分类/标签/媒体）全部来自远程 bytelog 实例的 REST API，
-//! 本地仅持有：连接配置 + 凭据（Stronghold 加密，见 F1a）与 UI 偏好（前端 localStorage）。
-//!
-//! F0a 阶段为最小占位；F1a 将在此持有 reqwest client 与 Stronghold vault 句柄。
+//! 应用状态
+
+use byte_pass_core::model::Entry;
+use std::sync::Mutex;
+
+/// 内存中的 Vault 状态
+pub struct VaultState {
+    pub entries: Vec<Entry>,
+    pub is_locked: bool,
+}
+
+impl VaultState {
+    pub fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            is_locked: true,
+        }
+    }
+
+    /// 锁定 vault，清除敏感数据
+    pub fn lock(&mut self) {
+        self.entries.clear();
+        self.is_locked = true;
+    }
+}
+
+impl Default for VaultState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// 应用状态
-pub struct AppState;
+pub struct AppState {
+    pub vault: Mutex<VaultState>,
+}
 
 impl AppState {
     pub fn new() -> Self {
-        Self
+        Self {
+            vault: Mutex::new(VaultState::new()),
+        }
+    }
+
+    /// 锁定 vault
+    pub fn lock(&self) {
+        if let Ok(mut vault) = self.vault.lock() {
+            vault.lock();
+        }
     }
 }
 

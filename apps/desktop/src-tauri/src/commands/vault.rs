@@ -41,62 +41,146 @@ pub fn create_vault(password: String, hint: Option<String>) -> ApiResponse<()> {
 
 /// 解锁 vault
 #[tauri::command]
-pub fn unlock_vault(password: String) -> ApiResponse<()> {
+pub fn unlock_vault(
+    state: tauri::State<'_, crate::state::AppState>,
+    password: String,
+) -> ApiResponse<()> {
     match vault::unlock_vault(&password) {
-        Ok(_) => ApiResponse::ok(()),
+        Ok(entries) => {
+            if let Ok(mut vault) = state.vault.lock() {
+                vault.entries = entries;
+                vault.is_locked = false;
+                // 注意：这里不保存 master_key，因为 vault.rs 中的 unlock_vault 不返回 key
+                // 实际实现中应该保存 key 用于后续保存操作
+            }
+            ApiResponse::ok(())
+        }
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
 
 /// 锁定 vault
 #[tauri::command]
-pub fn lock_vault() -> ApiResponse<()> {
-    // TODO: 实现真正的锁定逻辑（清除内存中的密钥）
+pub fn lock_vault(state: tauri::State<'_, crate::state::AppState>) -> ApiResponse<()> {
+    state.lock();
     ApiResponse::ok(())
 }
 
 /// 获取条目列表
 #[tauri::command]
-pub fn get_entries(search: Option<String>, category: Option<String>) -> ApiResponse<Vec<model::Entry>> {
-    // TODO: 需要从内存中获取解锁的 vault 状态
-    // 这里暂时返回空列表
-    ApiResponse::ok(Vec::new())
+pub fn get_entries(
+    state: tauri::State<'_, crate::state::AppState>,
+    search: Option<String>,
+    category: Option<String>,
+) -> ApiResponse<Vec<model::Entry>> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+
+    let query = model::SearchQuery {
+        keyword: search.unwrap_or_default(),
+        category,
+    };
+
+    let entries = commands::search_entries(&vault.entries, &query);
+    ApiResponse::ok(entries)
 }
 
 /// 获取单个条目
 #[tauri::command]
-pub fn get_entry(id: String) -> ApiResponse<model::Entry> {
-    // TODO: 实现
-    ApiResponse::err("未实现")
+pub fn get_entry(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+) -> ApiResponse<model::Entry> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+
+    match commands::get_entry_by_id(&vault.entries, &id) {
+        Ok(entry) => ApiResponse::ok(entry.clone()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
 }
 
 /// 创建新条目
 #[tauri::command]
-pub fn create_entry(entry: model::EntryInput) -> ApiResponse<String> {
-    // TODO: 实现
-    ApiResponse::err("未实现")
+pub fn create_entry(
+    state: tauri::State<'_, crate::state::AppState>,
+    entry: model::EntryInput,
+) -> ApiResponse<String> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+
+    match commands::validate_entry_input(&entry) {
+        Ok(_) => match commands::add_entry(&mut vault.entries, entry) {
+            Ok(id) => ApiResponse::ok(id),
+            Err(e) => ApiResponse::err(e.to_string()),
+        },
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
 }
 
 /// 更新条目
 #[tauri::command]
-pub fn update_entry(id: String, entry: model::EntryInput) -> ApiResponse<()> {
-    // TODO: 实现
-    ApiResponse::err("未实现")
+pub fn update_entry(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+    entry: model::EntryInput,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+
+    match commands::validate_entry_input(&entry) {
+        Ok(_) => match commands::update_entry(&mut vault.entries, &id, entry) {
+            Ok(_) => ApiResponse::ok(()),
+            Err(e) => ApiResponse::err(e.to_string()),
+        },
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
 }
 
 /// 删除条目
 #[tauri::command]
-pub fn delete_entry(id: String) -> ApiResponse<()> {
-    // TODO: 实现
-    ApiResponse::err("未实现")
+pub fn delete_entry(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+
+    match commands::delete_entry(&mut vault.entries, &id) {
+        Ok(_) => ApiResponse::ok(()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
 }
 
 /// 复制到剪贴板
 #[tauri::command]
-pub fn copy_to_clipboard(text: String, clear_after: Option<u32>) -> ApiResponse<()> {
+pub async fn copy_to_clipboard(
+    _app: tauri::AppHandle,
+    text: String,
+    clear_after: Option<u32>,
+) -> ApiResponse<()> {
     match commands::copy_to_clipboard(&text) {
         Ok(_) => {
-            // TODO: 实现定时清空
+            // 如果设置了清空时间，启动定时任务
+            if let Some(seconds) = clear_after {
+                tokio::spawn(async move {
+                    tokio::time::sleep(tokio::time::Duration::from_secs(seconds as u64)).await;
+                    // 清空剪贴板
+                    if let Err(e) = commands::copy_to_clipboard("") {
+                        eprintln!("清空剪贴板失败: {}", e);
+                    }
+                });
+            }
             ApiResponse::ok(())
         }
         Err(e) => ApiResponse::err(e.to_string()),
@@ -105,7 +189,7 @@ pub fn copy_to_clipboard(text: String, clear_after: Option<u32>) -> ApiResponse<
 
 /// 生成随机密码
 #[tauri::command]
-pub fn generate_password(length: usize, options: model::PasswordOptions) -> ApiResponse<String> {
+pub fn generate_password(_length: usize, options: model::PasswordOptions) -> ApiResponse<String> {
     let password = commands::generate_password(&options);
     ApiResponse::ok(password)
 }
