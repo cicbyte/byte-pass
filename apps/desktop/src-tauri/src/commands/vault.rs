@@ -1,6 +1,6 @@
 //! Vault 相关的 Tauri 命令
 
-use byte_pass_core::{commands, crypto, model, vault, Error, Result};
+use byte_pass_core::{commands, model, vault};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
