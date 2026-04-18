@@ -60,14 +60,6 @@ onMounted(() => {
           </template>
           <span class="status-spacer"></span>
           <span class="theme-status">{{ themeStore.resolvedAppearance === 'dark' ? '深色' : '浅色' }}</span>
-          <div
-            class="mode-switch"
-            :class="{ edit: layout.editMode }"
-            @click="layout.toggleEditMode()"
-          >
-            <span class="mode-opt" :class="{ on: !layout.editMode }">阅读</span>
-            <span class="mode-opt" :class="{ on: layout.editMode }">编辑</span>
-          </div>
         </div>
       </div>
     </div>
@@ -160,28 +152,5 @@ onMounted(() => {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
   background: var(--bg-input);
-}
-/* 阅读/编辑 模式开关（segmented 风格） */
-.mode-switch {
-  display: inline-flex;
-  align-items: center;
-  background: var(--bg-input);
-  border-radius: 10px;
-  padding: 2px;
-  cursor: pointer;
-  user-select: none;
-  font-size: 11px;
-  font-family: "JetBrains Mono", monospace;
-}
-.mode-opt {
-  padding: 2px 10px;
-  border-radius: 8px;
-  color: var(--text-tertiary);
-  transition: all var(--transition-fast);
-}
-.mode-opt.on {
-  background: var(--color-primary);
-  color: #fff;
-  font-weight: 500;
 }
 </style>
