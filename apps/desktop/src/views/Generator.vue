@@ -1,118 +1,19 @@
-<template>
-  <div class="generator-container">
-    <div class="generator-card">
-      <div class="card-header">
-        <button class="btn-back" @click="router.push('/list')">
-          ← 返回
-        </button>
-        <h1 class="card-title">密码生成器</h1>
-      </div>
-
-      <div class="generator-section">
-        <div class="password-preview">
-          <div class="password-text">{{ generatedPassword }}</div>
-          <div class="password-actions">
-            <button class="btn-copy" @click="handleCopy">
-              📋 复制
-            </button>
-            <button class="btn-refresh" @click="generate">
-              🔄 刷新
-            </button>
-          </div>
-        </div>
-
-        <div class="options-section">
-          <div class="option-group">
-            <label class="option-label">密码长度: {{ options.length }}</label>
-            <input
-              v-model.number="options.length"
-              type="range"
-              class="range-input"
-              min="8"
-              max="128"
-              @input="generate"
-            />
-            <div class="range-labels">
-              <span>8</span>
-              <span>128</span>
-            </div>
-          </div>
-
-          <div class="option-group">
-            <label class="option-label">字符集</label>
-            <div class="checkbox-group">
-              <label class="checkbox-item">
-                <input
-                  v-model="options.use_lowercase"
-                  type="checkbox"
-                  @change="generate"
-                />
-                <span>小写字母 (a-z)</span>
-              </label>
-              <label class="checkbox-item">
-                <input
-                  v-model="options.use_uppercase"
-                  type="checkbox"
-                  @change="generate"
-                />
-                <span>大写字母 (A-Z)</span>
-              </label>
-              <label class="checkbox-item">
-                <input
-                  v-model="options.use_digits"
-                  type="checkbox"
-                  @change="generate"
-                />
-                <span>数字 (0-9)</span>
-              </label>
-              <label class="checkbox-item">
-                <input
-                  v-model="options.use_symbols"
-                  type="checkbox"
-                  @change="generate"
-                />
-                <span>符号 (!@#$...)</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="option-group">
-            <label class="checkbox-item">
-              <input
-                v-model="options.exclude_ambiguous"
-                type="checkbox"
-                @change="generate"
-              />
-              <span>排除易混淆字符 (l, 1, I, 0, O)</span>
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <div class="info-section">
-        <h3 class="info-title">密码强度</h3>
-        <div class="strength-bar">
-          <div
-            class="strength-fill"
-            :style="{ width: strengthPercent + '%' }"
-            :class="strengthClass"
-          ></div>
-        </div>
-        <p class="strength-text">{{ strengthText }}</p>
-      </div>
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
-import { generatePassword, copyToClipboard } from '@/api/vault';
-import type { PasswordOptions } from '@/api/vault';
+import { ref, computed, onMounted } from "vue";
+import { useRouter } from "vue-router";
+import {
+  ArrowLeftOutlined,
+  CopyOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons-vue";
+import { generatePassword, copyToClipboard } from "@/api/vault";
+import type { PasswordOptions } from "@/api/vault";
+import { message } from "ant-design-vue";
 
 const router = useRouter();
 
-const generatedPassword = ref('');
+const generatedPassword = ref("");
+const generating = ref(false);
 
 const options = ref<PasswordOptions>({
   length: 20,
@@ -120,7 +21,7 @@ const options = ref<PasswordOptions>({
   use_uppercase: true,
   use_digits: true,
   use_symbols: true,
-  exclude_ambiguous: false
+  exclude_ambiguous: false,
 });
 
 onMounted(() => {
@@ -151,41 +52,36 @@ const strengthPercent = computed(() => {
   return Math.min(100, score);
 });
 
-const strengthClass = computed(() => {
+const strengthStatus = computed(() => {
   const percent = strengthPercent.value;
-  if (percent < 30) return 'strength-weak';
-  if (percent < 60) return 'strength-medium';
-  if (percent < 80) return 'strength-strong';
-  return 'strength-very-strong';
-});
-
-const strengthText = computed(() => {
-  const percent = strengthPercent.value;
-  if (percent < 30) return '弱';
-  if (percent < 60) return '中';
-  if (percent < 80) return '强';
-  return '非常强';
+  if (percent < 30) return { text: "弱", color: "exception" };
+  if (percent < 60) return { text: "中", color: "normal" };
+  if (percent < 80) return { text: "强", color: "active" };
+  return { text: "非常强", color: "success" };
 });
 
 async function generate() {
+  generating.value = true;
   try {
     const result = await generatePassword(options.value.length, options.value);
     generatedPassword.value = result.password;
   } catch (e) {
-    console.error('生成密码失败:', e);
+    console.error("生成密码失败:", e);
     // 本地生成备用密码
     generatedPassword.value = generateLocalPassword(options.value);
+  } finally {
+    generating.value = false;
   }
 }
 
 function generateLocalPassword(opts: PasswordOptions): string {
-  const lowercase = 'abcdefghijklmnopqrstuvwxyz';
-  const uppercase = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const digits = '0123456789';
-  const symbols = '!@#$%^&*()_+-=[]{}|;:,.<>?';
-  const ambiguous = 'l1I0O';
+  const lowercase = "abcdefghijklmnopqrstuvwxyz";
+  const uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const digits = "0123456789";
+  const symbols = "!@#$%^&*()_+-=[]{}|;:,.<>?";
+  const ambiguous = "l1I0O";
 
-  let charset = '';
+  let charset = "";
   if (opts.use_lowercase) charset += lowercase;
   if (opts.use_uppercase) charset += uppercase;
   if (opts.use_digits) charset += digits;
@@ -196,10 +92,13 @@ function generateLocalPassword(opts: PasswordOptions): string {
   }
 
   if (opts.exclude_ambiguous) {
-    charset = charset.split('').filter(c => !ambiguous.includes(c)).join('');
+    charset = charset
+      .split("")
+      .filter((c) => !ambiguous.includes(c))
+      .join("");
   }
 
-  let password = '';
+  let password = "";
   for (let i = 0; i < opts.length; i++) {
     password += charset.charAt(Math.floor(Math.random() * charset.length));
   }
@@ -210,224 +109,201 @@ function generateLocalPassword(opts: PasswordOptions): string {
 async function handleCopy() {
   try {
     await copyToClipboard(generatedPassword.value, 20);
-    alert('密码已复制，将在 20 秒后自动清空');
+    message.success("密码已复制，将在 20 秒后自动清空");
   } catch (e) {
-    console.error('复制失败:', e);
+    message.error("复制失败");
   }
 }
 </script>
+
+<template>
+  <div class="generator-container">
+    <div class="generator-card">
+      <div class="card-header">
+        <a-button type="text" @click="router.push('/list')">
+          <template #icon><ArrowLeftOutlined /></template>
+          返回
+        </a-button>
+        <h1 class="card-title">密码生成器</h1>
+      </div>
+
+      <!-- 密码预览 -->
+      <div class="password-preview">
+        <div class="password-text">
+          <a-spin :spinning="generating">
+            <span class="password-value">{{ generatedPassword }}</span>
+          </a-spin>
+        </div>
+        <div class="password-actions">
+          <a-button
+            type="primary"
+            size="large"
+            @click="handleCopy"
+            :disabled="!generatedPassword"
+          >
+            <template #icon><CopyOutlined /></template>
+            复制
+          </a-button>
+          <a-button size="large" @click="generate" :loading="generating">
+            <template #icon><ReloadOutlined /></template>
+            刷新
+          </a-button>
+        </div>
+      </div>
+
+      <!-- 选项 -->
+      <div class="options-section">
+        <a-form layout="vertical">
+          <a-form-item label="密码长度">
+            <a-slider
+              v-model:value="options.length"
+              :min="8"
+              :max="128"
+              :marks="{ 8: '8', 20: '20', 64: '64', 128: '128' }"
+              @change="generate"
+            />
+          </a-form-item>
+
+          <a-form-item label="字符集">
+            <a-space direction="vertical" :size="12">
+              <a-checkbox
+                v-model:checked="options.use_lowercase"
+                @change="generate"
+              >
+                小写字母 (a-z)
+              </a-checkbox>
+              <a-checkbox
+                v-model:checked="options.use_uppercase"
+                @change="generate"
+              >
+                大写字母 (A-Z)
+              </a-checkbox>
+              <a-checkbox
+                v-model:checked="options.use_digits"
+                @change="generate"
+              >
+                数字 (0-9)
+              </a-checkbox>
+              <a-checkbox
+                v-model:checked="options.use_symbols"
+                @change="generate"
+              >
+                符号 (!@#$...)
+              </a-checkbox>
+            </a-space>
+          </a-form-item>
+
+          <a-form-item>
+            <a-checkbox
+              v-model:checked="options.exclude_ambiguous"
+              @change="generate"
+            >
+              排除易混淆字符 (l, 1, I, 0, O)
+            </a-checkbox>
+          </a-form-item>
+        </a-form>
+      </div>
+
+      <!-- 密码强度 -->
+      <div class="strength-section">
+        <h3 class="strength-title">密码强度</h3>
+        <a-progress
+          :percent="strengthPercent"
+          :status="strengthStatus.color"
+          :show-info="false"
+        />
+        <p class="strength-text">{{ strengthStatus.text }}</p>
+      </div>
+    </div>
+  </div>
+</template>
 
 <style scoped>
 .generator-container {
   display: flex;
   justify-content: center;
-  padding: 40px 20px;
-  background-color: #08090a;
-  min-height: 100vh;
+  padding: var(--spacing-xl);
+  background: var(--bg-content);
+  min-height: 100%;
 }
 
 .generator-card {
-  background: #0f1011;
-  border-radius: 12px;
-  padding: 32px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-2xl);
   width: 100%;
   max-width: 500px;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border-base);
 }
 
 .card-header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 32px;
-}
-
-.btn-back {
-  background: none;
-  border: none;
-  color: #8b8b8b;
-  font-size: 14px;
-  cursor: pointer;
-  padding: 8px 12px;
-  border-radius: 6px;
-  transition: all 0.2s;
-}
-
-.btn-back:hover {
-  background: #1a1b1c;
-  color: #ffffff;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-xl);
 }
 
 .card-title {
   font-size: 20px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
 }
 
-.generator-section {
-  margin-bottom: 32px;
-}
-
 .password-preview {
-  background: #1a1b1c;
-  border-radius: 10px;
-  padding: 20px;
-  margin-bottom: 24px;
+  background: var(--bg-input);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-xl);
+  margin-bottom: var(--spacing-xl);
 }
 
 .password-text {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 18px;
-  color: #5e6ad2;
-  word-break: break-all;
-  margin-bottom: 16px;
+  margin-bottom: var(--spacing-lg);
   min-height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.password-value {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 18px;
+  color: var(--color-primary);
+  word-break: break-all;
+  text-align: center;
 }
 
 .password-actions {
   display: flex;
-  gap: 12px;
+  gap: var(--spacing-md);
 }
 
-.btn-copy,
-.btn-refresh {
+.password-actions .ant-btn {
   flex: 1;
-  padding: 10px 16px;
-  background: #2a2b2c;
-  color: #ffffff;
-  border: none;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-copy:hover,
-.btn-refresh:hover {
-  background: #3a3b3c;
 }
 
 .options-section {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  margin-bottom: var(--spacing-xl);
 }
 
-.option-group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.strength-section {
+  background: var(--bg-input);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-xl);
 }
 
-.option-label {
-  font-size: 13px;
-  font-weight: 500;
-  color: #a0a0a0;
-}
-
-.range-input {
-  width: 100%;
-  height: 6px;
-  background: #2a2b2c;
-  border-radius: 3px;
-  outline: none;
-  -webkit-appearance: none;
-}
-
-.range-input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 18px;
-  height: 18px;
-  background: #5e6ad2;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.range-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: #666;
-}
-
-.checkbox-group {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.checkbox-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: #a0a0a0;
-  cursor: pointer;
-}
-
-.checkbox-item input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  background: #1a1b1c;
-  border: 1px solid #2a2b2c;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.checkbox-item input[type="checkbox"]:checked {
-  background: #5e6ad2;
-  border-color: #5e6ad2;
-}
-
-.info-section {
-  background: #1a1b1c;
-  border-radius: 10px;
-  padding: 20px;
-}
-
-.info-title {
+.strength-title {
   font-size: 14px;
   font-weight: 600;
-  color: #ffffff;
-  margin: 0 0 16px 0;
-}
-
-.strength-bar {
-  height: 8px;
-  background: #2a2b2c;
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 12px;
-}
-
-.strength-fill {
-  height: 100%;
-  border-radius: 4px;
-  transition: width 0.3s ease;
-}
-
-.strength-weak {
-  background: #ff4d4f;
-}
-
-.strength-medium {
-  background: #faad14;
-}
-
-.strength-strong {
-  background: #52c41a;
-}
-
-.strength-very-strong {
-  background: #5e6ad2;
+  color: var(--text-primary);
+  margin: 0 0 var(--spacing-md) 0;
 }
 
 .strength-text {
   font-size: 13px;
-  color: #8b8b8b;
-  margin: 0;
+  color: var(--text-secondary);
+  margin: var(--spacing-sm) 0 0 0;
   text-align: center;
 }
 </style>

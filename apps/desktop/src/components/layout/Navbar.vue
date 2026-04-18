@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * Navbar 自绘标题栏（对齐 reference Navbar）
+ * Navbar 自绘标题栏（byte-pass 密码管理器）
  *
  * 左：收缩按钮（紧贴 Sidebar 右侧） + 面包屑
- * 右：明暗切换 + 设置 + 窗口控制
+ * 右：锁定 + 明暗切换 + 设置 + 窗口控制
  */
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -14,10 +14,12 @@ import {
   SettingOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  LockOutlined,
 } from "@ant-design/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useThemeStore } from "@/stores/theme";
 import { useLayoutStore } from "@/stores/layout";
+import { lockVault } from "@/api/vault";
 
 const route = useRoute();
 const router = useRouter();
@@ -28,12 +30,22 @@ const appWindow = getCurrentWindow();
 /** 面包屑：分组 / 页名 两级（来自 route.meta.group + title） */
 const breadcrumbItems = computed(() => {
   const group = (route.meta.group as string) || "";
-  const title = (route.meta.title as string) || "CICBYTE";
+  const title = (route.meta.title as string) || "byte-pass";
   const items: { label: string }[] = [];
   if (group) items.push({ label: group });
   items.push({ label: title });
   return items;
 });
+
+/** 锁定 vault */
+async function handleLock() {
+  try {
+    await lockVault();
+    router.push("/unlock");
+  } catch (e) {
+    console.error("锁定失败:", e);
+  }
+}
 </script>
 
 <template>
@@ -64,6 +76,13 @@ const breadcrumbItems = computed(() => {
     <div class="navbar-center" data-tauri-drag-region></div>
 
     <div class="navbar-right" data-tauri-drag-region>
+      <button
+        class="icon-btn"
+        title="锁定"
+        @click="handleLock"
+      >
+        <LockOutlined />
+      </button>
       <button
         class="icon-btn"
         :title="themeStore.isDark ? '切换到浅色' : '切换到深色'"

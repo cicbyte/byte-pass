@@ -1,382 +1,380 @@
-<template>
-  <div class="settings-container">
-    <div class="settings-card">
-      <div class="card-header">
-        <button class="btn-back" @click="router.push('/list')">
-          ← 返回
-        </button>
-        <h1 class="card-title">设置</h1>
-      </div>
-
-      <div class="settings-section">
-        <h2 class="section-title">安全设置</h2>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3 class="setting-name">自动锁定时间</h3>
-            <p class="setting-desc">闲置多长时间后自动锁定 vault</p>
-          </div>
-          <div class="setting-control">
-            <select v-model="config.auto_lock_minutes" class="select-input">
-              <option :value="1">1 分钟</option>
-              <option :value="5">5 分钟</option>
-              <option :value="10">10 分钟</option>
-              <option :value="15">15 分钟</option>
-              <option :value="30">30 分钟</option>
-              <option :value="60">1 小时</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3 class="setting-name">剪贴板清空时间</h3>
-            <p class="setting-desc">复制密码后多长时间自动清空剪贴板</p>
-          </div>
-          <div class="setting-control">
-            <select v-model="config.clipboard_clear_seconds" class="select-input">
-              <option :value="10">10 秒</option>
-              <option :value="20">20 秒</option>
-              <option :value="30">30 秒</option>
-              <option :value="60">1 分钟</option>
-              <option :value="120">2 分钟</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <h2 class="section-title">外观设置</h2>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3 class="setting-name">主题</h3>
-            <p class="setting-desc">选择界面主题</p>
-          </div>
-          <div class="setting-control">
-            <select v-model="config.theme" class="select-input">
-              <option value="dark">深色</option>
-              <option value="light">浅色</option>
-              <option value="system">跟随系统</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3 class="setting-name">语言</h3>
-            <p class="setting-desc">选择界面语言</p>
-          </div>
-          <div class="setting-control">
-            <select v-model="config.language" class="select-input">
-              <option value="zh">中文</option>
-              <option value="en">English</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <h2 class="section-title">数据管理</h2>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3 class="setting-name">导出数据</h3>
-            <p class="setting-desc">导出所有密码条目（JSON 格式）</p>
-          </div>
-          <div class="setting-control">
-            <button class="btn-secondary" @click="handleExport">
-              导出
-            </button>
-          </div>
-        </div>
-
-        <div class="setting-item">
-          <div class="setting-info">
-            <h3 class="setting-name">导入数据</h3>
-            <p class="setting-desc">从 JSON 文件导入密码条目</p>
-          </div>
-          <div class="setting-control">
-            <button class="btn-secondary" @click="handleImport">
-              导入
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="settings-section">
-        <h2 class="section-title">关于</h2>
-
-        <div class="about-info">
-          <p class="about-text">byte-pass v0.1.0</p>
-          <p class="about-text">本地优先的密码管理器</p>
-          <p class="about-text">GitHub: <a href="https://github.com/cicbyte/byte-pass" target="_blank">cicbyte/byte-pass</a></p>
-        </div>
-      </div>
-
-      <div class="form-actions">
-        <button class="btn-primary" @click="handleSave">
-          保存设置
-        </button>
-      </div>
-
-      <div v-if="message" :class="['message', messageClass]">
-        {{ message }}
-      </div>
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
-import { getConfig, updateConfig } from '@/api/vault';
-import type { Config } from '@/api/vault';
+import { ref, onMounted } from "vue";
+import {
+  LockOutlined,
+  CopyOutlined,
+  BgColorsOutlined,
+  InfoCircleOutlined,
+  ExportOutlined,
+  ImportOutlined,
+} from "@ant-design/icons-vue";
+import { getConfig, updateConfig } from "@/api/vault";
+import type { Config } from "@/api/vault";
+import { useThemeStore } from "@/stores/theme";
+import { useLayoutStore } from "@/stores/layout";
+import { message } from "ant-design-vue";
 
-const router = useRouter();
+const themeStore = useThemeStore();
+const layout = useLayoutStore();
+
+const tabs = [
+  { key: "security", icon: LockOutlined, label: "安全" },
+  { key: "appearance", icon: BgColorsOutlined, label: "外观" },
+  { key: "data", icon: ExportOutlined, label: "数据" },
+  { key: "about", icon: InfoCircleOutlined, label: "关于" },
+];
+
+const activeTab = ref("security");
+const loading = ref(false);
 
 const config = ref<Config>({
   auto_lock_minutes: 5,
   clipboard_clear_seconds: 20,
-  theme: 'dark',
-  language: 'zh'
+  theme: "dark",
+  language: "zh",
 });
 
-const message = ref('');
-const messageClass = ref('');
-
 onMounted(async () => {
+  layout.setStatusItems([{ key: "view", text: "设置" }]);
+  await loadConfig();
+});
+
+async function loadConfig() {
   try {
     const result = await getConfig();
     config.value = result.config;
   } catch (e) {
-    console.error('加载配置失败:', e);
+    console.error("加载配置失败:", e);
   }
-});
+}
 
 async function handleSave() {
+  loading.value = true;
   try {
     const result = await updateConfig(config.value);
     if (result.success) {
-      showMessage('设置已保存', 'success');
+      message.success("设置已保存");
     } else {
-      showMessage('保存失败', 'error');
+      message.error("保存失败");
     }
   } catch (e) {
-    console.error('保存配置失败:', e);
-    showMessage('保存失败', 'error');
+    message.error("保存失败");
+  } finally {
+    loading.value = false;
   }
 }
 
 function handleExport() {
-  // TODO: 实现导出功能
-  showMessage('导出功能尚未实现', 'info');
+  message.info("导出功能开发中...");
 }
 
 function handleImport() {
-  // TODO: 实现导入功能
-  showMessage('导入功能尚未实现', 'info');
-}
-
-function showMessage(text: string, type: string) {
-  message.value = text;
-  messageClass.value = `message-${type}`;
-  setTimeout(() => {
-    message.value = '';
-  }, 3000);
+  message.info("导入功能开发中...");
 }
 </script>
 
+<template>
+  <div class="settings-view">
+    <!-- 左：垂直分组菜单 -->
+    <aside class="settings-sider">
+      <div class="sider-title">设置</div>
+      <ul class="group-menu">
+        <li v-for="tab in tabs" :key="tab.key">
+          <a
+            class="menu-item"
+            :class="{ active: activeTab === tab.key }"
+            @click="activeTab = tab.key"
+          >
+            <component :is="tab.icon" />
+            <span>{{ tab.label }}</span>
+          </a>
+        </li>
+      </ul>
+    </aside>
+
+    <!-- 右：分区内容 -->
+    <div class="settings-content">
+      <!-- 安全设置 -->
+      <section v-if="activeTab === 'security'" class="pane">
+        <h2 class="pane-title">安全设置</h2>
+        <a-form layout="vertical">
+          <a-form-item label="自动锁定时间">
+            <a-select v-model:value="config.auto_lock_minutes" size="large">
+              <a-select-option :value="1">1 分钟</a-select-option>
+              <a-select-option :value="5">5 分钟</a-select-option>
+              <a-select-option :value="10">10 分钟</a-select-option>
+              <a-select-option :value="15">15 分钟</a-select-option>
+              <a-select-option :value="30">30 分钟</a-select-option>
+              <a-select-option :value="60">1 小时</a-select-option>
+            </a-select>
+            <p class="form-help">闲置多长时间后自动锁定 vault</p>
+          </a-form-item>
+
+          <a-form-item label="剪贴板清空时间">
+            <a-select v-model:value="config.clipboard_clear_seconds" size="large">
+              <a-select-option :value="10">10 秒</a-select-option>
+              <a-select-option :value="20">20 秒</a-select-option>
+              <a-select-option :value="30">30 秒</a-select-option>
+              <a-select-option :value="60">1 分钟</a-select-option>
+              <a-select-option :value="120">2 分钟</a-select-option>
+            </a-select>
+            <p class="form-help">复制密码后多长时间自动清空剪贴板</p>
+          </a-form-item>
+
+          <a-form-item>
+            <a-button type="primary" size="large" :loading="loading" @click="handleSave">
+              保存设置
+            </a-button>
+          </a-form-item>
+        </a-form>
+      </section>
+
+      <!-- 外观设置 -->
+      <section v-else-if="activeTab === 'appearance'" class="pane">
+        <h2 class="pane-title">外观设置</h2>
+        <a-form layout="vertical">
+          <a-form-item label="主题模式">
+            <a-radio-group v-model:value="themeStore.mode" button-style="solid">
+              <a-radio-button value="light">浅色</a-radio-button>
+              <a-radio-button value="dark">深色</a-radio-button>
+              <a-radio-button value="auto">跟随系统</a-radio-button>
+            </a-radio-group>
+          </a-form-item>
+
+          <a-form-item label="主题色">
+            <div class="preset-list">
+              <div
+                v-for="preset in ['blue', 'emerald', 'violet', 'amber', 'rose']"
+                :key="preset"
+                class="preset-item"
+                :class="{ active: themeStore.preset === preset }"
+                @click="themeStore.setPreset(preset as any)"
+              >
+                <div class="preset-color" :class="`preset-${preset}`"></div>
+                <span class="preset-name">{{ preset }}</span>
+              </div>
+            </div>
+          </a-form-item>
+        </a-form>
+      </section>
+
+      <!-- 数据管理 -->
+      <section v-else-if="activeTab === 'data'" class="pane">
+        <h2 class="pane-title">数据管理</h2>
+        <a-space direction="vertical" :size="16" style="width: 100%">
+          <a-card>
+            <a-card-meta title="导出数据" description="导出所有密码条目（JSON 格式）">
+              <template #avatar>
+                <ExportOutlined style="font-size: 24px; color: var(--color-primary)" />
+              </template>
+            </a-card-meta>
+            <template #actions>
+              <a-button type="primary" @click="handleExport">导出</a-button>
+            </template>
+          </a-card>
+
+          <a-card>
+            <a-card-meta title="导入数据" description="从 JSON 文件导入密码条目">
+              <template #avatar>
+                <ImportOutlined style="font-size: 24px; color: var(--color-primary)" />
+              </template>
+            </a-card-meta>
+            <template #actions>
+              <a-button @click="handleImport">导入</a-button>
+            </template>
+          </a-card>
+        </a-space>
+      </section>
+
+      <!-- 关于 -->
+      <section v-else-if="activeTab === 'about'" class="pane">
+        <h2 class="pane-title">关于</h2>
+        <a-descriptions bordered :column="1">
+          <a-descriptions-item label="应用名称">byte-pass</a-descriptions-item>
+          <a-descriptions-item label="版本">0.1.0</a-descriptions-item>
+          <a-descriptions-item label="描述">本地优先的密码管理器</a-descriptions-item>
+          <a-descriptions-item label="技术栈">Tauri 2.0 + Rust + Vue 3</a-descriptions-item>
+          <a-descriptions-item label="GitHub">
+            <a href="https://github.com/cicbyte/byte-pass" target="_blank">
+              cicbyte/byte-pass
+            </a>
+          </a-descriptions-item>
+        </a-descriptions>
+      </section>
+    </div>
+  </div>
+</template>
+
 <style scoped>
-.settings-container {
+.settings-view {
   display: flex;
-  justify-content: center;
-  padding: 40px 20px;
-  background-color: #08090a;
-  min-height: 100vh;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-base);
 }
 
-.settings-card {
-  background: #0f1011;
-  border-radius: 12px;
-  padding: 32px;
-  width: 100%;
-  max-width: 600px;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+/* 左侧分组菜单 */
+.settings-sider {
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  width: 180px;
+  border-right: 1px solid var(--border-light);
+  padding: var(--spacing-sm);
+  user-select: none;
+  flex-shrink: 0;
+  background: var(--bg-surface);
 }
 
-.card-header {
+.sider-title {
+  padding: 8px 12px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+
+.group-menu {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.group-menu li {
+  margin-bottom: 2px;
+}
+
+.menu-item {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 32px;
-}
-
-.btn-back {
-  background: none;
-  border: none;
-  color: #8b8b8b;
-  font-size: 14px;
+  gap: 10px;
+  padding: 9px 12px;
+  width: 100%;
+  text-decoration: none;
+  color: var(--text-secondary);
   cursor: pointer;
-  padding: 8px 12px;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: var(--radius-md);
+  font-weight: 500;
+  font-size: 13px;
+  transition: all var(--transition-fast);
 }
 
-.btn-back:hover {
-  background: #1a1b1c;
-  color: #ffffff;
+.menu-item :deep(.anticon) {
+  font-size: 15px;
+  opacity: 0.85;
+  flex-shrink: 0;
 }
 
-.card-title {
-  font-size: 20px;
+.menu-item:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.menu-item.active {
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
   font-weight: 600;
-  color: #ffffff;
-  margin: 0;
 }
 
-.settings-section {
-  margin-bottom: 32px;
+/* 右侧内容区 */
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--spacing-lg) var(--spacing-xl);
+  background: var(--bg-base);
 }
 
-.section-title {
+.settings-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.settings-content::-webkit-scrollbar-thumb {
+  background: var(--border-base);
+  border-radius: 4px;
+}
+
+.pane {
+  max-width: 600px;
+}
+
+.pane-title {
   font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
-  margin: 0 0 20px 0;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #1a1b1c;
+  color: var(--text-primary);
+  margin-bottom: var(--spacing-lg);
 }
 
-.setting-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 0;
-  border-bottom: 1px solid #1a1b1c;
-}
-
-.setting-item:last-child {
-  border-bottom: none;
-}
-
-.setting-info {
-  flex: 1;
-}
-
-.setting-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: #ffffff;
-  margin: 0 0 4px 0;
-}
-
-.setting-desc {
+.form-help {
   font-size: 12px;
-  color: #8b8b8b;
-  margin: 0;
+  color: var(--text-tertiary);
+  margin-top: var(--spacing-xs);
 }
 
-.setting-control {
-  margin-left: 20px;
+/* 主题色选择 */
+.preset-list {
+  display: flex;
+  gap: var(--spacing-md);
+  flex-wrap: wrap;
 }
 
-.select-input {
-  padding: 8px 12px;
-  background: #1a1b1c;
-  border: 1px solid #2a2b2c;
-  border-radius: 6px;
-  color: #ffffff;
-  font-size: 13px;
-  outline: none;
+.preset-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-xs);
   cursor: pointer;
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-md);
+  transition: all var(--transition-fast);
 }
 
-.select-input:focus {
-  border-color: #5e6ad2;
+.preset-item:hover {
+  background: var(--bg-elevated);
 }
 
-.about-info {
-  background: #1a1b1c;
-  border-radius: 8px;
-  padding: 16px;
+.preset-item.active {
+  background: var(--color-primary-bg);
 }
 
-.about-text {
-  font-size: 13px;
-  color: #8b8b8b;
-  margin: 0 0 8px 0;
+.preset-color {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  border: 2px solid transparent;
 }
 
-.about-text:last-child {
-  margin-bottom: 0;
+.preset-item.active .preset-color {
+  border-color: var(--color-primary);
 }
 
-.about-text a {
-  color: #5e6ad2;
-  text-decoration: none;
-}
-
-.about-text a:hover {
-  text-decoration: underline;
-}
-
-.form-actions {
-  margin-top: 32px;
-}
-
-.btn-primary {
-  width: 100%;
-  padding: 12px 24px;
+.preset-blue {
   background: #5e6ad2;
-  color: #ffffff;
-  border: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.2s;
 }
 
-.btn-primary:hover {
-  background: #4f5bc4;
+.preset-emerald {
+  background: #10b981;
 }
 
-.btn-secondary {
-  padding: 8px 16px;
-  background: #2a2b2c;
-  color: #ffffff;
-  border: none;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 0.2s;
+.preset-violet {
+  background: #8b5cf6;
 }
 
-.btn-secondary:hover {
-  background: #3a3b3c;
+.preset-amber {
+  background: #f59e0b;
 }
 
-.message {
-  margin-top: 16px;
-  padding: 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  text-align: center;
+.preset-rose {
+  background: #f43f5e;
 }
 
-.message-success {
-  background: #52c41a20;
-  color: #52c41a;
-}
-
-.message-error {
-  background: #ff4d4f20;
-  color: #ff4d4f;
-}
-
-.message-info {
-  background: #5e6ad220;
-  color: #5e6ad2;
+.preset-name {
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-transform: capitalize;
 }
 </style>
