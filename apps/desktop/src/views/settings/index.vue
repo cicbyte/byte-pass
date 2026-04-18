@@ -1,33 +1,25 @@
 <script setup lang="ts">
 /**
- * 设置页 /settings（对齐 reference settings：左垂直菜单 + 右表单内容）
+ * 设置页 /settings（byte-pass 密码管理器）
  *
  * 左 180px sider：分组菜单（图标+文字，点击切换 activeTab）
  * 右 flex:1：对应分区内容，可滚动
  *
  * 各分区拆分为独立子组件（自管状态 + 自带样式）：
- * - 数据 / 偏好 / 关于 → ./components/*
- * - 外观（主题/壁纸/动画）→ ./components/AppearanceForm 等既有子组件
- * - 帮助 → @/components/settings/HelpPane
+ * - 数据 / 偏好 / 外观 / 关于 → ./components/*
  */
 import { ref, onMounted } from "vue";
 import {
   DatabaseOutlined,
   BgColorsOutlined,
   InfoCircleOutlined,
-  QuestionCircleOutlined,
   SettingOutlined,
 } from "@ant-design/icons-vue";
-import AppearanceForm from "./components/AppearanceForm.vue";
-import WallpaperSection from "./components/WallpaperSection.vue";
-import AnimationForm from "./components/AnimationForm.vue";
 import StorageSection from "./components/StorageSection.vue";
 import PreferencesSection from "./components/PreferencesSection.vue";
+import AppearanceSection from "./components/AppearanceSection.vue";
 import AboutSection from "./components/AboutSection.vue";
-import HelpPane from "@/components/settings/HelpPane.vue";
 import { useLayoutStore } from "@/stores/layout";
-// HelpPane 内部使用 MdPreview，其样式需在此引入（与原页面级行为一致）
-import "md-editor-v3/lib/style.css";
 
 const layout = useLayoutStore();
 
@@ -35,12 +27,9 @@ const tabs = [
   { key: "storage", icon: DatabaseOutlined, label: "数据" },
   { key: "preferences", icon: SettingOutlined, label: "偏好" },
   { key: "appearance", icon: BgColorsOutlined, label: "外观" },
-  { key: "help", icon: QuestionCircleOutlined, label: "帮助" },
   { key: "about", icon: InfoCircleOutlined, label: "关于" },
 ];
 const activeTab = ref("storage");
-/** 外观二级 tab：主题 / 壁纸 */
-const appearanceSub = ref<"theme" | "wallpaper" | "animation">("theme");
 
 onMounted(() => {
   layout.setStatusItems([{ key: "view", text: "设置" }]);
@@ -75,23 +64,9 @@ onMounted(() => {
       <PreferencesSection v-else-if="activeTab === 'preferences'" />
 
       <!-- 外观 -->
-      <section v-else-if="activeTab === 'appearance'" class="pane pane-appearance">
-        <h2 class="pane-title">外观</h2>
-        <div class="sub-tabs">
-          <button class="sub-tab" :class="{ active: appearanceSub === 'theme' }" @click="appearanceSub = 'theme'">主题</button>
-          <button class="sub-tab" :class="{ active: appearanceSub === 'wallpaper' }" @click="appearanceSub = 'wallpaper'">壁纸</button>
-          <button class="sub-tab" :class="{ active: appearanceSub === 'animation' }" @click="appearanceSub = 'animation'">动画</button>
-        </div>
-        <AppearanceForm v-show="appearanceSub === 'theme'" />
-        <WallpaperSection v-if="appearanceSub === 'wallpaper'" />
-        <AnimationForm v-if="appearanceSub === 'animation'" />
-      </section>
+      <AppearanceSection v-else-if="activeTab === 'appearance'" />
 
-      <!-- 帮助 -->
-      <section v-else-if="activeTab === 'help'" class="pane" style="height: 100%; padding: 0;">
-        <HelpPane />
-      </section>
-
+      <!-- 关于 -->
       <AboutSection v-else-if="activeTab === 'about'" />
     </div>
   </div>

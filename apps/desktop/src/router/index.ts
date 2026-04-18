@@ -42,7 +42,7 @@ const routes = [
   {
     path: "/settings",
     name: "settings",
-    component: () => import("@/views/Settings.vue"),
+    component: () => import("@/views/settings/index.vue"),
     meta: { title: "设置", fullsize: true },
   },
 ];

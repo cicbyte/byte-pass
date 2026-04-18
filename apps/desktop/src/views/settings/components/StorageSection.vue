@@ -1,12 +1,16 @@
 <script setup lang="ts">
 /**
- * 数据分区（设置 → 数据）— ByteLog Desktop 语义
+ * 数据分区（设置 → 数据）— byte-pass 密码管理器
  *
- * 薄客户端本地只存少量缓存与壁纸；业务数据（文章/分类/标签/媒体）在远程 bytelog 实例。
- * 此分区仅展示本地数据目录 + 打开定位。（备份/恢复/更改目录等 core 残留已移除）
+ * 本地数据管理：vault 文件位置、导出/导入功能
  */
 import { ref, onMounted } from "vue";
-import { FolderViewOutlined } from "@ant-design/icons-vue";
+import {
+  FolderViewOutlined,
+  ExportOutlined,
+  ImportOutlined,
+  LockOutlined,
+} from "@ant-design/icons-vue";
 import { message } from "ant-design-vue";
 import { api } from "@/api";
 
@@ -32,6 +36,14 @@ async function openDataDir() {
     message.error(typeof e === "string" ? e : "打开失败");
   }
 }
+
+function handleExport() {
+  message.info("导出功能开发中...");
+}
+
+function handleImport() {
+  message.info("导入功能开发中...");
+}
 </script>
 
 <template>
@@ -39,7 +51,7 @@ async function openDataDir() {
     <h2 class="pane-title">本地数据</h2>
 
     <div class="storage-section">
-      <div class="section-head">本地数据目录</div>
+      <div class="section-head">Vault 文件位置</div>
       <div class="dir-row">
         <span class="field-value mono dir-path">{{ dataDir }}</span>
         <button class="storage-btn" @click="openDataDir" title="在文件管理器中打开">
@@ -47,9 +59,48 @@ async function openDataDir() {
         </button>
       </div>
       <p class="hint">
-        ByteLog Desktop 本地缓存与壁纸存放目录。业务数据（文章 / 分类 / 标签 / 媒体）存储在远程 bytelog 实例，
-        连接配置见「连接」分区（F1）。
+        byte-pass 的加密 vault 文件存储在此目录。所有密码数据使用主密码加密，
+        请妥善保管主密码，忘记后将无法恢复数据。
       </p>
+    </div>
+
+    <div class="storage-section">
+      <div class="section-head">数据导出</div>
+      <p class="hint">
+        导出所有密码条目为 JSON 格式文件。注意：导出的文件包含明文密码，
+        请妥善保管导出文件。
+      </p>
+      <button class="storage-btn" @click="handleExport">
+        <ExportOutlined /> 导出数据
+      </button>
+    </div>
+
+    <div class="storage-section">
+      <div class="section-head">数据导入</div>
+      <p class="hint">
+        从 JSON 文件导入密码条目。导入的数据将合并到现有数据中。
+      </p>
+      <button class="storage-btn" @click="handleImport">
+        <ImportOutlined /> 导入数据
+      </button>
+    </div>
+
+    <div class="storage-section">
+      <div class="section-head">安全提示</div>
+      <div class="security-tips">
+        <div class="tip-item">
+          <LockOutlined class="tip-icon" />
+          <span>所有密码使用 Argon2id + XChaCha20-Poly1305 加密</span>
+        </div>
+        <div class="tip-item">
+          <LockOutlined class="tip-icon" />
+          <span>主密码永不明文存储，请牢记您的主密码</span>
+        </div>
+        <div class="tip-item">
+          <LockOutlined class="tip-icon" />
+          <span>建议定期备份 vault 文件到安全位置</span>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -61,24 +112,29 @@ async function openDataDir() {
   color: var(--text-primary);
   margin-bottom: var(--spacing-md);
 }
+
 .storage-section {
   padding: var(--spacing-md) 0;
   border-bottom: 1px solid var(--border-light);
 }
+
 .storage-section:last-child {
   border-bottom: none;
 }
+
 .section-head {
   font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
   margin-bottom: 10px;
 }
+
 .dir-row {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
 }
+
 .dir-path {
   flex: 1;
   min-width: 0;
@@ -91,6 +147,7 @@ async function openDataDir() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .storage-btn {
   display: inline-flex;
   align-items: center;
@@ -104,18 +161,41 @@ async function openDataDir() {
   cursor: pointer;
   font-size: 13px;
   transition: all var(--transition-fast);
+  margin-top: 8px;
 }
+
 .storage-btn:hover {
   border-color: var(--color-primary-border);
   color: var(--color-primary);
 }
+
 .mono {
   font-family: "JetBrains Mono", monospace;
 }
+
 .hint {
   color: var(--text-tertiary);
   font-size: 12px;
   margin-top: 8px;
   line-height: 1.6;
+}
+
+.security-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tip-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.tip-icon {
+  color: var(--color-primary);
+  font-size: 14px;
 }
 </style>
