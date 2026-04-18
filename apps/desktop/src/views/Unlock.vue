@@ -89,18 +89,30 @@ async function handleCreate() {
 }
 
 async function handleUnlock() {
+  if (!password.value) {
+    message.error("请输入主密码");
+    return;
+  }
+
   loading.value = true;
   try {
+    // 先检查 vault 是否存在
+    if (!vaultExists.value) {
+      message.error("Vault 不存在，请先创建");
+      loading.value = false;
+      return;
+    }
+
     const result = await unlockVault(password.value);
     if (result.success) {
       vaultStore.unlock();
       message.success("解锁成功");
     } else {
       message.error(result.error || "解锁失败");
+      loading.value = false;
     }
   } catch (e: any) {
     message.error(e.toString());
-  } finally {
     loading.value = false;
   }
 }
@@ -167,13 +179,14 @@ async function handleUnlock() {
       <!-- 解锁 Vault -->
       <div v-else class="form-section">
         <h2 class="section-title">解锁 Vault</h2>
-        <a-form @finish="handleUnlock" layout="vertical">
+        <a-form layout="vertical">
           <a-form-item label="主密码" name="password">
             <a-input-password
               v-model:value="password"
               placeholder="请输入主密码"
               size="large"
               autofocus
+              @pressEnter="handleUnlock"
             />
           </a-form-item>
 
@@ -184,10 +197,10 @@ async function handleUnlock() {
 
           <a-button
             type="primary"
-            html-type="submit"
             block
             size="large"
             :loading="loading"
+            @click="handleUnlock"
           >
             解锁
           </a-button>
