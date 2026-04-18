@@ -1,20 +1,23 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
-import { LockOutlined, KeyOutlined } from "@ant-design/icons-vue";
+import {
+  LockOutlined,
+  KeyOutlined,
+} from "@ant-design/icons-vue";
 import {
   createVault,
   unlockVault,
   vaultExists as checkVaultExists,
   getHint,
 } from "@/api/vault";
+import { useVaultStore } from "@/stores/vault";
+import { message } from "ant-design-vue";
 
-const router = useRouter();
+const vaultStore = useVaultStore();
 
 const password = ref("");
 const confirmPassword = ref("");
 const hint = ref("");
-const error = ref("");
 const vaultExists = ref(false);
 const loading = ref(false);
 
@@ -59,15 +62,13 @@ const passwordStrength = computed(() => {
 });
 
 async function handleCreate() {
-  error.value = "";
-
   if (password.value !== confirmPassword.value) {
-    error.value = "两次输入的密码不一致";
+    message.error("两次输入的密码不一致");
     return;
   }
 
   if (password.value.length < 8) {
-    error.value = "密码长度至少 8 位";
+    message.error("密码长度至少 8 位");
     return;
   }
 
@@ -75,30 +76,30 @@ async function handleCreate() {
   try {
     const result = await createVault(password.value, hint.value);
     if (result.success) {
-      router.push("/list");
+      vaultStore.unlock();
+      message.success("Vault 创建成功");
     } else {
-      error.value = result.error || "创建失败";
+      message.error(result.error || "创建失败");
     }
   } catch (e: any) {
-    error.value = e.toString();
+    message.error(e.toString());
   } finally {
     loading.value = false;
   }
 }
 
 async function handleUnlock() {
-  error.value = "";
   loading.value = true;
-
   try {
     const result = await unlockVault(password.value);
     if (result.success) {
-      router.push("/list");
+      vaultStore.unlock();
+      message.success("解锁成功");
     } else {
-      error.value = result.error || "解锁失败";
+      message.error(result.error || "解锁失败");
     }
   } catch (e: any) {
-    error.value = e.toString();
+    message.error(e.toString());
   } finally {
     loading.value = false;
   }
@@ -106,7 +107,7 @@ async function handleUnlock() {
 </script>
 
 <template>
-  <div class="unlock-container">
+  <div class="unlock-overlay">
     <div class="unlock-card">
       <div class="logo-section">
         <div class="logo-icon">
@@ -125,6 +126,7 @@ async function handleUnlock() {
               v-model:value="password"
               placeholder="请输入主密码（至少 8 位）"
               size="large"
+              autofocus
             />
             <div v-if="passwordStrength" class="password-strength">
               <span :class="['strength-badge', passwordStrength.class]">
@@ -191,22 +193,22 @@ async function handleUnlock() {
           </a-button>
         </a-form>
       </div>
-
-      <div v-if="error" class="error-message">
-        {{ error }}
-      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.unlock-container {
+.unlock-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 100vh;
   background: var(--bg-base);
-  padding: var(--spacing-xl);
+  z-index: 1000;
 }
 
 .unlock-card {
@@ -311,15 +313,5 @@ async function handleUnlock() {
 .hint-text {
   font-size: 13px;
   color: var(--text-secondary);
-}
-
-.error-message {
-  margin-top: var(--spacing-md);
-  padding: var(--spacing-md);
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  text-align: center;
 }
 </style>
