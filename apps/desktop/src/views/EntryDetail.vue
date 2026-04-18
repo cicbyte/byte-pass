@@ -369,10 +369,11 @@ watch(
 <style scoped>
 .detail-container {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
   padding: var(--spacing-xl);
   background: var(--bg-content);
-  min-height: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 .detail-card {
@@ -380,9 +381,11 @@ watch(
   border-radius: var(--radius-lg);
   padding: var(--spacing-2xl);
   width: 100%;
-  max-width: 600px;
+  max-width: 800px;
   box-shadow: var(--shadow-lg);
   border: 1px solid var(--border-base);
+  overflow-y: auto;
+  flex: 1;
 }
 
 .card-header {

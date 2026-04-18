@@ -194,13 +194,15 @@ async function handleCopyPassword(entry: Entry) {
   flex-direction: column;
   height: 100%;
   background: var(--bg-content);
-  padding: var(--spacing-lg);
+  padding: var(--spacing-xl);
+  overflow: hidden;
 }
 
 .toolbar {
   display: flex;
   gap: var(--spacing-md);
   margin-bottom: var(--spacing-lg);
+  flex-shrink: 0;
 }
 
 .search-input {
@@ -212,10 +214,11 @@ async function handleCopyPassword(entry: Entry) {
   gap: var(--spacing-lg);
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
 .category-sidebar {
-  width: 200px;
+  width: 220px;
   flex-shrink: 0;
   background: var(--bg-elevated);
   border-radius: var(--radius-md);
