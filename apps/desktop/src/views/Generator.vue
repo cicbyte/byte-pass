@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
 import {
-  ArrowLeftOutlined,
   CopyOutlined,
   ReloadOutlined,
 } from "@ant-design/icons-vue";
 import { generatePassword, copyToClipboard } from "@/api/vault";
 import type { PasswordOptions } from "@/api/vault";
+import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 
-const router = useRouter();
+const layout = useLayoutStore();
 
 const generatedPassword = ref("");
 const generating = ref(false);
@@ -25,6 +24,7 @@ const options = ref<PasswordOptions>({
 });
 
 onMounted(() => {
+  layout.setStatusItems([{ key: "view", text: "密码生成器" }]);
   generate();
 });
 
@@ -36,14 +36,10 @@ const strengthPercent = computed(() => {
   const hasSymbol = options.value.use_symbols;
 
   let score = 0;
-
-  // 长度分数
   if (len >= 8) score += 15;
   if (len >= 12) score += 15;
   if (len >= 16) score += 10;
   if (len >= 20) score += 10;
-
-  // 字符集分数
   if (hasLower) score += 10;
   if (hasUpper) score += 10;
   if (hasDigit) score += 10;
@@ -67,7 +63,6 @@ async function generate() {
     generatedPassword.value = result.password;
   } catch (e) {
     console.error("生成密码失败:", e);
-    // 本地生成备用密码
     generatedPassword.value = generateLocalPassword(options.value);
   } finally {
     generating.value = false;
@@ -117,21 +112,69 @@ async function handleCopy() {
 </script>
 
 <template>
-  <div class="generator-container">
-    <div class="generator-card">
-      <div class="card-header">
-        <a-button type="text" @click="router.push('/list')">
-          <template #icon><ArrowLeftOutlined /></template>
-          返回
-        </a-button>
-        <h1 class="card-title">密码生成器</h1>
+  <div class="generator-view">
+    <!-- 左侧选项栏 -->
+    <aside class="generator-sider">
+      <div class="sider-title">生成选项</div>
+
+      <div class="option-section">
+        <div class="option-label">密码长度: {{ options.length }}</div>
+        <a-slider
+          v-model:value="options.length"
+          :min="8"
+          :max="128"
+          :marks="{ 8: '8', 20: '20', 64: '64', 128: '128' }"
+          @change="generate"
+        />
       </div>
 
+      <div class="option-section">
+        <div class="option-label">字符集</div>
+        <a-space direction="vertical" :size="12">
+          <a-checkbox
+            v-model:checked="options.use_lowercase"
+            @change="generate"
+          >
+            小写字母 (a-z)
+          </a-checkbox>
+          <a-checkbox
+            v-model:checked="options.use_uppercase"
+            @change="generate"
+          >
+            大写字母 (A-Z)
+          </a-checkbox>
+          <a-checkbox
+            v-model:checked="options.use_digits"
+            @change="generate"
+          >
+            数字 (0-9)
+          </a-checkbox>
+          <a-checkbox
+            v-model:checked="options.use_symbols"
+            @change="generate"
+          >
+            符号 (!@#$...)
+          </a-checkbox>
+        </a-space>
+      </div>
+
+      <div class="option-section">
+        <a-checkbox
+          v-model:checked="options.exclude_ambiguous"
+          @change="generate"
+        >
+          排除易混淆字符
+        </a-checkbox>
+      </div>
+    </aside>
+
+    <!-- 右侧内容区 -->
+    <main class="generator-content">
       <!-- 密码预览 -->
-      <div class="password-preview">
-        <div class="password-text">
+      <div class="password-section">
+        <div class="password-preview">
           <a-spin :spinning="generating">
-            <span class="password-value">{{ generatedPassword }}</span>
+            <div class="password-text">{{ generatedPassword }}</div>
           </a-spin>
         </div>
         <div class="password-actions">
@@ -142,66 +185,13 @@ async function handleCopy() {
             :disabled="!generatedPassword"
           >
             <template #icon><CopyOutlined /></template>
-            复制
+            复制密码
           </a-button>
           <a-button size="large" @click="generate" :loading="generating">
             <template #icon><ReloadOutlined /></template>
             刷新
           </a-button>
         </div>
-      </div>
-
-      <!-- 选项 -->
-      <div class="options-section">
-        <a-form layout="vertical">
-          <a-form-item label="密码长度">
-            <a-slider
-              v-model:value="options.length"
-              :min="8"
-              :max="128"
-              :marks="{ 8: '8', 20: '20', 64: '64', 128: '128' }"
-              @change="generate"
-            />
-          </a-form-item>
-
-          <a-form-item label="字符集">
-            <a-space direction="vertical" :size="12">
-              <a-checkbox
-                v-model:checked="options.use_lowercase"
-                @change="generate"
-              >
-                小写字母 (a-z)
-              </a-checkbox>
-              <a-checkbox
-                v-model:checked="options.use_uppercase"
-                @change="generate"
-              >
-                大写字母 (A-Z)
-              </a-checkbox>
-              <a-checkbox
-                v-model:checked="options.use_digits"
-                @change="generate"
-              >
-                数字 (0-9)
-              </a-checkbox>
-              <a-checkbox
-                v-model:checked="options.use_symbols"
-                @change="generate"
-              >
-                符号 (!@#$...)
-              </a-checkbox>
-            </a-space>
-          </a-form-item>
-
-          <a-form-item>
-            <a-checkbox
-              v-model:checked="options.exclude_ambiguous"
-              @change="generate"
-            >
-              排除易混淆字符 (l, 1, I, 0, O)
-            </a-checkbox>
-          </a-form-item>
-        </a-form>
       </div>
 
       <!-- 密码强度 -->
@@ -214,67 +204,92 @@ async function handleCopy() {
         />
         <p class="strength-text">{{ strengthStatus.text }}</p>
       </div>
-    </div>
+    </main>
   </div>
 </template>
 
 <style scoped>
-.generator-container {
+.generator-view {
   display: flex;
-  flex-direction: column;
-  padding: var(--spacing-xl);
-  background: var(--bg-content);
   height: 100%;
   overflow: hidden;
+  background: var(--bg-base);
 }
 
-.generator-card {
+/* 左侧选项栏 */
+.generator-sider {
+  display: flex;
+  flex-direction: column;
+  min-width: 280px;
+  width: 280px;
+  border-right: 1px solid var(--border-light);
+  padding: var(--spacing-lg);
+  user-select: none;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  overflow-y: auto;
+}
+
+.sider-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+  margin-bottom: var(--spacing-lg);
+}
+
+.option-section {
+  margin-bottom: var(--spacing-xl);
+}
+
+.option-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: var(--spacing-sm);
+}
+
+/* 右侧内容区 */
+.generator-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--spacing-xl);
+}
+
+.password-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: var(--spacing-xl);
+}
+
+.password-preview {
   background: var(--bg-elevated);
   border-radius: var(--radius-lg);
   padding: var(--spacing-2xl);
   width: 100%;
-  max-width: 800px;
-  box-shadow: var(--shadow-lg);
-  border: 1px solid var(--border-base);
-  overflow-y: auto;
-  flex: 1;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-xl);
-}
-
-.card-title {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.password-preview {
-  background: var(--bg-input);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-xl);
-  margin-bottom: var(--spacing-xl);
-}
-
-.password-text {
-  margin-bottom: var(--spacing-lg);
-  min-height: 50px;
+  max-width: 600px;
+  min-height: 120px;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: 1px solid var(--border-base);
 }
 
-.password-value {
+.password-text {
   font-family: "JetBrains Mono", monospace;
-  font-size: 18px;
+  font-size: 20px;
   color: var(--color-primary);
   word-break: break-all;
   text-align: center;
+  line-height: 1.5;
 }
 
 .password-actions {
@@ -282,18 +297,13 @@ async function handleCopy() {
   gap: var(--spacing-md);
 }
 
-.password-actions .ant-btn {
-  flex: 1;
-}
-
-.options-section {
-  margin-bottom: var(--spacing-xl);
-}
-
 .strength-section {
-  background: var(--bg-input);
+  background: var(--bg-elevated);
   border-radius: var(--radius-md);
-  padding: var(--spacing-xl);
+  padding: var(--spacing-lg);
+  max-width: 600px;
+  width: 100%;
+  margin-top: auto;
 }
 
 .strength-title {

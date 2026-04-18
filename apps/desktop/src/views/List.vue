@@ -6,15 +6,15 @@ import {
   SearchOutlined,
   CopyOutlined,
   KeyOutlined,
-  LockOutlined,
-  SettingOutlined,
   FolderOutlined,
 } from "@ant-design/icons-vue";
 import { getEntries, copyToClipboard } from "@/api/vault";
 import type { Entry } from "@/api/vault";
+import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 
 const router = useRouter();
+const layout = useLayoutStore();
 
 const entries = ref<Entry[]>([]);
 const searchQuery = ref("");
@@ -22,6 +22,7 @@ const selectedCategory = ref("");
 const loading = ref(false);
 
 onMounted(async () => {
+  layout.setStatusItems([{ key: "view", text: "密码列表" }]);
   await loadEntries();
 });
 
@@ -45,12 +46,10 @@ const categories = computed(() => {
 const filteredEntries = computed(() => {
   let result = entries.value;
 
-  // 按分类筛选
   if (selectedCategory.value) {
     result = result.filter((e) => e.category === selectedCategory.value);
   }
 
-  // 按关键词搜索
   if (searchQuery.value) {
     const query = searchQuery.value.toLowerCase();
     result = result.filter(
@@ -84,54 +83,61 @@ async function handleCopyPassword(entry: Entry) {
 </script>
 
 <template>
-  <div class="list-container">
-    <!-- 搜索和操作栏 -->
-    <div class="toolbar">
-      <a-input
-        v-model:value="searchQuery"
-        placeholder="搜索条目..."
-        class="search-input"
-        size="large"
-      >
-        <template #prefix>
-          <SearchOutlined />
-        </template>
-      </a-input>
-      <a-button type="primary" size="large" @click="router.push('/entry/new')">
-        <template #icon><PlusOutlined /></template>
-        新建
-      </a-button>
-    </div>
+  <div class="list-view">
+    <!-- 左侧分类栏 -->
+    <aside class="list-sider">
+      <div class="sider-header">
+        <a-button type="primary" block @click="router.push('/entry/new')">
+          <template #icon><PlusOutlined /></template>
+          新建条目
+        </a-button>
+      </div>
 
-    <div class="content-layout">
-      <!-- 分类侧栏 -->
-      <aside class="category-sidebar">
-        <div class="sidebar-title">
-          <FolderOutlined />
-          <span>分类</span>
-        </div>
-        <a-menu
-          v-model:selectedKeys="selectedCategory"
-          mode="inline"
-          :inline-collapsed="false"
+      <div class="sider-content">
+        <div class="sider-title">分类</div>
+        <ul class="category-menu">
+          <li>
+            <a
+              class="menu-item"
+              :class="{ active: !selectedCategory }"
+              @click="selectedCategory = ''"
+            >
+              <FolderOutlined />
+              <span>全部</span>
+              <span class="menu-count">{{ entries.length }}</span>
+            </a>
+          </li>
+          <li v-for="cat in categories" :key="cat">
+            <a
+              class="menu-item"
+              :class="{ active: selectedCategory === cat }"
+              @click="selectedCategory = cat"
+            >
+              <FolderOutlined />
+              <span>{{ cat }}</span>
+            </a>
+          </li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- 右侧内容区 -->
+    <main class="list-content">
+      <!-- 搜索栏 -->
+      <div class="content-header">
+        <a-input
+          v-model:value="searchQuery"
+          placeholder="搜索条目..."
+          class="search-input"
         >
-          <a-menu-item key="" @click="selectedCategory = ''">
-            <template #icon><FolderOutlined /></template>
-            全部
-          </a-menu-item>
-          <a-menu-item
-            v-for="cat in categories"
-            :key="cat"
-            @click="selectedCategory = cat"
-          >
-            <template #icon><FolderOutlined /></template>
-            {{ cat }}
-          </a-menu-item>
-        </a-menu>
-      </aside>
+          <template #prefix>
+            <SearchOutlined />
+          </template>
+        </a-input>
+      </div>
 
       <!-- 条目列表 -->
-      <main class="entries-main">
+      <div class="content-body">
         <a-spin :spinning="loading">
           <div class="entries-grid">
             <div
@@ -183,64 +189,128 @@ async function handleCopyPassword(entry: Entry) {
             </a-empty>
           </div>
         </a-spin>
-      </main>
-    </div>
+      </div>
+    </main>
   </div>
 </template>
 
 <style scoped>
-.list-container {
+.list-view {
+  display: flex;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-base);
+}
+
+/* 左侧分类栏 */
+.list-sider {
   display: flex;
   flex-direction: column;
-  height: 100%;
-  background: var(--bg-content);
-  padding: var(--spacing-xl);
+  min-width: 220px;
+  width: 220px;
+  border-right: 1px solid var(--border-light);
+  user-select: none;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+}
+
+.sider-header {
+  padding: var(--spacing-md);
+  border-bottom: 1px solid var(--border-light);
+}
+
+.sider-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--spacing-sm);
+}
+
+.sider-title {
+  padding: 8px 12px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+
+.category-menu {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.category-menu li {
+  margin-bottom: 2px;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  width: 100%;
+  text-decoration: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  font-weight: 500;
+  font-size: 13px;
+  transition: all var(--transition-fast);
+}
+
+.menu-item :deep(.anticon) {
+  font-size: 15px;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.menu-item:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.menu-item.active {
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.menu-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  background: var(--bg-input);
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+}
+
+/* 右侧内容区 */
+.list-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
 }
 
-.toolbar {
-  display: flex;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
-  flex-shrink: 0;
+.content-header {
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-surface);
 }
 
 .search-input {
-  flex: 1;
+  max-width: 400px;
 }
 
-.content-layout {
-  display: flex;
-  gap: var(--spacing-lg);
+.content-body {
   flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.category-sidebar {
-  width: 220px;
-  flex-shrink: 0;
-  background: var(--bg-elevated);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-base);
   overflow-y: auto;
-}
-
-.sidebar-title {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  border-bottom: 1px solid var(--border-base);
-}
-
-.entries-main {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
+  padding: var(--spacing-lg);
 }
 
 .entries-grid {
