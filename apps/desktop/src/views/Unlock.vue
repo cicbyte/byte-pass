@@ -109,10 +109,10 @@ async function handleUnlock() {
       message.success("解锁成功");
     } else {
       message.error(result.error || "解锁失败");
-      loading.value = false;
     }
   } catch (e: any) {
     message.error(e.toString());
+  } finally {
     loading.value = false;
   }
 }
