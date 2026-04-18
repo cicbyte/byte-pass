@@ -1,25 +1,38 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
-import { useRouter } from "vue-router";
 import {
   PlusOutlined,
   SearchOutlined,
   CopyOutlined,
   KeyOutlined,
   FolderOutlined,
+  SaveOutlined,
+  CloseOutlined,
 } from "@ant-design/icons-vue";
-import { getEntries, copyToClipboard } from "@/api/vault";
-import type { Entry } from "@/api/vault";
+import { getEntries, createEntry, copyToClipboard } from "@/api/vault";
+import type { Entry, EntryInput } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 
-const router = useRouter();
 const layout = useLayoutStore();
 
 const entries = ref<Entry[]>([]);
 const searchQuery = ref("");
 const selectedCategory = ref("");
 const loading = ref(false);
+
+// 新建条目抽屉
+const drawerVisible = ref(false);
+const drawerLoading = ref(false);
+const newEntry = ref<EntryInput>({
+  title: "",
+  username: "",
+  password: "",
+  url: "",
+  note: "",
+  totp_secret: "",
+  category: "",
+});
 
 onMounted(async () => {
   layout.setStatusItems([{ key: "view", text: "密码列表" }]);
@@ -63,6 +76,46 @@ const filteredEntries = computed(() => {
   return result;
 });
 
+function openDrawer() {
+  newEntry.value = {
+    title: "",
+    username: "",
+    password: "",
+    url: "",
+    note: "",
+    totp_secret: "",
+    category: "",
+  };
+  drawerVisible.value = true;
+}
+
+function closeDrawer() {
+  drawerVisible.value = false;
+}
+
+async function handleCreate() {
+  if (!newEntry.value.title) {
+    message.error("标题不能为空");
+    return;
+  }
+
+  drawerLoading.value = true;
+  try {
+    const result = await createEntry(newEntry.value);
+    if (result.success) {
+      message.success("条目已创建");
+      closeDrawer();
+      await loadEntries();
+    } else {
+      message.error(result.error || "创建失败");
+    }
+  } catch (e: any) {
+    message.error(e.toString());
+  } finally {
+    drawerLoading.value = false;
+  }
+}
+
 async function handleCopyUsername(entry: Entry) {
   try {
     await copyToClipboard(entry.username, 20);
@@ -87,7 +140,7 @@ async function handleCopyPassword(entry: Entry) {
     <!-- 左侧分类栏 -->
     <aside class="list-sider">
       <div class="sider-header">
-        <a-button type="primary" block @click="router.push('/entry/new')">
+        <a-button type="primary" block @click="openDrawer">
           <template #icon><PlusOutlined /></template>
           新建条目
         </a-button>
@@ -144,7 +197,7 @@ async function handleCopyPassword(entry: Entry) {
               v-for="entry in filteredEntries"
               :key="entry.id"
               class="entry-card"
-              @click="router.push(`/entry/${entry.id}`)"
+              @click="$router.push(`/entry/${entry.id}`)"
             >
               <div class="entry-header">
                 <h3 class="entry-title">{{ entry.title }}</h3>
@@ -183,7 +236,7 @@ async function handleCopyPassword(entry: Entry) {
               description="没有找到条目"
               class="empty-state"
             >
-              <a-button type="primary" @click="router.push('/entry/new')">
+              <a-button type="primary" @click="openDrawer">
                 创建第一个条目
               </a-button>
             </a-empty>
@@ -191,6 +244,90 @@ async function handleCopyPassword(entry: Entry) {
         </a-spin>
       </div>
     </main>
+
+    <!-- 新建条目抽屉 -->
+    <a-drawer
+      title="新建条目"
+      :open="drawerVisible"
+      @close="closeDrawer"
+      :width="480"
+      :bodyStyle="{ padding: '16px 24px' }"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="标题" required>
+          <a-input
+            v-model:value="newEntry.title"
+            placeholder="例如：GitHub"
+            size="large"
+          />
+        </a-form-item>
+
+        <a-form-item label="用户名">
+          <a-input
+            v-model:value="newEntry.username"
+            placeholder="用户名或邮箱"
+            size="large"
+          />
+        </a-form-item>
+
+        <a-form-item label="密码">
+          <a-input-password
+            v-model:value="newEntry.password"
+            placeholder="密码"
+            size="large"
+          />
+        </a-form-item>
+
+        <a-form-item label="URL">
+          <a-input
+            v-model:value="newEntry.url"
+            placeholder="https://example.com"
+            size="large"
+          />
+        </a-form-item>
+
+        <a-form-item label="分类">
+          <a-input
+            v-model:value="newEntry.category"
+            placeholder="例如：开发、社交、邮箱"
+            size="large"
+          />
+        </a-form-item>
+
+        <a-form-item label="TOTP Secret">
+          <a-input
+            v-model:value="newEntry.totp_secret"
+            placeholder="Base32 格式的 TOTP secret"
+            size="large"
+          />
+        </a-form-item>
+
+        <a-form-item label="备注">
+          <a-textarea
+            v-model:value="newEntry.note"
+            placeholder="备注信息"
+            :rows="3"
+          />
+        </a-form-item>
+      </a-form>
+
+      <template #footer>
+        <div class="drawer-footer">
+          <a-button @click="closeDrawer">
+            <template #icon><CloseOutlined /></template>
+            取消
+          </a-button>
+          <a-button
+            type="primary"
+            :loading="drawerLoading"
+            @click="handleCreate"
+          >
+            <template #icon><SaveOutlined /></template>
+            创建
+          </a-button>
+        </div>
+      </template>
+    </a-drawer>
   </div>
 </template>
 
@@ -367,5 +504,12 @@ async function handleCopyPassword(entry: Entry) {
 .empty-state {
   grid-column: 1 / -1;
   padding: var(--spacing-2xl);
+}
+
+/* 抽屉底部 */
+.drawer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
 }
 </style>

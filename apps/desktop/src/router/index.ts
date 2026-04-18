@@ -25,12 +25,6 @@ const routes = [
     component: () => import("@/views/EntryDetail.vue"),
     meta: { title: "条目详情", fullsize: true },
   },
-  {
-    path: "/entry/new",
-    name: "entry-new",
-    component: () => import("@/views/EntryDetail.vue"),
-    meta: { title: "新建条目", fullsize: true },
-  },
   // ===== 工具 =====
   {
     path: "/generator",
