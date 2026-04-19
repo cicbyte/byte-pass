@@ -2,6 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 
 // ===== 类型定义 =====
 
+/** Rust 端 ApiResponse<T> 的 JSON 结构 */
+interface ApiResponse<T> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
 export interface Entry {
   id: string;
   title: string;
@@ -91,7 +98,8 @@ export async function createVault(
   password: string,
   hint?: string
 ): Promise<{ success: boolean; error?: string }> {
-  return invoke("create_vault", { password, hint });
+  const res: ApiResponse<null> = await invoke("create_vault", { password, hint });
+  return { success: res.success, error: res.error };
 }
 
 /**
@@ -100,14 +108,16 @@ export async function createVault(
 export async function unlockVault(
   password: string
 ): Promise<{ success: boolean; error?: string }> {
-  return invoke("unlock_vault", { password });
+  const res: ApiResponse<null> = await invoke("unlock_vault", { password });
+  return { success: res.success, error: res.error };
 }
 
 /**
  * 锁定 vault
  */
 export async function lockVault(): Promise<{ success: boolean }> {
-  return invoke("lock_vault");
+  const res: ApiResponse<null> = await invoke("lock_vault");
+  return { success: res.success };
 }
 
 /**
@@ -117,14 +127,16 @@ export async function getEntries(
   search?: string,
   category?: string
 ): Promise<{ entries: Entry[] }> {
-  return invoke("get_entries", { search, category });
+  const res: ApiResponse<Entry[]> = await invoke("get_entries", { search, category });
+  return { entries: res.data ?? [] };
 }
 
 /**
  * 获取单个条目
  */
 export async function getEntry(id: string): Promise<{ entry: Entry }> {
-  return invoke("get_entry", { id });
+  const res: ApiResponse<Entry> = await invoke("get_entry", { id });
+  return { entry: res.data! };
 }
 
 /**
@@ -133,7 +145,8 @@ export async function getEntry(id: string): Promise<{ entry: Entry }> {
 export async function createEntry(
   entry: EntryInput
 ): Promise<{ success: boolean; id?: string; error?: string }> {
-  return invoke("create_entry", { entry });
+  const res: ApiResponse<string> = await invoke("create_entry", { entry });
+  return { success: res.success, id: res.data, error: res.error };
 }
 
 /**
@@ -143,7 +156,8 @@ export async function updateEntry(
   id: string,
   entry: EntryInput
 ): Promise<{ success: boolean; error?: string }> {
-  return invoke("update_entry", { id, entry });
+  const res: ApiResponse<null> = await invoke("update_entry", { id, entry });
+  return { success: res.success, error: res.error };
 }
 
 /**
@@ -152,7 +166,8 @@ export async function updateEntry(
 export async function deleteEntry(
   id: string
 ): Promise<{ success: boolean; error?: string }> {
-  return invoke("delete_entry", { id });
+  const res: ApiResponse<null> = await invoke("delete_entry", { id });
+  return { success: res.success, error: res.error };
 }
 
 /**
@@ -162,7 +177,8 @@ export async function copyToClipboard(
   text: string,
   clearAfter?: number
 ): Promise<{ success: boolean }> {
-  return invoke("copy_to_clipboard", { text, clear_after: clearAfter });
+  const res: ApiResponse<null> = await invoke("copy_to_clipboard", { text, clear_after: clearAfter });
+  return { success: res.success };
 }
 
 /**
@@ -172,7 +188,8 @@ export async function generatePassword(
   length: number,
   options: PasswordOptions
 ): Promise<{ password: string }> {
-  return invoke("generate_password", { length, options });
+  const res: ApiResponse<string> = await invoke("generate_password", { length, options });
+  return { password: res.data! };
 }
 
 /**
@@ -181,14 +198,16 @@ export async function generatePassword(
 export async function getTotp(
   secret: string
 ): Promise<{ code: string; remaining: number }> {
-  return invoke("get_totp", { secret });
+  const res: ApiResponse<[string, number]> = await invoke("get_totp", { secret });
+  return { code: res.data![0], remaining: res.data![1] };
 }
 
 /**
  * 获取配置
  */
 export async function getConfig(): Promise<{ config: Config }> {
-  return invoke("get_config");
+  const res: ApiResponse<Config> = await invoke("get_config");
+  return { config: res.data! };
 }
 
 /**
@@ -197,7 +216,8 @@ export async function getConfig(): Promise<{ config: Config }> {
 export async function updateConfig(
   config: Config
 ): Promise<{ success: boolean }> {
-  return invoke("update_config", { config });
+  const res: ApiResponse<null> = await invoke("update_config", { config });
+  return { success: res.success };
 }
 
 /**
@@ -206,11 +226,12 @@ export async function updateConfig(
 export async function checkPasswordLeaked(
   password: string
 ): Promise<{ leaked: boolean; count?: number }> {
-  return invoke("check_password_leaked", { password });
+  const res: ApiResponse<{ leaked: boolean; count?: number }> = await invoke("check_password_leaked", { password });
+  return res.data ?? { leaked: false };
 }
 
 /**
- * 检查 vault 是否存在
+ * 检查 vault 是否存在（直接返回 bool，不走 ApiResponse）
  */
 export async function vaultExists(): Promise<boolean> {
   return invoke("vault_exists");
@@ -220,5 +241,6 @@ export async function vaultExists(): Promise<boolean> {
  * 获取 vault 提示信息
  */
 export async function getHint(): Promise<string> {
-  return invoke("get_hint");
+  const res: ApiResponse<string> = await invoke("get_hint");
+  return res.data ?? "";
 }
