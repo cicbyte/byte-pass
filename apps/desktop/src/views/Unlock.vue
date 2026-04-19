@@ -103,14 +103,20 @@ async function handleUnlock() {
       return;
     }
 
+    console.log("尝试解锁...");
     const result = await unlockVault(password.value);
+    console.log("解锁结果:", result);
+    
     if (result.success) {
+      console.log("解锁成功，调用 vaultStore.unlock()");
       vaultStore.unlock();
       message.success("解锁成功");
     } else {
+      console.log("解锁失败:", result.error);
       message.error(result.error || "解锁失败");
     }
   } catch (e: any) {
+    console.error("解锁异常:", e);
     message.error(e.toString());
   } finally {
     loading.value = false;
