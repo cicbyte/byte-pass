@@ -6,7 +6,7 @@
  * 右：锁定 + 明暗切换 + 设置 + 窗口控制
  */
 import { computed } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   MinusOutlined,
   BorderOutlined,
@@ -24,6 +24,7 @@ import { lockVault } from "@/api/vault";
 import { message } from "ant-design-vue";
 
 const route = useRoute();
+const router = useRouter();
 const themeStore = useThemeStore();
 const layout = useLayoutStore();
 const vaultStore = useVaultStore();

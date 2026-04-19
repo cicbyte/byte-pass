@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
+import { useRouter } from "vue-router";
 import {
   LockOutlined,
   KeyOutlined,
@@ -20,6 +21,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const vaultStore = useVaultStore();
 const themeStore = useThemeStore();
+const router = useRouter();
 const appWindow = getCurrentWindow();
 
 const password = ref("");
@@ -86,6 +88,7 @@ async function handleCreate() {
     const result = await createVault(password.value, hint.value);
     if (result.success) {
       vaultStore.unlock();
+      router.push("/list");
       message.success("Vault 创建成功");
     } else {
       message.error(result.error || "创建失败");
@@ -115,6 +118,7 @@ async function handleUnlock() {
 
     if (result.success) {
       vaultStore.unlock();
+      router.push("/list");
       message.success("解锁成功");
     } else {
       message.error(result.error || "解锁失败");
