@@ -1,7 +1,392 @@
 <script setup lang="ts">
-import PlaceholderPane from "@/components/common/PlaceholderPane.vue";
+import { ref, computed, onMounted, h } from "vue";
+import {
+  TagsOutlined,
+  PlusOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  ExclamationCircleOutlined,
+} from "@ant-design/icons-vue";
+import {
+  getEntries,
+  getTags,
+  createTag,
+  renameTag,
+  deleteTag,
+} from "@/api/vault";
+import type { Entry } from "@/api/vault";
+import { useLayoutStore } from "@/stores/layout";
+import { message, Modal } from "ant-design-vue";
+
+const layout = useLayoutStore();
+
+const entries = ref<Entry[]>([]);
+const tagNames = ref<string[]>([]);
+const loading = ref(false);
+
+// 新增/编辑弹窗
+const modalVisible = ref(false);
+const modalMode = ref<"create" | "edit">("create");
+const modalLoading = ref(false);
+const inputName = ref("");
+const editTarget = ref("");
+
+onMounted(async () => {
+  layout.setStatusItems([{ key: "view", text: "标签管理" }]);
+  await loadData();
+});
+
+async function loadData() {
+  loading.value = true;
+  try {
+    const [result, tags] = await Promise.all([getEntries(), getTags()]);
+    entries.value = result.entries;
+    tagNames.value = tags;
+  } catch {
+    // ignore
+  } finally {
+    loading.value = false;
+  }
+}
+
+interface TagInfo {
+  name: string;
+  count: number;
+}
+
+const tags = computed<TagInfo[]>(() => {
+  const countMap = new Map<string, number>();
+  for (const e of entries.value) {
+    for (const t of e.tags ?? []) {
+      if (t) {
+        countMap.set(t, (countMap.get(t) ?? 0) + 1);
+      }
+    }
+  }
+  return tagNames.value.map((name) => ({
+    name,
+    count: countMap.get(name) ?? 0,
+  }));
+});
+
+// ---- 新增标签 ----
+function openCreate() {
+  modalMode.value = "create";
+  inputName.value = "";
+  editTarget.value = "";
+  modalVisible.value = true;
+}
+
+// ---- 编辑标签 ----
+function openEdit(name: string) {
+  modalMode.value = "edit";
+  inputName.value = name;
+  editTarget.value = name;
+  modalVisible.value = true;
+}
+
+async function handleModalOk() {
+  const name = inputName.value.trim();
+  if (!name) {
+    message.warning("请输入标签名称");
+    return;
+  }
+
+  modalLoading.value = true;
+  try {
+    if (modalMode.value === "create") {
+      const res = await createTag(name);
+      if (res.success) {
+        message.success("标签已创建");
+        modalVisible.value = false;
+        await loadData();
+      } else {
+        message.error(res.error || "创建失败");
+      }
+    } else {
+      if (name === editTarget.value) {
+        modalVisible.value = false;
+        return;
+      }
+      const res = await renameTag(editTarget.value, name);
+      if (res.success) {
+        message.success("标签已重命名");
+        modalVisible.value = false;
+        await loadData();
+      } else {
+        message.error(res.error || "重命名失败");
+      }
+    }
+  } catch (e: any) {
+    message.error(e.toString());
+  } finally {
+    modalLoading.value = false;
+  }
+}
+
+// ---- 删除标签 ----
+function handleDelete(name: string, count: number) {
+  const suffix = count > 0 ? `，${count} 条关联条目将移除该标签` : "";
+  Modal.confirm({
+    title: "删除标签",
+    icon: h(ExclamationCircleOutlined),
+    content: `确定要删除标签「${name}」${suffix}吗？`,
+    okText: "删除",
+    okType: "danger",
+    cancelText: "取消",
+    async onOk() {
+      const res = await deleteTag(name);
+      if (res.success) {
+        message.success("标签已删除");
+        await loadData();
+      } else {
+        message.error(res.error || "删除失败");
+      }
+    },
+  });
+}
+
+// 预设标签颜色
+const tagColors = [
+  "blue", "green", "orange", "red", "purple",
+  "cyan", "geekblue", "lime", "gold", "magenta",
+];
+
+function getTagColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return tagColors[Math.abs(hash) % tagColors.length];
+}
 </script>
 
 <template>
-  <PlaceholderPane title="标签" desc="标签管理（多对多）— F5 待实现" status="标签" />
+  <div class="tags-page">
+    <div class="page-header">
+      <div class="header-info">
+        <h2 class="page-title">
+          <TagsOutlined class="title-icon" />
+          标签管理
+        </h2>
+        <p class="page-desc">管理密码条目的标签，一个条目可以有多个标签</p>
+      </div>
+      <div class="header-actions">
+        <div class="header-stats">
+          <div class="stat-item">
+            <span class="stat-value">{{ tags.length }}</span>
+            <span class="stat-label">标签数</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value">{{ entries.length }}</span>
+            <span class="stat-label">总条目</span>
+          </div>
+        </div>
+        <a-button type="primary" @click="openCreate">
+          <template #icon><PlusOutlined /></template>
+          新增标签
+        </a-button>
+      </div>
+    </div>
+
+    <a-spin :spinning="loading">
+      <div class="tags-grid">
+        <div
+          v-for="tag in tags"
+          :key="tag.name"
+          class="tag-card"
+        >
+          <div class="card-body">
+            <a-tag :color="getTagColor(tag.name)" class="tag-badge">
+              {{ tag.name }}
+            </a-tag>
+            <span class="card-count">{{ tag.count }} 条</span>
+          </div>
+          <div class="card-actions">
+            <button class="action-btn" title="编辑" @click="openEdit(tag.name)">
+              <EditOutlined />
+            </button>
+            <button class="action-btn danger" title="删除" @click="handleDelete(tag.name, tag.count)">
+              <DeleteOutlined />
+            </button>
+          </div>
+        </div>
+
+        <!-- 空状态 -->
+        <a-empty
+          v-if="!loading && tags.length === 0"
+          description="暂无标签，点击上方按钮创建"
+          class="empty-state"
+        />
+      </div>
+    </a-spin>
+
+    <!-- 新增/编辑弹窗 -->
+    <a-modal
+      v-model:open="modalVisible"
+      :title="modalMode === 'create' ? '新增标签' : '重命名标签'"
+      :confirm-loading="modalLoading"
+      @ok="handleModalOk"
+      @cancel="modalVisible = false"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="标签名称">
+          <a-input
+            v-model:value="inputName"
+            placeholder="请输入标签名称"
+            maxlength="30"
+            autofocus
+            @pressEnter="handleModalOk"
+          />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+  </div>
 </template>
+
+<style scoped>
+.tags-page {
+  padding: var(--spacing-xl);
+  height: 100%;
+  overflow-y: auto;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: var(--spacing-xl);
+}
+
+.header-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.page-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-icon {
+  color: var(--color-primary);
+}
+
+.page-desc {
+  font-size: 13px;
+  color: var(--text-tertiary);
+  margin: 0;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xl);
+}
+
+.header-stats {
+  display: flex;
+  gap: var(--spacing-lg);
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-family: "JetBrains Mono", monospace;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.tags-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--spacing-md);
+}
+
+.tag-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
+  transition: all var(--transition-fast);
+  overflow: hidden;
+}
+
+.tag-card:hover {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.card-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--spacing-lg);
+}
+
+.tag-badge {
+  font-size: 14px;
+  padding: 2px 12px;
+  border-radius: var(--radius-sm);
+}
+
+.card-count {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-family: "JetBrains Mono", monospace;
+}
+
+.card-actions {
+  display: flex;
+  border-top: 1px solid var(--border-base);
+}
+
+.action-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: 13px;
+  transition: all var(--transition-fast);
+}
+
+.action-btn:first-child {
+  border-right: 1px solid var(--border-base);
+}
+
+.action-btn:hover {
+  background: var(--bg-input);
+  color: var(--color-primary);
+}
+
+.action-btn.danger:hover {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.empty-state {
+  grid-column: 1 / -1;
+  padding: var(--spacing-2xl) 0;
+}
+</style>

@@ -30,6 +30,10 @@ pub fn run() {
             commands::vault::create_category,
             commands::vault::rename_category,
             commands::vault::delete_category,
+            commands::vault::get_tags,
+            commands::vault::create_tag,
+            commands::vault::rename_tag,
+            commands::vault::delete_tag,
             // 条目管理
             commands::vault::get_entries,
             commands::vault::get_entry,

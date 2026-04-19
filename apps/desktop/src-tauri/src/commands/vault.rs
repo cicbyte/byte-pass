@@ -50,6 +50,7 @@ pub fn unlock_vault(
             if let Ok(mut vault) = state.vault.lock() {
                 vault.entries = data.entries;
                 vault.categories = data.categories;
+                vault.tags = data.tags;
                 vault.is_locked = false;
             }
             ApiResponse::ok(())
@@ -299,6 +300,83 @@ pub fn delete_category(
         if entry.category == name {
             entry.category = String::new();
         }
+    }
+    ApiResponse::ok(())
+}
+
+/// 获取所有标签列表
+#[tauri::command]
+pub fn get_tags(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<Vec<String>> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    let tags = commands::get_all_tags(&vault.tags, &vault.entries);
+    ApiResponse::ok(tags)
+}
+
+/// 新增标签
+#[tauri::command]
+pub fn create_tag(
+    state: tauri::State<'_, crate::state::AppState>,
+    name: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    match commands::add_tag(&mut vault.tags, &name) {
+        Ok(_) => ApiResponse::ok(()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 重命名标签
+#[tauri::command]
+pub fn rename_tag(
+    state: tauri::State<'_, crate::state::AppState>,
+    old_name: String,
+    new_name: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    // 更新标签列表
+    let res = commands::rename_tag(&mut vault.tags, &mut [], &old_name, &new_name);
+    if let Err(e) = res {
+        return ApiResponse::err(e.to_string());
+    }
+    // 更新关联条目的标签
+    for entry in vault.entries.iter_mut() {
+        for tag in entry.tags.iter_mut() {
+            if *tag == old_name {
+                *tag = new_name.clone();
+            }
+        }
+    }
+    ApiResponse::ok(())
+}
+
+/// 删除标签
+#[tauri::command]
+pub fn delete_tag(
+    state: tauri::State<'_, crate::state::AppState>,
+    name: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    let original_len = vault.tags.len();
+    vault.tags.retain(|t| *t != name);
+    if vault.tags.len() == original_len {
+        return ApiResponse::err("标签不存在");
+    }
+    for entry in vault.entries.iter_mut() {
+        entry.tags.retain(|t| *t != name);
     }
     ApiResponse::ok(())
 }

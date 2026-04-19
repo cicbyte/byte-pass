@@ -14,6 +14,8 @@ pub struct Entry {
     pub note: String,
     pub totp_secret: String,
     pub category: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -28,6 +30,8 @@ pub struct EntryInput {
     pub note: String,
     pub totp_secret: String,
     pub category: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// Vault 文件头（明文存储）
@@ -63,6 +67,8 @@ pub struct VaultData {
     pub entries: Vec<Entry>,
     #[serde(default)]
     pub categories: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 /// 内存中的 Vault 状态（解密后）

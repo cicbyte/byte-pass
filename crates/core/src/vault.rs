@@ -51,6 +51,7 @@ pub fn create_vault(password: &str, hint: &str) -> Result<()> {
     let vault_data = VaultData {
         entries: Vec::new(),
         categories: Vec::new(),
+        tags: Vec::new(),
     };
 
     // 序列化数据
@@ -130,6 +131,7 @@ pub fn unlock_vault(password: &str) -> Result<VaultData> {
             VaultData {
                 entries,
                 categories: Vec::new(),
+                tags: Vec::new(),
             }
         }
     };

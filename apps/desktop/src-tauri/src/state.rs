@@ -7,6 +7,7 @@ use std::sync::Mutex;
 pub struct VaultState {
     pub entries: Vec<Entry>,
     pub categories: Vec<String>,
+    pub tags: Vec<String>,
     pub is_locked: bool,
 }
 
@@ -15,6 +16,7 @@ impl VaultState {
         Self {
             entries: Vec::new(),
             categories: Vec::new(),
+            tags: Vec::new(),
             is_locked: true,
         }
     }
@@ -23,6 +25,7 @@ impl VaultState {
     pub fn lock(&mut self) {
         self.entries.clear();
         self.categories.clear();
+        self.tags.clear();
         self.is_locked = true;
     }
 }

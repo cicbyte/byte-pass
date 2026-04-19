@@ -18,6 +18,7 @@ export interface Entry {
   note: string;
   totp_secret: string;
   category: string;
+  tags: string[];
   created_at: number;
   updated_at: number;
 }
@@ -30,6 +31,7 @@ export interface EntryInput {
   note: string;
   totp_secret: string;
   category: string;
+  tags: string[];
 }
 
 export interface PasswordOptions {
@@ -281,5 +283,44 @@ export async function deleteCategory(
   name: string
 ): Promise<{ success: boolean; error?: string }> {
   const res: ApiResponse<null> = await invoke("delete_category", { name });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 获取所有标签列表
+ */
+export async function getTags(): Promise<string[]> {
+  const res: ApiResponse<string[]> = await invoke("get_tags");
+  return res.data ?? [];
+}
+
+/**
+ * 新增标签
+ */
+export async function createTag(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("create_tag", { name });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 重命名标签
+ */
+export async function renameTag(
+  oldName: string,
+  newName: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("rename_tag", { old_name: oldName, new_name: newName });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 删除标签
+ */
+export async function deleteTag(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("delete_tag", { name });
   return { success: res.success, error: res.error };
 }

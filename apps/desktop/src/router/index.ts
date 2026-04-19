@@ -33,6 +33,12 @@ const routes = [
     meta: { title: "分类管理", group: "基础数据", fullsize: true },
   },
   {
+    path: "/tags",
+    name: "tags",
+    component: () => import("@/views/tags/index.vue"),
+    meta: { title: "标签管理", group: "基础数据", fullsize: true },
+  },
+  {
     path: "/generator",
     name: "generator",
     component: () => import("@/views/Generator.vue"),
