@@ -225,6 +225,19 @@ pub fn vault_exists() -> bool {
     vault::vault_exists()
 }
 
+/// 获取所有分类列表
+#[tauri::command]
+pub fn get_categories(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<Vec<String>> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    let cats = commands::get_categories(&vault.entries);
+    ApiResponse::ok(cats)
+}
+
 /// 获取 vault 提示信息
 #[tauri::command]
 pub fn get_hint() -> ApiResponse<String> {

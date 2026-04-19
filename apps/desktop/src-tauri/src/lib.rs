@@ -26,6 +26,7 @@ pub fn run() {
             commands::vault::lock_vault,
             commands::vault::vault_exists,
             commands::vault::get_hint,
+            commands::vault::get_categories,
             // 条目管理
             commands::vault::get_entries,
             commands::vault::get_entry,

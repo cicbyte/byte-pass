@@ -27,6 +27,12 @@ const routes = [
   },
   // ===== 工具 =====
   {
+    path: "/categories",
+    name: "categories",
+    component: () => import("@/views/categories/index.vue"),
+    meta: { title: "分类管理", group: "基础数据", fullsize: true },
+  },
+  {
     path: "/generator",
     name: "generator",
     component: () => import("@/views/Generator.vue"),

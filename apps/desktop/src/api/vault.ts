@@ -244,3 +244,11 @@ export async function getHint(): Promise<string> {
   const res: ApiResponse<string> = await invoke("get_hint");
   return res.data ?? "";
 }
+
+/**
+ * 获取所有分类列表
+ */
+export async function getCategories(): Promise<string[]> {
+  const res: ApiResponse<string[]> = await invoke("get_categories");
+  return res.data ?? [];
+}

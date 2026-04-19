@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
+import { useRoute } from "vue-router";
 import {
   PlusOutlined,
   SearchOutlined,
@@ -15,10 +16,11 @@ import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 
 const layout = useLayoutStore();
+const route = useRoute();
 
 const entries = ref<Entry[]>([]);
 const searchQuery = ref("");
-const selectedCategory = ref("");
+const selectedCategory = ref((route.query.category as string) || "");
 const loading = ref(false);
 
 // 新建条目抽屉
