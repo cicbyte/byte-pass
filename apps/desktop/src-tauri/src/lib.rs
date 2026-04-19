@@ -27,6 +27,9 @@ pub fn run() {
             commands::vault::vault_exists,
             commands::vault::get_hint,
             commands::vault::get_categories,
+            commands::vault::create_category,
+            commands::vault::rename_category,
+            commands::vault::delete_category,
             // 条目管理
             commands::vault::get_entries,
             commands::vault::get_entry,

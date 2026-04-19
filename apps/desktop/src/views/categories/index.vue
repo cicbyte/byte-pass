@@ -4,28 +4,48 @@ import { useRouter } from "vue-router";
 import {
   FolderOutlined,
   DatabaseOutlined,
+  PlusOutlined,
+  EditOutlined,
+  DeleteOutlined,
   ArrowRightOutlined,
+  ExclamationCircleOutlined,
 } from "@ant-design/icons-vue";
-import { getEntries } from "@/api/vault";
+import {
+  getEntries,
+  getCategories,
+  createCategory,
+  renameCategory,
+  deleteCategory,
+} from "@/api/vault";
 import type { Entry } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
+import { message, Modal } from "ant-design-vue";
 
 const router = useRouter();
 const layout = useLayoutStore();
 
 const entries = ref<Entry[]>([]);
+const categoryNames = ref<string[]>([]);
 const loading = ref(false);
+
+// 新增/编辑弹窗
+const modalVisible = ref(false);
+const modalMode = ref<"create" | "edit">("create");
+const modalLoading = ref(false);
+const inputName = ref("");
+const editTarget = ref("");
 
 onMounted(async () => {
   layout.setStatusItems([{ key: "view", text: "分类管理" }]);
-  await loadEntries();
+  await loadData();
 });
 
-async function loadEntries() {
+async function loadData() {
   loading.value = true;
   try {
-    const result = await getEntries();
+    const [result, cats] = await Promise.all([getEntries(), getCategories()]);
     entries.value = result.entries;
+    categoryNames.value = cats;
   } catch {
     // ignore
   } finally {
@@ -39,15 +59,16 @@ interface CategoryInfo {
 }
 
 const categories = computed<CategoryInfo[]>(() => {
-  const map = new Map<string, number>();
+  const countMap = new Map<string, number>();
   for (const e of entries.value) {
     if (e.category) {
-      map.set(e.category, (map.get(e.category) ?? 0) + 1);
+      countMap.set(e.category, (countMap.get(e.category) ?? 0) + 1);
     }
   }
-  return Array.from(map.entries())
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return categoryNames.value.map((name) => ({
+    name,
+    count: countMap.get(name) ?? 0,
+  }));
 });
 
 const uncategorizedCount = computed(
@@ -56,6 +77,83 @@ const uncategorizedCount = computed(
 
 function goToCategory(cat: string) {
   router.push({ path: "/list", query: { category: cat } });
+}
+
+// ---- 新增分类 ----
+function openCreate() {
+  modalMode.value = "create";
+  inputName.value = "";
+  editTarget.value = "";
+  modalVisible.value = true;
+}
+
+// ---- 编辑分类 ----
+function openEdit(name: string) {
+  modalMode.value = "edit";
+  inputName.value = name;
+  editTarget.value = name;
+  modalVisible.value = true;
+}
+
+async function handleModalOk() {
+  const name = inputName.value.trim();
+  if (!name) {
+    message.warning("请输入分类名称");
+    return;
+  }
+
+  modalLoading.value = true;
+  try {
+    if (modalMode.value === "create") {
+      const res = await createCategory(name);
+      if (res.success) {
+        message.success("分类已创建");
+        modalVisible.value = false;
+        await loadData();
+      } else {
+        message.error(res.error || "创建失败");
+      }
+    } else {
+      if (name === editTarget.value) {
+        modalVisible.value = false;
+        return;
+      }
+      const res = await renameCategory(editTarget.value, name);
+      if (res.success) {
+        message.success("分类已重命名");
+        modalVisible.value = false;
+        await loadData();
+      } else {
+        message.error(res.error || "重命名失败");
+      }
+    }
+  } catch (e: any) {
+    message.error(e.toString());
+  } finally {
+    modalLoading.value = false;
+  }
+}
+
+// ---- 删除分类 ----
+function handleDelete(name: string, count: number) {
+  const suffix = count > 0 ? `，${count} 条关联条目的分类将被清空` : "";
+  Modal.confirm({
+    title: "删除分类",
+    icon: h(ExclamationCircleOutlined),
+    content: `确定要删除分类「${name}」${suffix}吗？`,
+    okText: "删除",
+    okType: "danger",
+    cancelText: "取消",
+    async onOk() {
+      const res = await deleteCategory(name);
+      if (res.success) {
+        message.success("分类已删除");
+        await loadData();
+      } else {
+        message.error(res.error || "删除失败");
+      }
+    },
+  });
 }
 </script>
 
@@ -69,15 +167,21 @@ function goToCategory(cat: string) {
         </h2>
         <p class="page-desc">管理密码条目的分类，点击分类可跳转到对应列表</p>
       </div>
-      <div class="header-stats">
-        <div class="stat-item">
-          <span class="stat-value">{{ categories.length }}</span>
-          <span class="stat-label">分类数</span>
+      <div class="header-actions">
+        <div class="header-stats">
+          <div class="stat-item">
+            <span class="stat-value">{{ categories.length }}</span>
+            <span class="stat-label">分类数</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-value">{{ entries.length }}</span>
+            <span class="stat-label">总条目</span>
+          </div>
         </div>
-        <div class="stat-item">
-          <span class="stat-value">{{ entries.length }}</span>
-          <span class="stat-label">总条目</span>
-        </div>
+        <a-button type="primary" @click="openCreate">
+          <template #icon><PlusOutlined /></template>
+          新增分类
+        </a-button>
       </div>
     </div>
 
@@ -88,9 +192,8 @@ function goToCategory(cat: string) {
           v-for="cat in categories"
           :key="cat.name"
           class="category-card"
-          @click="goToCategory(cat.name)"
         >
-          <div class="card-body">
+          <div class="card-body" @click="goToCategory(cat.name)">
             <div class="card-icon">
               <FolderOutlined />
             </div>
@@ -99,6 +202,14 @@ function goToCategory(cat: string) {
               <span class="card-count">{{ cat.count }} 条</span>
             </div>
             <ArrowRightOutlined class="card-arrow" />
+          </div>
+          <div class="card-actions">
+            <button class="action-btn" title="编辑" @click.stop="openEdit(cat.name)">
+              <EditOutlined />
+            </button>
+            <button class="action-btn danger" title="删除" @click.stop="handleDelete(cat.name, cat.count)">
+              <DeleteOutlined />
+            </button>
           </div>
         </div>
 
@@ -123,8 +234,34 @@ function goToCategory(cat: string) {
         />
       </div>
     </a-spin>
+
+    <!-- 新增/编辑弹窗 -->
+    <a-modal
+      v-model:open="modalVisible"
+      :title="modalMode === 'create' ? '新增分类' : '重命名分类'"
+      :confirm-loading="modalLoading"
+      @ok="handleModalOk"
+      @cancel="modalVisible = false"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="分类名称">
+          <a-input
+            v-model:value="inputName"
+            placeholder="请输入分类名称"
+            maxlength="50"
+            autofocus
+            @pressEnter="handleModalOk"
+          />
+        </a-form-item>
+      </a-form>
+    </a-modal>
   </div>
 </template>
+
+<script lang="ts">
+import { h } from "vue";
+export default { name: "CategoriesView" };
+</script>
 
 <style scoped>
 .categories-page {
@@ -166,6 +303,12 @@ function goToCategory(cat: string) {
   margin: 0;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xl);
+}
+
 .header-stats {
   display: flex;
   gap: var(--spacing-lg);
@@ -192,7 +335,7 @@ function goToCategory(cat: string) {
 
 .categories-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--spacing-md);
 }
 
@@ -200,25 +343,17 @@ function goToCategory(cat: string) {
   background: var(--bg-elevated);
   border: 1px solid var(--border-base);
   border-radius: var(--radius-md);
-  cursor: pointer;
   transition: all var(--transition-fast);
+  overflow: hidden;
 }
 
-.category-card:hover {
+.category-card:not(.uncategorized):hover {
   border-color: var(--color-primary);
   box-shadow: var(--shadow-sm);
-  transform: translateY(-1px);
 }
 
 .category-card.uncategorized {
-  cursor: default;
   opacity: 0.6;
-}
-
-.category-card.uncategorized:hover {
-  border-color: var(--border-base);
-  box-shadow: none;
-  transform: none;
 }
 
 .card-body {
@@ -226,6 +361,11 @@ function goToCategory(cat: string) {
   align-items: center;
   gap: var(--spacing-md);
   padding: var(--spacing-lg);
+  cursor: pointer;
+}
+
+.category-card.uncategorized .card-body {
+  cursor: default;
 }
 
 .card-icon {
@@ -276,8 +416,41 @@ function goToCategory(cat: string) {
   transition: color var(--transition-fast);
 }
 
-.category-card:hover .card-arrow {
+.card-body:hover .card-arrow {
   color: var(--color-primary);
+}
+
+.card-actions {
+  display: flex;
+  border-top: 1px solid var(--border-base);
+}
+
+.action-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: 13px;
+  transition: all var(--transition-fast);
+}
+
+.action-btn:first-child {
+  border-right: 1px solid var(--border-base);
+}
+
+.action-btn:hover {
+  background: var(--bg-input);
+  color: var(--color-primary);
+}
+
+.action-btn.danger:hover {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
 }
 
 .empty-state {

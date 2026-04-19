@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use crate::error::{Error, Result};
 use crate::model::*;
-use crate::vault;
 
 /// 添加条目
 pub fn add_entry(entries: &mut Vec<Entry>, input: EntryInput) -> Result<String> {
@@ -94,17 +93,91 @@ pub fn search_entries(entries: &[Entry], query: &SearchQuery) -> Vec<Entry> {
         .collect()
 }
 
-/// 获取所有分类
-pub fn get_categories(entries: &[Entry]) -> Vec<String> {
-    let mut categories: Vec<String> = entries
-        .iter()
-        .map(|e| e.category.clone())
-        .filter(|c| !c.is_empty())
-        .collect();
+/// 获取所有分类（从预设列表 + 条目中合并去重）
+pub fn get_all_categories(categories: &[String], entries: &[Entry]) -> Vec<String> {
+    let mut all: Vec<String> = categories.to_vec();
+    for e in entries {
+        if !e.category.is_empty() && !all.contains(&e.category) {
+            all.push(e.category.clone());
+        }
+    }
+    all.sort();
+    all.dedup();
+    all
+}
 
-    categories.sort();
-    categories.dedup();
-    categories
+/// 新增分类
+pub fn add_category(categories: &mut Vec<String>, name: &str) -> Result<()> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err(Error::Vault("分类名称不能为空".to_string()));
+    }
+    if name.len() > 50 {
+        return Err(Error::Vault("分类名称不能超过 50 字符".to_string()));
+    }
+    if categories.contains(&name) {
+        return Err(Error::Vault("分类已存在".to_string()));
+    }
+    categories.push(name);
+    Ok(())
+}
+
+/// 重命名分类（同时更新所有关联条目）
+pub fn rename_category(
+    categories: &mut Vec<String>,
+    entries: &mut Vec<Entry>,
+    old_name: &str,
+    new_name: &str,
+) -> Result<()> {
+    let new_name = new_name.trim().to_string();
+    if new_name.is_empty() {
+        return Err(Error::Vault("分类名称不能为空".to_string()));
+    }
+    if new_name.len() > 50 {
+        return Err(Error::Vault("分类名称不能超过 50 字符".to_string()));
+    }
+    if old_name != new_name && categories.contains(&new_name) {
+        return Err(Error::Vault("目标分类名已存在".to_string()));
+    }
+
+    // 更新分类列表
+    if let Some(pos) = categories.iter().position(|c| c == old_name) {
+        categories[pos] = new_name.clone();
+    }
+
+    // 更新所有关联条目
+    for entry in entries.iter_mut() {
+        if entry.category == old_name {
+            entry.category = new_name.clone();
+            entry.updated_at = chrono::Utc::now().timestamp();
+        }
+    }
+
+    Ok(())
+}
+
+/// 删除分类（同时清空关联条目的分类字段）
+pub fn delete_category(
+    categories: &mut Vec<String>,
+    entries: &mut Vec<Entry>,
+    name: &str,
+) -> Result<()> {
+    // 从分类列表移除
+    let original_len = categories.len();
+    categories.retain(|c| c != name);
+    if categories.len() == original_len {
+        return Err(Error::Vault("分类不存在".to_string()));
+    }
+
+    // 清空关联条目的分类
+    for entry in entries.iter_mut() {
+        if entry.category == name {
+            entry.category = String::new();
+            entry.updated_at = chrono::Utc::now().timestamp();
+        }
+    }
+
+    Ok(())
 }
 
 /// 生成随机密码

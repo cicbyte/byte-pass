@@ -46,12 +46,11 @@ pub fn unlock_vault(
     password: String,
 ) -> ApiResponse<()> {
     match vault::unlock_vault(&password) {
-        Ok(entries) => {
+        Ok(data) => {
             if let Ok(mut vault) = state.vault.lock() {
-                vault.entries = entries;
+                vault.entries = data.entries;
+                vault.categories = data.categories;
                 vault.is_locked = false;
-                // 注意：这里不保存 master_key，因为 vault.rs 中的 unlock_vault 不返回 key
-                // 实际实现中应该保存 key 用于后续保存操作
             }
             ApiResponse::ok(())
         }
@@ -234,8 +233,74 @@ pub fn get_categories(
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
-    let cats = commands::get_categories(&vault.entries);
+    let cats = commands::get_all_categories(&vault.categories, &vault.entries);
     ApiResponse::ok(cats)
+}
+
+/// 新增分类
+#[tauri::command]
+pub fn create_category(
+    state: tauri::State<'_, crate::state::AppState>,
+    name: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    match commands::add_category(&mut vault.categories, &name) {
+        Ok(_) => ApiResponse::ok(()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 重命名分类
+#[tauri::command]
+pub fn rename_category(
+    state: tauri::State<'_, crate::state::AppState>,
+    old_name: String,
+    new_name: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    // 先更新分类列表，再更新条目（避免同时借用）
+    let res = commands::rename_category(&mut vault.categories, &mut vec![], &old_name, &new_name);
+    if let Err(e) = res {
+        return ApiResponse::err(e.to_string());
+    }
+    // 更新关联条目的分类名
+    for entry in vault.entries.iter_mut() {
+        if entry.category == old_name {
+            entry.category = new_name.clone();
+        }
+    }
+    ApiResponse::ok(())
+}
+
+/// 删除分类
+#[tauri::command]
+pub fn delete_category(
+    state: tauri::State<'_, crate::state::AppState>,
+    name: String,
+) -> ApiResponse<()> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    // 先从分类列表移除
+    let original_len = vault.categories.len();
+    vault.categories.retain(|c| *c != name);
+    if vault.categories.len() == original_len {
+        return ApiResponse::err("分类不存在");
+    }
+    // 清空关联条目的分类
+    for entry in vault.entries.iter_mut() {
+        if entry.category == name {
+            entry.category = String::new();
+        }
+    }
+    ApiResponse::ok(())
 }
 
 /// 获取 vault 提示信息

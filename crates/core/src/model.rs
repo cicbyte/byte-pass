@@ -57,10 +57,19 @@ pub struct VaultFile {
     pub ciphertext: Vec<u8>,
 }
 
+/// Vault 持久化数据（加密后存储的内容）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultData {
+    pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+}
+
 /// 内存中的 Vault 状态（解密后）
 #[derive(Debug)]
 pub struct VaultState {
     pub entries: Vec<Entry>,
+    pub categories: Vec<String>,
     pub is_locked: bool,
     pub master_key: Option<Vec<u8>>,
 }

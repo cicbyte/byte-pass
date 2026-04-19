@@ -6,6 +6,7 @@ use std::sync::Mutex;
 /// 内存中的 Vault 状态
 pub struct VaultState {
     pub entries: Vec<Entry>,
+    pub categories: Vec<String>,
     pub is_locked: bool,
 }
 
@@ -13,6 +14,7 @@ impl VaultState {
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
+            categories: Vec::new(),
             is_locked: true,
         }
     }
@@ -20,6 +22,7 @@ impl VaultState {
     /// 锁定 vault，清除敏感数据
     pub fn lock(&mut self) {
         self.entries.clear();
+        self.categories.clear();
         self.is_locked = true;
     }
 }

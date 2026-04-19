@@ -48,14 +48,13 @@ pub fn create_vault(password: &str, hint: &str) -> Result<()> {
     let key = crypto::derive_key(password.as_bytes(), &kdf_params)?;
 
     // 创建空的 Vault 数据
-    let vault_state = VaultState {
+    let vault_data = VaultData {
         entries: Vec::new(),
-        is_locked: false,
-        master_key: Some(key.clone()),
+        categories: Vec::new(),
     };
 
-    // 序列化条目数据
-    let plaintext = serde_json::to_vec(&vault_state.entries)?;
+    // 序列化数据
+    let plaintext = serde_json::to_vec(&vault_data)?;
 
     // 加密
     let ciphertext = crypto::encrypt(&key, &nonce, &plaintext)?;
@@ -113,7 +112,7 @@ pub fn load_vault() -> Result<VaultFile> {
 }
 
 /// 解锁 vault
-pub fn unlock_vault(password: &str) -> Result<Vec<Entry>> {
+pub fn unlock_vault(password: &str) -> Result<VaultData> {
     let vault_file = load_vault()?;
 
     // 派生密钥
@@ -123,19 +122,28 @@ pub fn unlock_vault(password: &str) -> Result<Vec<Entry>> {
     let plaintext = crypto::decrypt(&key, &vault_file.header.nonce, &vault_file.ciphertext)
         .map_err(|_| Error::Decrypt("密码错误，请重试".to_string()))?;
 
-    // 反序列化条目
-    let entries: Vec<Entry> = serde_json::from_slice(&plaintext)?;
+    // 反序列化：优先尝试 VaultData，回退到 Vec<Entry>（兼容旧格式）
+    let data = match serde_json::from_slice::<VaultData>(&plaintext) {
+        Ok(data) => data,
+        Err(_) => {
+            let entries: Vec<Entry> = serde_json::from_slice(&plaintext)?;
+            VaultData {
+                entries,
+                categories: Vec::new(),
+            }
+        }
+    };
 
-    Ok(entries)
+    Ok(data)
 }
 
 /// 保存 vault（加密后写入文件）
-pub fn save_vault(entries: &[Entry], key: &[u8], hint: &str) -> Result<()> {
+pub fn save_vault(data: &VaultData, key: &[u8], hint: &str) -> Result<()> {
     let vault_file = load_vault()?;
     let nonce = crypto::generate_nonce();
 
-    // 序列化条目
-    let plaintext = serde_json::to_vec(entries)?;
+    // 序列化数据
+    let plaintext = serde_json::to_vec(data)?;
 
     // 加密
     let ciphertext = crypto::encrypt(key, &nonce, &plaintext)?;

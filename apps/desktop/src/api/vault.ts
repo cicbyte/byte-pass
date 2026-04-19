@@ -252,3 +252,34 @@ export async function getCategories(): Promise<string[]> {
   const res: ApiResponse<string[]> = await invoke("get_categories");
   return res.data ?? [];
 }
+
+/**
+ * 新增分类
+ */
+export async function createCategory(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("create_category", { name });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 重命名分类
+ */
+export async function renameCategory(
+  oldName: string,
+  newName: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("rename_category", { old_name: oldName, new_name: newName });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 删除分类
+ */
+export async function deleteCategory(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("delete_category", { name });
+  return { success: res.success, error: res.error };
+}
