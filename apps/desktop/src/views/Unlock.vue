@@ -396,7 +396,7 @@ function openCreateModal() {
               <p class="form-subtitle">设置主密码以保护你的密码库</p>
             </div>
 
-            <a-form @finish="handleCreate" layout="vertical" class="form-body">
+            <a-form layout="vertical" class="form-body" @submit.prevent>
               <a-form-item label="保险库名称" name="name" class="form-item">
                 <a-input
                   v-model:value="newVaultName"
@@ -444,12 +444,12 @@ function openCreateModal() {
 
               <a-button
                 type="primary"
-                html-type="submit"
                 block
                 size="large"
                 :disabled="!isCreateFormValid"
                 :loading="createLoading"
                 class="submit-btn"
+                @click="handleCreate"
               >
                 创建保险库
               </a-button>
