@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { ConfigProvider } from "ant-design-vue";
 import zhCN from "ant-design-vue/es/locale/zh_CN";
@@ -10,7 +11,7 @@ import Unlock from "@/views/Unlock.vue";
 const themeStore = useThemeStore();
 const vaultStore = useVaultStore();
 const { antdTheme } = storeToRefs(themeStore);
-const { isUnlocked } = storeToRefs(vaultStore);
+const isUnlocked = computed(() => vaultStore.isUnlocked);
 </script>
 
 <template>
