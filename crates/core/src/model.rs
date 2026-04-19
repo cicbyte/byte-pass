@@ -16,6 +16,8 @@ pub struct Entry {
     pub category: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub favorite: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }

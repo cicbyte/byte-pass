@@ -22,6 +22,7 @@ pub fn add_entry(entries: &mut Vec<Entry>, input: EntryInput) -> Result<String> 
         totp_secret: input.totp_secret,
         category: input.category,
         tags: input.tags,
+        favorite: false,
         created_at: now,
         updated_at: now,
     };
@@ -263,6 +264,22 @@ pub fn delete_tag(
     }
 
     Ok(())
+}
+
+/// 切换条目收藏状态
+pub fn toggle_favorite(entries: &mut [Entry], id: &str) -> Result<bool> {
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| Error::EntryNotFound(id.to_string()))?;
+    entry.favorite = !entry.favorite;
+    entry.updated_at = chrono::Utc::now().timestamp();
+    Ok(entry.favorite)
+}
+
+/// 获取收藏条目
+pub fn get_favorites(entries: &[Entry]) -> Vec<Entry> {
+    entries.iter().filter(|e| e.favorite).cloned().collect()
 }
 
 /// 生成随机密码

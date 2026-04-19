@@ -19,6 +19,7 @@ export interface Entry {
   totp_secret: string;
   category: string;
   tags: string[];
+  favorite: boolean;
   created_at: number;
   updated_at: number;
 }
@@ -323,4 +324,22 @@ export async function deleteTag(
 ): Promise<{ success: boolean; error?: string }> {
   const res: ApiResponse<null> = await invoke("delete_tag", { name });
   return { success: res.success, error: res.error };
+}
+
+/**
+ * 切换条目收藏状态
+ */
+export async function toggleFavorite(
+  id: string
+): Promise<{ success: boolean; favorite?: boolean; error?: string }> {
+  const res: ApiResponse<boolean> = await invoke("toggle_favorite", { id });
+  return { success: res.success, favorite: res.data, error: res.error };
+}
+
+/**
+ * 获取收藏条目列表
+ */
+export async function getFavorites(): Promise<{ entries: Entry[] }> {
+  const res: ApiResponse<Entry[]> = await invoke("get_favorites");
+  return { entries: res.data ?? [] };
 }

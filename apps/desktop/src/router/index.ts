@@ -17,7 +17,13 @@ const routes = [
     path: "/list",
     name: "list",
     component: () => import("@/views/List.vue"),
-    meta: { title: "密码列表", fullsize: true },
+    meta: { title: "密码", group: "密码", fullsize: true },
+  },
+  {
+    path: "/favorites",
+    name: "favorites",
+    component: () => import("@/views/favorites/index.vue"),
+    meta: { title: "收藏夹", group: "密码", fullsize: true },
   },
   {
     path: "/entry/:id",

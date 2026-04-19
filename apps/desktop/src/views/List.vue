@@ -9,8 +9,10 @@ import {
   FolderOutlined,
   SaveOutlined,
   CloseOutlined,
+  StarOutlined,
+  StarFilled,
 } from "@ant-design/icons-vue";
-import { getEntries, createEntry, copyToClipboard } from "@/api/vault";
+import { getEntries, createEntry, copyToClipboard, toggleFavorite } from "@/api/vault";
 import type { Entry, EntryInput } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
@@ -118,6 +120,18 @@ async function handleCreate() {
   }
 }
 
+async function handleToggleFavorite(entry: Entry) {
+  try {
+    const res = await toggleFavorite(entry.id);
+    if (res.success) {
+      entry.favorite = res.favorite ?? !entry.favorite;
+      message.success(entry.favorite ? "已收藏" : "已取消收藏");
+    }
+  } catch {
+    message.error("操作失败");
+  }
+}
+
 async function handleCopyUsername(entry: Entry) {
   try {
     await copyToClipboard(entry.username, 20);
@@ -204,6 +218,17 @@ async function handleCopyPassword(entry: Entry) {
               <div class="entry-header">
                 <h3 class="entry-title">{{ entry.title }}</h3>
                 <div class="entry-actions">
+                  <a-button
+                    type="text"
+                    size="small"
+                    @click.stop="handleToggleFavorite(entry)"
+                    :title="entry.favorite ? '取消收藏' : '收藏'"
+                  >
+                    <template #icon>
+                      <StarFilled v-if="entry.favorite" style="color: #faad14" />
+                      <StarOutlined v-else />
+                    </template>
+                  </a-button>
                   <a-button
                     type="text"
                     size="small"

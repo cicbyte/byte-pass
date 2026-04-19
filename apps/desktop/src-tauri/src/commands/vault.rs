@@ -381,6 +381,35 @@ pub fn delete_tag(
     ApiResponse::ok(())
 }
 
+/// 切换条目收藏状态
+#[tauri::command]
+pub fn toggle_favorite(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+) -> ApiResponse<bool> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    match commands::toggle_favorite(&mut vault.entries, &id) {
+        Ok(fav) => ApiResponse::ok(fav),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 获取收藏条目
+#[tauri::command]
+pub fn get_favorites(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<Vec<model::Entry>> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    let favs = commands::get_favorites(&vault.entries);
+    ApiResponse::ok(favs)
+}
+
 /// 获取 vault 提示信息
 #[tauri::command]
 pub fn get_hint() -> ApiResponse<String> {

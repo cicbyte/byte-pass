@@ -1,6 +1,5 @@
 //! Vault 文件管理：创建、加载、保存、解锁、锁定
 
-use dirs::config_dir;
 use fd_lock::RwLock;
 use serde_json;
 use std::fs;
@@ -14,20 +13,22 @@ use crate::model::*;
 /// Vault 文件版本
 const VAULT_VERSION: u8 = 1;
 
+/// 获取数据根目录 ~/.cicbyte/byte-pass
+pub fn data_dir() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".cicbyte")
+        .join("byte-pass")
+}
+
 /// 获取 vault 文件路径
 pub fn vault_path() -> PathBuf {
-    config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("byte-pass")
-        .join("vault.vault")
+    data_dir().join("vault.bps")
 }
 
 /// 获取配置文件路径
 pub fn config_path() -> PathBuf {
-    config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("byte-pass")
-        .join("config.json")
+    data_dir().join("config.json")
 }
 
 /// 创建新的 vault

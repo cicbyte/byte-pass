@@ -34,6 +34,8 @@ pub fn run() {
             commands::vault::create_tag,
             commands::vault::rename_tag,
             commands::vault::delete_tag,
+            commands::vault::toggle_favorite,
+            commands::vault::get_favorites,
             // 条目管理
             commands::vault::get_entries,
             commands::vault::get_entry,

@@ -14,6 +14,7 @@ import {
   SettingOutlined,
   DatabaseOutlined,
   TagsOutlined,
+  StarOutlined,
 } from "@ant-design/icons-vue";
 
 export interface MenuItem {
@@ -30,12 +31,19 @@ export interface MenuGroup {
 }
 
 /** 顶层独立项（不属任何分组，展开态常驻顶部） */
-export const topItems: MenuItem[] = [
-  { key: "/list", icon: LockOutlined },
-];
+export const topItems: MenuItem[] = [];
 
 /** 分组菜单 */
 export const menuGroups: MenuGroup[] = [
+  {
+    key: "passwords",
+    label: "密码",
+    icon: LockOutlined,
+    children: [
+      { key: "/list", icon: LockOutlined },
+      { key: "/favorites", icon: StarOutlined },
+    ],
+  },
   {
     key: "basic",
     label: "基础数据",
@@ -65,7 +73,8 @@ export const menuGroups: MenuGroup[] = [
 
 /** key → 中文标签（顶层项 + 所有分组子项） */
 export const labelOf: Record<string, string> = {
-  "/list": "密码列表",
+  "/list": "密码",
+  "/favorites": "收藏夹",
   "/categories": "分类管理",
   "/tags": "标签管理",
   "/generator": "密码生成器",
