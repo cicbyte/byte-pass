@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
   LockOutlined,
@@ -7,17 +7,25 @@ import {
   MinusOutlined,
   BorderOutlined,
   CloseOutlined,
+  PlusOutlined,
+  DeleteOutlined,
+  DownOutlined,
 } from "@ant-design/icons-vue";
 import {
   createVault,
   unlockVault,
-  vaultExists as checkVaultExists,
+  listVaults,
+  deleteVault,
+  hasVaults as checkHasVaults,
   getHint,
 } from "@/api/vault";
+import type { VaultEntry } from "@/api/vault";
 import { useVaultStore } from "@/stores/vault";
 import { useThemeStore } from "@/stores/theme";
-import { message } from "ant-design-vue";
+import { message, Modal } from "ant-design-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { h } from "vue";
+import { ExclamationCircleOutlined } from "@ant-design/icons-vue";
 
 const vaultStore = useVaultStore();
 const themeStore = useThemeStore();
@@ -27,36 +35,80 @@ const appWindow = getCurrentWindow();
 const password = ref("");
 const confirmPassword = ref("");
 const hint = ref("");
-const vaultExists = ref(false);
 const loading = ref(false);
-const passwordVisible = ref(false);
-const confirmPasswordVisible = ref(false);
+const hasVaults = ref(false);
+
+// 保险库列表
+const vaultList = ref<VaultEntry[]>([]);
+const selectedVault = ref("");
+
+// 新建保险库弹窗
+const createModalVisible = ref(false);
+const newVaultName = ref("");
+const newVaultPassword = ref("");
+const newVaultConfirm = ref("");
+const newVaultHint = ref("");
+const createLoading = ref(false);
+
+// 视图模式
+const viewMode = ref<"select" | "unlock" | "create">("select");
 
 onMounted(async () => {
   try {
-    vaultExists.value = await checkVaultExists();
-    if (vaultExists.value) {
-      hint.value = await getHint();
+    hasVaults.value = await checkHasVaults();
+    if (hasVaults.value) {
+      vaultList.value = await listVaults();
+      if (vaultList.value.length === 1) {
+        // 只有一个保险库，直接进入解锁模式
+        selectedVault.value = vaultList.value[0].name;
+        viewMode.value = "unlock";
+        hint.value = vaultList.value[0].hint;
+      } else {
+        viewMode.value = "select";
+      }
+    } else {
+      viewMode.value = "create";
     }
   } catch {
     // ignore
   }
 });
 
-const isFormValid = computed(() => {
-  return password.value.length >= 8 && password.value === confirmPassword.value;
+// 选择保险库后切换到解锁模式
+async function selectVault(entry: VaultEntry) {
+  selectedVault.value = entry.name;
+  hint.value = entry.hint;
+  password.value = "";
+  viewMode.value = "unlock";
+}
+
+// 返回选择列表
+function backToList() {
+  viewMode.value = "select";
+  selectedVault.value = "";
+  password.value = "";
+  hint.value = "";
+}
+
+// 监听 selectedVault 变化加载 hint
+watch(selectedVault, async (name) => {
+  if (name) {
+    try {
+      hint.value = await getHint(name);
+    } catch {
+      hint.value = "";
+    }
+  }
 });
 
 const passwordStrength = computed(() => {
-  const pwd = password.value;
+  const pwd = newVaultPassword.value;
   if (!pwd) return null;
-
   const len = pwd.length;
   const hasLower = /[a-z]/.test(pwd);
   const hasUpper = /[A-Z]/.test(pwd);
   const hasDigit = /[0-9]/.test(pwd);
   const hasSymbol = /[^a-zA-Z0-9]/.test(pwd);
-
   let score = 0;
   if (len >= 8) score++;
   if (len >= 12) score++;
@@ -65,59 +117,77 @@ const passwordStrength = computed(() => {
   if (hasUpper) score++;
   if (hasDigit) score++;
   if (hasSymbol) score++;
-
   if (score <= 2) return { text: "弱", class: "strength-weak", percent: 25 };
   if (score <= 4) return { text: "中", class: "strength-medium", percent: 50 };
   if (score <= 6) return { text: "强", class: "strength-strong", percent: 75 };
   return { text: "非常强", class: "strength-very-strong", percent: 100 };
 });
 
+const isCreateFormValid = computed(() => {
+  return (
+    newVaultName.value.trim().length > 0 &&
+    newVaultPassword.value.length >= 8 &&
+    newVaultPassword.value === newVaultConfirm.value
+  );
+});
+
+// 创建保险库
 async function handleCreate() {
-  if (password.value !== confirmPassword.value) {
+  if (newVaultPassword.value !== newVaultConfirm.value) {
     message.error("两次输入的密码不一致");
     return;
   }
-
-  if (password.value.length < 8) {
+  if (newVaultPassword.value.length < 8) {
     message.error("密码长度至少 8 位");
     return;
   }
+  if (!newVaultName.value.trim()) {
+    message.error("请输入保险库名称");
+    return;
+  }
 
-  loading.value = true;
+  createLoading.value = true;
   try {
-    const result = await createVault(password.value, hint.value);
+    const result = await createVault(
+      newVaultName.value.trim(),
+      newVaultPassword.value,
+      newVaultHint.value
+    );
     if (result.success) {
-      vaultStore.unlock();
+      message.success("保险库创建成功");
+      createModalVisible.value = false;
+      // 刷新列表并解锁
+      vaultList.value = await listVaults();
+      hasVaults.value = true;
+      const name = newVaultName.value.trim();
+      vaultStore.unlock(name);
       router.push("/list");
-      message.success("Vault 创建成功");
     } else {
       message.error(result.error || "创建失败");
     }
   } catch (e: any) {
     message.error(e.toString());
   } finally {
-    loading.value = false;
+    createLoading.value = false;
   }
 }
 
+// 解锁
 async function handleUnlock() {
   if (!password.value) {
     message.error("请输入主密码");
     return;
   }
+  if (!selectedVault.value) {
+    message.error("请先选择保险库");
+    return;
+  }
 
   loading.value = true;
   try {
-    if (!vaultExists.value) {
-      message.error("Vault 不存在，请先创建");
-      loading.value = false;
-      return;
-    }
-
-    const result = await unlockVault(password.value);
-
+    const result = await unlockVault(selectedVault.value, password.value);
     if (result.success) {
-      vaultStore.unlock();
+      vaultStore.unlock(selectedVault.value);
       router.push("/list");
       message.success("解锁成功");
     } else {
@@ -128,6 +198,41 @@ async function handleUnlock() {
   } finally {
     loading.value = false;
   }
+}
+
+// 删除保险库
+function handleDeleteVault(entry: VaultEntry, e: Event) {
+  e.stopPropagation();
+  Modal.confirm({
+    title: "删除保险库",
+    icon: h(ExclamationCircleOutlined),
+    content: `确定要删除保险库「${entry.name}」吗？此操作不可恢复！`,
+    okText: "删除",
+    okType: "danger",
+    cancelText: "取消",
+    async onOk() {
+      const res = await deleteVault(entry.name);
+      if (res.success) {
+        message.success("保险库已删除");
+        vaultList.value = vaultList.value.filter((v) => v.name !== entry.name);
+        if (vaultList.value.length === 0) {
+          hasVaults.value = false;
+          viewMode.value = "create";
+        }
+      } else {
+        message.error(res.error || "删除失败");
+      }
+    },
+  });
+}
+
+// 打开新建弹窗
+function openCreateModal() {
+  newVaultName.value = "";
+  newVaultPassword.value = "";
+  newVaultConfirm.value = "";
+  newVaultHint.value = "";
+  createModalVisible.value = true;
 }
 </script>
 
@@ -199,73 +304,50 @@ async function handleUnlock() {
       <!-- 右侧表单区 -->
       <div class="form-side">
         <div class="form-card">
-          <!-- 创建 Vault -->
-          <template v-if="!vaultExists">
+
+          <!-- 模式1：选择保险库 -->
+          <template v-if="viewMode === 'select'">
             <div class="form-header">
-              <h2 class="form-title">创建新 Vault</h2>
-              <p class="form-subtitle">设置主密码以保护你的密码库</p>
+              <h2 class="form-title">选择保险库</h2>
+              <p class="form-subtitle">选择一个保险库进行解锁</p>
             </div>
-
-            <a-form @finish="handleCreate" layout="vertical" class="form-body">
-              <a-form-item label="主密码" name="password" class="form-item">
-                <a-input-password
-                  v-model:value="password"
-                  placeholder="请输入主密码（至少 8 位）"
-                  size="large"
-                  autofocus
-                />
-                <div v-if="passwordStrength" class="strength-bar-wrapper">
-                  <div class="strength-bar">
-                    <div
-                      class="strength-bar-fill"
-                      :class="passwordStrength.class"
-                      :style="{ width: passwordStrength.percent + '%' }"
-                    />
-                  </div>
-                  <span :class="['strength-label', passwordStrength.class]">
-                    {{ passwordStrength.text }}
-                  </span>
-                </div>
-              </a-form-item>
-
-              <a-form-item label="确认密码" name="confirmPassword" class="form-item">
-                <a-input-password
-                  v-model:value="confirmPassword"
-                  placeholder="请再次输入主密码"
-                  size="large"
-                />
-              </a-form-item>
-
-              <a-form-item label="密码提示（可选）" name="hint" class="form-item">
-                <a-input
-                  v-model:value="hint"
-                  placeholder="帮助你记住密码的提示"
-                  size="large"
-                />
-              </a-form-item>
-
-              <a-button
-                type="primary"
-                html-type="submit"
-                block
-                size="large"
-                :disabled="!isFormValid"
-                :loading="loading"
-                class="submit-btn"
+            <div class="vault-list">
+              <div
+                v-for="entry in vaultList"
+                :key="entry.name"
+                class="vault-item"
+                @click="selectVault(entry)"
               >
-                创建 Vault
-              </a-button>
-            </a-form>
+                <div class="vault-item-icon">
+                  <LockOutlined />
+                </div>
+                <div class="vault-item-info">
+                  <span class="vault-item-name">{{ entry.name }}</span>
+                  <span class="vault-item-hint" v-if="entry.hint">{{ entry.hint }}</span>
+                </div>
+                <button
+                  class="vault-item-delete"
+                  title="删除"
+                  @click="handleDeleteVault(entry, $event)"
+                >
+                  <DeleteOutlined />
+                </button>
+              </div>
+            </div>
+            <a-button block size="large" class="create-btn" @click="openCreateModal">
+              <template #icon><PlusOutlined /></template>
+              新建保险库
+            </a-button>
           </template>
 
-          <!-- 解锁 Vault -->
-          <template v-else>
+          <!-- 模式2：解锁保险库 -->
+          <template v-else-if="viewMode === 'unlock'">
             <div class="form-header">
               <div class="unlock-icon-wrap">
                 <LockOutlined class="unlock-icon" />
               </div>
-              <h2 class="form-title">欢迎回来</h2>
-              <p class="form-subtitle">输入主密码解锁你的密码库</p>
+              <h2 class="form-title">{{ selectedVault }}</h2>
+              <p class="form-subtitle">输入主密码解锁</p>
             </div>
 
             <a-form layout="vertical" class="form-body">
@@ -294,11 +376,138 @@ async function handleUnlock() {
               >
                 解锁
               </a-button>
+
+              <a-button
+                v-if="vaultList.length > 1"
+                block
+                size="large"
+                class="back-btn"
+                @click="backToList"
+              >
+                返回选择
+              </a-button>
             </a-form>
           </template>
+
+          <!-- 模式3：首次使用，创建保险库 -->
+          <template v-else-if="viewMode === 'create'">
+            <div class="form-header">
+              <h2 class="form-title">创建保险库</h2>
+              <p class="form-subtitle">设置主密码以保护你的密码库</p>
+            </div>
+
+            <a-form @finish="handleCreate" layout="vertical" class="form-body">
+              <a-form-item label="保险库名称" name="name" class="form-item">
+                <a-input
+                  v-model:value="newVaultName"
+                  placeholder="例如：个人、工作"
+                  size="large"
+                  autofocus
+                />
+              </a-form-item>
+
+              <a-form-item label="主密码" name="password" class="form-item">
+                <a-input-password
+                  v-model:value="newVaultPassword"
+                  placeholder="请输入主密码（至少 8 位）"
+                  size="large"
+                />
+                <div v-if="passwordStrength" class="strength-bar-wrapper">
+                  <div class="strength-bar">
+                    <div
+                      class="strength-bar-fill"
+                      :class="passwordStrength.class"
+                      :style="{ width: passwordStrength.percent + '%' }"
+                    />
+                  </div>
+                  <span :class="['strength-label', passwordStrength.class]">
+                    {{ passwordStrength.text }}
+                  </span>
+                </div>
+              </a-form-item>
+
+              <a-form-item label="确认密码" name="confirmPassword" class="form-item">
+                <a-input-password
+                  v-model:value="newVaultConfirm"
+                  placeholder="请再次输入主密码"
+                  size="large"
+                />
+              </a-form-item>
+
+              <a-form-item label="密码提示（可选）" name="hint" class="form-item">
+                <a-input
+                  v-model:value="newVaultHint"
+                  placeholder="帮助你记住密码的提示"
+                  size="large"
+                />
+              </a-form-item>
+
+              <a-button
+                type="primary"
+                html-type="submit"
+                block
+                size="large"
+                :disabled="!isCreateFormValid"
+                :loading="createLoading"
+                class="submit-btn"
+              >
+                创建保险库
+              </a-button>
+            </a-form>
+          </template>
+
         </div>
       </div>
     </div>
+
+    <!-- 新建保险库弹窗 -->
+    <a-modal
+      v-model:open="createModalVisible"
+      title="新建保险库"
+      :confirm-loading="createLoading"
+      @ok="handleCreate"
+      @cancel="createModalVisible = false"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="保险库名称">
+          <a-input
+            v-model:value="newVaultName"
+            placeholder="例如：个人、工作"
+            autofocus
+          />
+        </a-form-item>
+        <a-form-item label="主密码">
+          <a-input-password
+            v-model:value="newVaultPassword"
+            placeholder="至少 8 位"
+          />
+          <div v-if="passwordStrength" class="strength-bar-wrapper">
+            <div class="strength-bar">
+              <div
+                class="strength-bar-fill"
+                :class="passwordStrength.class"
+                :style="{ width: passwordStrength.percent + '%' }"
+              />
+            </div>
+            <span :class="['strength-label', passwordStrength.class]">
+              {{ passwordStrength.text }}
+            </span>
+          </div>
+        </a-form-item>
+        <a-form-item label="确认密码">
+          <a-input-password
+            v-model:value="newVaultConfirm"
+            placeholder="请再次输入主密码"
+          />
+        </a-form-item>
+        <a-form-item label="密码提示（可选）">
+          <a-input
+            v-model:value="newVaultHint"
+            placeholder="帮助你记住密码的提示"
+          />
+        </a-form-item>
+      </a-form>
+    </a-modal>
   </div>
 </template>
 
@@ -324,18 +533,15 @@ async function handleUnlock() {
   border-bottom: 1px solid var(--border-frame);
   background: var(--bg-header);
 }
-
 .titlebar-left {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-
 .titlebar-icon {
   font-size: 14px;
   color: var(--color-primary);
 }
-
 .titlebar-text {
   font-size: 13px;
   font-weight: 600;
@@ -343,13 +549,11 @@ async function handleUnlock() {
   font-family: "JetBrains Mono", monospace;
   letter-spacing: 0.5px;
 }
-
 .titlebar-right {
   display: flex;
   align-items: center;
   gap: 2px;
 }
-
 .win-btn {
   display: inline-flex;
   align-items: center;
@@ -364,24 +568,20 @@ async function handleUnlock() {
   font-size: 13px;
   transition: all var(--transition-fast);
 }
-
 .win-btn:hover {
   background: var(--bg-elevated);
   color: var(--text-primary);
 }
-
 .win-close:hover {
   background: var(--color-danger);
   color: #fff;
 }
-
 .win-divider {
   width: 1px;
   height: 16px;
   background: var(--border-base);
   margin: 0 6px;
 }
-
 .theme-icon {
   width: 15px;
   height: 15px;
@@ -405,7 +605,6 @@ async function handleUnlock() {
   position: relative;
   overflow: hidden;
 }
-
 .brand-side::before {
   content: "";
   position: absolute;
@@ -413,14 +612,12 @@ async function handleUnlock() {
   background: radial-gradient(circle at 30% 50%, var(--color-primary-bg) 0%, transparent 70%);
   opacity: 0.6;
 }
-
 .brand-inner {
   position: relative;
   z-index: 1;
   text-align: center;
   padding: 40px;
 }
-
 .brand-icon {
   display: inline-flex;
   align-items: center;
@@ -434,7 +631,6 @@ async function handleUnlock() {
   color: #fff;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
 }
-
 .brand-title {
   font-size: 32px;
   font-weight: 700;
@@ -443,14 +639,12 @@ async function handleUnlock() {
   font-family: "JetBrains Mono", monospace;
   letter-spacing: 1px;
 }
-
 .brand-desc {
   font-size: 15px;
   color: var(--text-tertiary);
   margin: 0 0 36px 0;
   letter-spacing: 4px;
 }
-
 .brand-features {
   display: flex;
   flex-direction: column;
@@ -459,7 +653,6 @@ async function handleUnlock() {
   margin: 0 auto;
   max-width: 180px;
 }
-
 .feature-item {
   display: flex;
   align-items: center;
@@ -467,7 +660,6 @@ async function handleUnlock() {
   font-size: 14px;
   color: var(--text-secondary);
 }
-
 .feature-dot {
   width: 6px;
   height: 6px;
@@ -485,17 +677,14 @@ async function handleUnlock() {
   padding: 40px;
   background: var(--bg-base);
 }
-
 .form-card {
   width: 100%;
-  max-width: 380px;
+  max-width: 400px;
 }
-
 .form-header {
-  margin-bottom: 32px;
+  margin-bottom: 28px;
   text-align: center;
 }
-
 .unlock-icon-wrap {
   display: inline-flex;
   align-items: center;
@@ -506,41 +695,117 @@ async function handleUnlock() {
   border-radius: 16px;
   margin-bottom: 20px;
 }
-
 .unlock-icon {
   font-size: 24px;
   color: var(--color-primary);
 }
-
 .form-title {
   font-size: 22px;
   font-weight: 700;
   color: var(--text-primary);
   margin: 0 0 6px 0;
 }
-
 .form-subtitle {
   font-size: 14px;
   color: var(--text-tertiary);
   margin: 0;
 }
-
 .form-body {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-
 .form-item {
   margin-bottom: 16px;
 }
-
 .submit-btn {
   height: 44px;
   font-size: 15px;
   font-weight: 600;
   border-radius: var(--radius-md);
   margin-top: 8px;
+}
+.back-btn {
+  height: 40px;
+  margin-top: 8px;
+}
+
+/* ========== 保险库列表 ========== */
+.vault-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.vault-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.vault-item:hover {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+.vault-item-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  background: var(--color-primary-bg);
+  border-radius: var(--radius-sm);
+  font-size: 16px;
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+.vault-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vault-item-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.vault-item-hint {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-item-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--text-disabled);
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+  transition: all var(--transition-fast);
+  flex-shrink: 0;
+}
+.vault-item-delete:hover {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+.create-btn {
+  height: 44px;
+  font-size: 14px;
+  border-style: dashed;
 }
 
 /* ========== 密码强度条 ========== */
@@ -550,7 +815,6 @@ async function handleUnlock() {
   gap: 10px;
   margin-top: 8px;
 }
-
 .strength-bar {
   flex: 1;
   height: 4px;
@@ -558,50 +822,24 @@ async function handleUnlock() {
   border-radius: 2px;
   overflow: hidden;
 }
-
 .strength-bar-fill {
   height: 100%;
   border-radius: 2px;
   transition: width 0.3s ease, background 0.3s ease;
 }
-
-.strength-bar-fill.strength-weak {
-  background: var(--color-danger);
-}
-
-.strength-bar-fill.strength-medium {
-  background: var(--color-warning);
-}
-
-.strength-bar-fill.strength-strong {
-  background: var(--color-success);
-}
-
-.strength-bar-fill.strength-very-strong {
-  background: var(--color-primary);
-}
-
+.strength-bar-fill.strength-weak { background: var(--color-danger); }
+.strength-bar-fill.strength-medium { background: var(--color-warning); }
+.strength-bar-fill.strength-strong { background: var(--color-success); }
+.strength-bar-fill.strength-very-strong { background: var(--color-primary); }
 .strength-label {
   font-size: 12px;
   font-weight: 500;
   flex-shrink: 0;
 }
-
-.strength-label.strength-weak {
-  color: var(--color-danger);
-}
-
-.strength-label.strength-medium {
-  color: var(--color-warning);
-}
-
-.strength-label.strength-strong {
-  color: var(--color-success);
-}
-
-.strength-label.strength-very-strong {
-  color: var(--color-primary);
-}
+.strength-label.strength-weak { color: var(--color-danger); }
+.strength-label.strength-medium { color: var(--color-warning); }
+.strength-label.strength-strong { color: var(--color-success); }
+.strength-label.strength-very-strong { color: var(--color-primary); }
 
 /* ========== 提示区 ========== */
 .hint-section {
@@ -614,25 +852,18 @@ async function handleUnlock() {
   margin-bottom: 20px;
   border: 1px solid var(--border-base);
 }
-
 .hint-icon {
   color: var(--text-tertiary);
   font-size: 14px;
 }
-
 .hint-text {
   font-size: 13px;
   color: var(--text-secondary);
 }
 
-/* ========== 响应式：窄屏隐藏品牌区 ========== */
+/* ========== 响应式 ========== */
 @media (max-width: 768px) {
-  .brand-side {
-    display: none;
-  }
-
-  .form-side {
-    padding: 24px;
-  }
+  .brand-side { display: none; }
+  .form-side { padding: 24px; }
 }
 </style>

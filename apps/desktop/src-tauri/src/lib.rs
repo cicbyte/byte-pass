@@ -20,12 +20,15 @@ pub fn run() {
             commands::system::data_dir,
             commands::system::open_in_folder,
             commands::system::open_url,
-            // Vault 管理
+            // 保险库管理
+            commands::vault::list_vaults,
             commands::vault::create_vault,
+            commands::vault::delete_vault,
             commands::vault::unlock_vault,
             commands::vault::lock_vault,
-            commands::vault::vault_exists,
+            commands::vault::has_vaults,
             commands::vault::get_hint,
+            commands::vault::get_vault_name,
             commands::vault::get_categories,
             commands::vault::create_category,
             commands::vault::rename_category,

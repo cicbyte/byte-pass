@@ -30,28 +30,67 @@ impl<T: Serialize> ApiResponse<T> {
     }
 }
 
-/// 创建新 vault
+/// 将当前内存中的 vault 数据保存到磁盘
+fn auto_save(state: &crate::state::AppState) {
+    if let Ok(v) = state.vault.lock() {
+        if !v.is_locked {
+            if let Some(ref key) = v.master_key {
+                let data = model::VaultData {
+                    entries: v.entries.clone(),
+                    categories: v.categories.clone(),
+                    tags: v.tags.clone(),
+                };
+                if let Err(e) = vault::save_vault(&v.vault_name, &data, key) {
+                    eprintln!("自动保存失败: {}", e);
+                }
+            }
+        }
+    }
+}
+
+// ==================== 保险库管理 ====================
+
+/// 获取保险库列表
 #[tauri::command]
-pub fn create_vault(password: String, hint: Option<String>) -> ApiResponse<()> {
-    match vault::create_vault(&password, &hint.unwrap_or_default()) {
+pub fn list_vaults() -> ApiResponse<Vec<model::VaultEntry>> {
+    let vaults = vault::list_vaults();
+    ApiResponse::ok(vaults)
+}
+
+/// 创建新保险库
+#[tauri::command]
+pub fn create_vault(name: String, password: String, hint: Option<String>) -> ApiResponse<()> {
+    match vault::create_vault(&name, &password, &hint.unwrap_or_default()) {
         Ok(_) => ApiResponse::ok(()),
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
 
-/// 解锁 vault
+/// 删除保险库
+#[tauri::command]
+pub fn delete_vault(name: String) -> ApiResponse<()> {
+    match vault::delete_vault(&name) {
+        Ok(_) => ApiResponse::ok(()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 解锁保险库
 #[tauri::command]
 pub fn unlock_vault(
     state: tauri::State<'_, crate::state::AppState>,
+    name: String,
     password: String,
 ) -> ApiResponse<()> {
-    match vault::unlock_vault(&password) {
-        Ok(data) => {
-            if let Ok(mut vault) = state.vault.lock() {
-                vault.entries = data.entries;
-                vault.categories = data.categories;
-                vault.tags = data.tags;
-                vault.is_locked = false;
+    match vault::unlock_vault(&name, &password) {
+        Ok(result) => {
+            if let Ok(mut v) = state.vault.lock() {
+                v.vault_name = name;
+                v.entries = result.data.entries;
+                v.categories = result.data.categories;
+                v.tags = result.data.tags;
+                v.master_key = Some(result.master_key);
+                v.is_locked = false;
             }
             ApiResponse::ok(())
         }
@@ -59,12 +98,39 @@ pub fn unlock_vault(
     }
 }
 
-/// 锁定 vault
+/// 锁定保险库
 #[tauri::command]
 pub fn lock_vault(state: tauri::State<'_, crate::state::AppState>) -> ApiResponse<()> {
     state.lock();
     ApiResponse::ok(())
 }
+
+/// 检查是否有保险库
+#[tauri::command]
+pub fn has_vaults() -> bool {
+    vault::has_vaults()
+}
+
+/// 获取保险库提示信息
+#[tauri::command]
+pub fn get_hint(name: String) -> ApiResponse<String> {
+    match vault::get_hint(&name) {
+        Ok(hint) => ApiResponse::ok(hint),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 获取当前保险库名称
+#[tauri::command]
+pub fn get_vault_name(state: tauri::State<'_, crate::state::AppState>) -> ApiResponse<String> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    ApiResponse::ok(vault.vault_name.clone())
+}
+
+// ==================== 条目管理 ====================
 
 /// 获取条目列表
 #[tauri::command]
@@ -117,7 +183,12 @@ pub fn create_entry(
 
     match commands::validate_entry_input(&entry) {
         Ok(_) => match commands::add_entry(&mut vault.entries, entry) {
-            Ok(id) => ApiResponse::ok(id),
+            Ok(id) => {
+                let id_clone = id.clone();
+                drop(vault);
+                auto_save(&state);
+                ApiResponse::ok(id_clone)
+            }
             Err(e) => ApiResponse::err(e.to_string()),
         },
         Err(e) => ApiResponse::err(e.to_string()),
@@ -138,7 +209,11 @@ pub fn update_entry(
 
     match commands::validate_entry_input(&entry) {
         Ok(_) => match commands::update_entry(&mut vault.entries, &id, entry) {
-            Ok(_) => ApiResponse::ok(()),
+            Ok(_) => {
+                drop(vault);
+                auto_save(&state);
+                ApiResponse::ok(())
+            }
             Err(e) => ApiResponse::err(e.to_string()),
         },
         Err(e) => ApiResponse::err(e.to_string()),
@@ -157,10 +232,16 @@ pub fn delete_entry(
     }
 
     match commands::delete_entry(&mut vault.entries, &id) {
-        Ok(_) => ApiResponse::ok(()),
+        Ok(_) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(())
+        }
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
+
+// ==================== 工具 ====================
 
 /// 复制到剪贴板
 #[tauri::command]
@@ -171,11 +252,9 @@ pub async fn copy_to_clipboard(
 ) -> ApiResponse<()> {
     match commands::copy_to_clipboard(&text) {
         Ok(_) => {
-            // 如果设置了清空时间，启动定时任务
             if let Some(seconds) = clear_after {
                 tokio::spawn(async move {
                     tokio::time::sleep(tokio::time::Duration::from_secs(seconds as u64)).await;
-                    // 清空剪贴板
                     if let Err(e) = commands::copy_to_clipboard("") {
                         eprintln!("清空剪贴板失败: {}", e);
                     }
@@ -203,6 +282,8 @@ pub fn get_totp(secret: String) -> ApiResponse<(String, u64)> {
     }
 }
 
+// ==================== 配置 ====================
+
 /// 获取配置
 #[tauri::command]
 pub fn get_config() -> ApiResponse<model::Config> {
@@ -219,11 +300,7 @@ pub fn update_config(config: model::Config) -> ApiResponse<()> {
     }
 }
 
-/// 检查 vault 是否存在
-#[tauri::command]
-pub fn vault_exists() -> bool {
-    vault::vault_exists()
-}
+// ==================== 分类管理 ====================
 
 /// 获取所有分类列表
 #[tauri::command]
@@ -249,7 +326,11 @@ pub fn create_category(
         return ApiResponse::err("vault 已锁定");
     }
     match commands::add_category(&mut vault.categories, &name) {
-        Ok(_) => ApiResponse::ok(()),
+        Ok(_) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(())
+        }
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
@@ -265,17 +346,17 @@ pub fn rename_category(
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
-    // 先更新分类列表，再更新条目（避免同时借用）
     let res = commands::rename_category(&mut vault.categories, &mut vec![], &old_name, &new_name);
     if let Err(e) = res {
         return ApiResponse::err(e.to_string());
     }
-    // 更新关联条目的分类名
     for entry in vault.entries.iter_mut() {
         if entry.category == old_name {
             entry.category = new_name.clone();
         }
     }
+    drop(vault);
+    auto_save(&state);
     ApiResponse::ok(())
 }
 
@@ -289,20 +370,22 @@ pub fn delete_category(
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
-    // 先从分类列表移除
     let original_len = vault.categories.len();
     vault.categories.retain(|c| *c != name);
     if vault.categories.len() == original_len {
         return ApiResponse::err("分类不存在");
     }
-    // 清空关联条目的分类
     for entry in vault.entries.iter_mut() {
         if entry.category == name {
             entry.category = String::new();
         }
     }
+    drop(vault);
+    auto_save(&state);
     ApiResponse::ok(())
 }
+
+// ==================== 标签管理 ====================
 
 /// 获取所有标签列表
 #[tauri::command]
@@ -328,7 +411,11 @@ pub fn create_tag(
         return ApiResponse::err("vault 已锁定");
     }
     match commands::add_tag(&mut vault.tags, &name) {
-        Ok(_) => ApiResponse::ok(()),
+        Ok(_) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(())
+        }
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
@@ -344,12 +431,10 @@ pub fn rename_tag(
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
-    // 更新标签列表
     let res = commands::rename_tag(&mut vault.tags, &mut [], &old_name, &new_name);
     if let Err(e) = res {
         return ApiResponse::err(e.to_string());
     }
-    // 更新关联条目的标签
     for entry in vault.entries.iter_mut() {
         for tag in entry.tags.iter_mut() {
             if *tag == old_name {
@@ -357,6 +442,8 @@ pub fn rename_tag(
             }
         }
     }
+    drop(vault);
+    auto_save(&state);
     ApiResponse::ok(())
 }
 
@@ -378,8 +465,12 @@ pub fn delete_tag(
     for entry in vault.entries.iter_mut() {
         entry.tags.retain(|t| *t != name);
     }
+    drop(vault);
+    auto_save(&state);
     ApiResponse::ok(())
 }
+
+// ==================== 收藏 ====================
 
 /// 切换条目收藏状态
 #[tauri::command]
@@ -392,7 +483,11 @@ pub fn toggle_favorite(
         return ApiResponse::err("vault 已锁定");
     }
     match commands::toggle_favorite(&mut vault.entries, &id) {
-        Ok(fav) => ApiResponse::ok(fav),
+        Ok(fav) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(fav)
+        }
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
@@ -408,13 +503,4 @@ pub fn get_favorites(
     }
     let favs = commands::get_favorites(&vault.entries);
     ApiResponse::ok(favs)
-}
-
-/// 获取 vault 提示信息
-#[tauri::command]
-pub fn get_hint() -> ApiResponse<String> {
-    match vault::get_hint() {
-        Ok(hint) => ApiResponse::ok(hint),
-        Err(e) => ApiResponse::err(e.to_string()),
-    }
 }

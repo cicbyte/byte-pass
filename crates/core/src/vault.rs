@@ -1,4 +1,4 @@
-//! Vault 文件管理：创建、加载、保存、解锁、锁定
+//! Vault 文件管理：多保险库支持、创建、加载、保存、解锁、锁定
 
 use fd_lock::RwLock;
 use serde_json;
@@ -21,9 +21,14 @@ pub fn data_dir() -> PathBuf {
         .join("byte-pass")
 }
 
-/// 获取 vault 文件路径
-pub fn vault_path() -> PathBuf {
-    data_dir().join("vault.bps")
+/// 获取 vault 注册表路径
+fn registry_path() -> PathBuf {
+    data_dir().join("vaults.json")
+}
+
+/// 获取指定保险库的文件路径
+pub fn vault_path(file_name: &str) -> PathBuf {
+    data_dir().join(file_name)
 }
 
 /// 获取配置文件路径
@@ -31,14 +36,103 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
-/// 创建新的 vault
-pub fn create_vault(password: &str, hint: &str) -> Result<()> {
+// ==================== 保险库注册表 ====================
+
+/// 读取保险库注册表
+pub fn list_vaults() -> Vec<VaultEntry> {
+    let path = registry_path();
+    if !path.exists() {
+        return Vec::new();
+    }
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// 保存保险库注册表
+fn save_registry(vaults: &[VaultEntry]) -> Result<()> {
+    let path = registry_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(vaults)?;
+    fs::write(&path, json)?;
+    Ok(())
+}
+
+/// 注册新保险库条目
+pub fn register_vault(name: &str, file_name: &str, hint: &str) -> Result<()> {
+    let mut vaults = list_vaults();
+    if vaults.iter().any(|v| v.name == name) {
+        return Err(Error::Vault(format!("保险库「{}」已存在", name)));
+    }
+    vaults.push(VaultEntry {
+        name: name.to_string(),
+        file: file_name.to_string(),
+        hint: hint.to_string(),
+        created_at: chrono::Utc::now().timestamp(),
+    });
+    save_registry(&vaults)
+}
+
+/// 从注册表移除保险库条目（不删除文件）
+pub fn unregister_vault(name: &str) -> Result<()> {
+    let mut vaults = list_vaults();
+    let original_len = vaults.len();
+    vaults.retain(|v| v.name != name);
+    if vaults.len() == original_len {
+        return Err(Error::Vault(format!("保险库「{}」不存在", name)));
+    }
+    save_registry(&vaults)
+}
+
+/// 删除保险库（从注册表移除 + 删除文件）
+pub fn delete_vault(name: &str) -> Result<()> {
+    let vaults = list_vaults();
+    let entry = vaults
+        .iter()
+        .find(|v| v.name == name)
+        .ok_or_else(|| Error::Vault(format!("保险库「{}」不存在", name)))?;
+    let path = vault_path(&entry.file);
+    unregister_vault(name)?;
+    if path.exists() {
+        fs::remove_file(&path)?;
+    }
+    Ok(())
+}
+
+/// 检查是否有任何保险库
+pub fn has_vaults() -> bool {
+    !list_vaults().is_empty()
+}
+
+/// 根据名称查找保险库条目
+fn find_vault(name: &str) -> Result<VaultEntry> {
+    list_vaults()
+        .into_iter()
+        .find(|v| v.name == name)
+        .ok_or_else(|| Error::Vault(format!("保险库「{}」不存在", name)))
+}
+
+// ==================== Vault 文件操作 ====================
+
+/// 创建新的保险库
+pub fn create_vault(name: &str, password: &str, hint: &str) -> Result<()> {
     // 检查密码强度
     let (_, is_valid) = crypto::check_password_strength(password);
     if !is_valid {
         return Err(Error::WeakPassword(
             "密码强度不足，请使用至少 8 位包含大小写字母、数字和符号的密码".to_string(),
         ));
+    }
+
+    // 生成文件名
+    let file_name = format!("{}.bps", sanitize_filename(name));
+    let path = vault_path(&file_name);
+
+    if path.exists() {
+        return Err(Error::Vault(format!("保险库文件已存在: {}", file_name)));
     }
 
     // 生成 KDF 参数
@@ -81,7 +175,6 @@ pub fn create_vault(password: &str, hint: &str) -> Result<()> {
     let json = serde_json::to_string_pretty(&vault_file)?;
 
     // 确保目录存在
-    let path = vault_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -89,12 +182,15 @@ pub fn create_vault(password: &str, hint: &str) -> Result<()> {
     // 写入文件
     fs::write(&path, json)?;
 
+    // 注册到 vaults.json
+    register_vault(name, &file_name, hint)?;
+
     Ok(())
 }
 
 /// 加载 vault 文件
-pub fn load_vault() -> Result<VaultFile> {
-    let path = vault_path();
+pub fn load_vault(file_name: &str) -> Result<VaultFile> {
+    let path = vault_path(file_name);
     if !path.exists() {
         return Err(Error::Vault("vault 文件不存在".to_string()));
     }
@@ -113,9 +209,10 @@ pub fn load_vault() -> Result<VaultFile> {
     Ok(vault_file)
 }
 
-/// 解锁 vault
-pub fn unlock_vault(password: &str) -> Result<VaultData> {
-    let vault_file = load_vault()?;
+/// 解锁 vault（返回数据 + 密钥）
+pub fn unlock_vault(name: &str, password: &str) -> Result<UnlockResult> {
+    let entry = find_vault(name)?;
+    let vault_file = load_vault(&entry.file)?;
 
     // 派生密钥
     let key = crypto::derive_key(password.as_bytes(), &vault_file.header.kdf)?;
@@ -137,12 +234,16 @@ pub fn unlock_vault(password: &str) -> Result<VaultData> {
         }
     };
 
-    Ok(data)
+    Ok(UnlockResult {
+        data,
+        master_key: key,
+    })
 }
 
 /// 保存 vault（加密后写入文件）
-pub fn save_vault(data: &VaultData, key: &[u8], hint: &str) -> Result<()> {
-    let vault_file = load_vault()?;
+pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
+    let entry = find_vault(name)?;
+    let vault_file = load_vault(&entry.file)?;
     let nonce = crypto::generate_nonce();
 
     // 序列化数据
@@ -158,7 +259,7 @@ pub fn save_vault(data: &VaultData, key: &[u8], hint: &str) -> Result<()> {
             kdf: vault_file.header.kdf,
             cipher: "xchacha20poly1305".to_string(),
             nonce,
-            hint: hint.to_string(),
+            hint: vault_file.header.hint,
         },
         ciphertext,
     };
@@ -167,7 +268,7 @@ pub fn save_vault(data: &VaultData, key: &[u8], hint: &str) -> Result<()> {
     let json = serde_json::to_string_pretty(&new_vault_file)?;
 
     // 使用文件锁写入
-    let path = vault_path();
+    let path = vault_path(&entry.file);
     let mut lock = RwLock::new(
         fs::OpenOptions::new()
             .write(true)
@@ -187,14 +288,15 @@ pub fn save_vault(data: &VaultData, key: &[u8], hint: &str) -> Result<()> {
     Ok(())
 }
 
-/// 检查 vault 是否存在
-pub fn vault_exists() -> bool {
-    vault_path().exists()
+/// 检查指定保险库是否存在
+pub fn vault_exists(name: &str) -> bool {
+    find_vault(name).is_ok()
 }
 
 /// 获取 vault 提示信息
-pub fn get_hint() -> Result<String> {
-    let vault_file = load_vault()?;
+pub fn get_hint(name: &str) -> Result<String> {
+    let entry = find_vault(name)?;
+    let vault_file = load_vault(&entry.file)?;
     Ok(vault_file.header.hint)
 }
 
@@ -220,18 +322,26 @@ pub fn save_config(config: &Config) -> Result<()> {
 
     let json = serde_json::to_string_pretty(config)?;
     fs::write(&path, json)?;
-
     Ok(())
+}
+
+/// 清理文件名（移除不安全字符）
+fn sanitize_filename(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c => c,
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
 
     #[test]
-    fn test_create_and_unlock_vault() {
-        // 注意：这个测试需要在支持 config_dir 的环境中运行
-        // 在 CI 环境中可能需要 mock
+    fn test_sanitize_filename() {
+        assert_eq!(sanitize_filename("个人"), "个人");
+        assert_eq!(sanitize_filename("a/b:c"), "a_b_c");
     }
 }

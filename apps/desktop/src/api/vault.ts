@@ -83,6 +83,13 @@ export interface CopyToClipboardParams {
   clear_after?: number;
 }
 
+export interface VaultEntry {
+  name: string;
+  file: string;
+  hint: string;
+  created_at: number;
+}
+
 export interface GeneratePasswordParams {
   length: number;
   options: PasswordOptions;
@@ -95,23 +102,43 @@ export interface GetTotpParams {
 // ===== API 函数 =====
 
 /**
- * 创建新 vault
+ * 获取保险库列表
+ */
+export async function listVaults(): Promise<VaultEntry[]> {
+  const res: ApiResponse<VaultEntry[]> = await invoke("list_vaults");
+  return res.data ?? [];
+}
+
+/**
+ * 创建新保险库
  */
 export async function createVault(
+  name: string,
   password: string,
   hint?: string
 ): Promise<{ success: boolean; error?: string }> {
-  const res: ApiResponse<null> = await invoke("create_vault", { password, hint });
+  const res: ApiResponse<null> = await invoke("create_vault", { name, password, hint });
   return { success: res.success, error: res.error };
 }
 
 /**
- * 解锁 vault
+ * 删除保险库
+ */
+export async function deleteVault(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("delete_vault", { name });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 解锁保险库
  */
 export async function unlockVault(
+  name: string,
   password: string
 ): Promise<{ success: boolean; error?: string }> {
-  const res: ApiResponse<null> = await invoke("unlock_vault", { password });
+  const res: ApiResponse<null> = await invoke("unlock_vault", { name, password });
   return { success: res.success, error: res.error };
 }
 
@@ -121,6 +148,21 @@ export async function unlockVault(
 export async function lockVault(): Promise<{ success: boolean }> {
   const res: ApiResponse<null> = await invoke("lock_vault");
   return { success: res.success };
+}
+
+/**
+ * 检查是否有保险库
+ */
+export async function hasVaults(): Promise<boolean> {
+  return invoke("has_vaults");
+}
+
+/**
+ * 获取当前保险库名称
+ */
+export async function getVaultName(): Promise<string> {
+  const res: ApiResponse<string> = await invoke("get_vault_name");
+  return res.data ?? "";
 }
 
 /**
@@ -234,17 +276,10 @@ export async function checkPasswordLeaked(
 }
 
 /**
- * 检查 vault 是否存在（直接返回 bool，不走 ApiResponse）
- */
-export async function vaultExists(): Promise<boolean> {
-  return invoke("vault_exists");
-}
-
-/**
  * 获取 vault 提示信息
  */
-export async function getHint(): Promise<string> {
-  const res: ApiResponse<string> = await invoke("get_hint");
+export async function getHint(name: string): Promise<string> {
+  const res: ApiResponse<string> = await invoke("get_hint", { name });
   return res.data ?? "";
 }
 

@@ -73,6 +73,21 @@ pub struct VaultData {
     pub tags: Vec<String>,
 }
 
+/// 保险库注册条目（存储在 vaults.json 中）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultEntry {
+    pub name: String,
+    pub file: String,
+    pub hint: String,
+    pub created_at: i64,
+}
+
+/// 解锁结果（返回数据 + 密钥用于后续保存）
+pub struct UnlockResult {
+    pub data: VaultData,
+    pub master_key: Vec<u8>,
+}
+
 /// 内存中的 Vault 状态（解密后）
 #[derive(Debug)]
 pub struct VaultState {

@@ -78,7 +78,12 @@ async function handleLock() {
       </a-breadcrumb>
     </div>
 
-    <div class="navbar-center" data-tauri-drag-region></div>
+    <div class="navbar-center" data-tauri-drag-region>
+      <span v-if="vaultStore.vaultName" class="vault-badge" data-tauri-drag-region="false">
+        <LockOutlined class="vault-badge-icon" />
+        {{ vaultStore.vaultName }}
+      </span>
+    </div>
 
     <div class="navbar-right" data-tauri-drag-region>
       <button
@@ -171,6 +176,23 @@ async function handleLock() {
   display: flex;
   justify-content: center;
   padding: 0 var(--spacing-md);
+}
+.vault-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-family: "JetBrains Mono", monospace;
+  font-weight: 500;
+}
+.vault-badge-icon {
+  font-size: 11px;
+  color: var(--color-primary);
 }
 .navbar-right {
   display: flex;
