@@ -11,6 +11,8 @@ import {
   CloseOutlined,
   StarOutlined,
   StarFilled,
+  AppstoreOutlined,
+  UnorderedListOutlined,
 } from "@ant-design/icons-vue";
 import { getEntries, createEntry, copyToClipboard, toggleFavorite } from "@/api/vault";
 import type { Entry, EntryInput } from "@/api/vault";
@@ -27,6 +29,15 @@ const searchQuery = ref("");
 const selectedCategory = ref((route.query.category as string) || "");
 const loading = ref(false);
 const selectedEntryId = ref<string | null>(null);
+
+// 视图模式：card（网格卡片）| list（紧凑列表），持久化到 localStorage
+const viewMode = ref<"card" | "list">(
+  (localStorage.getItem("bp-list-view") as "card" | "list") || "card"
+);
+function setViewMode(mode: "card" | "list") {
+  viewMode.value = mode;
+  localStorage.setItem("bp-list-view", mode);
+}
 
 // 新建条目抽屉
 const drawerVisible = ref(false);
@@ -212,12 +223,30 @@ async function handleCopyPassword(entry: Entry) {
             <SearchOutlined />
           </template>
         </a-input>
+        <div class="view-toggle">
+          <button
+            class="vt-btn"
+            :class="{ active: viewMode === 'card' }"
+            @click="setViewMode('card')"
+            title="卡片视图"
+          >
+            <AppstoreOutlined />
+          </button>
+          <button
+            class="vt-btn"
+            :class="{ active: viewMode === 'list' }"
+            @click="setViewMode('list')"
+            title="列表视图"
+          >
+            <UnorderedListOutlined />
+          </button>
+        </div>
       </div>
 
       <!-- 条目列表 -->
       <div class="content-body">
         <a-spin :spinning="loading">
-          <div class="entries-grid">
+          <div class="entries-grid" :class="{ 'view-list': viewMode === 'list' }">
             <div
               v-for="entry in filteredEntries"
               :key="entry.id"
@@ -462,10 +491,45 @@ async function handleCopyPassword(entry: Entry) {
   padding: var(--spacing-md) var(--spacing-lg);
   border-bottom: 1px solid var(--border-light);
   background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .search-input {
   max-width: 400px;
+  flex: 1;
+}
+
+.view-toggle {
+  display: flex;
+  gap: 2px;
+  background: var(--bg-input);
+  border-radius: 6px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.vt-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 14px;
+  transition: all 120ms ease;
+}
+.vt-btn.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+.vt-btn:hover:not(.active) {
+  color: var(--text-secondary);
 }
 
 .content-body {
@@ -563,5 +627,63 @@ async function handleCopyPassword(entry: Entry) {
   display: flex;
   justify-content: flex-end;
   gap: var(--spacing-sm);
+}
+
+/* ===== 列表视图覆盖 ===== */
+.entries-grid.view-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.entries-grid.view-list .entry-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-light);
+}
+.entries-grid.view-list .entry-card:last-child {
+  border-bottom: none;
+}
+.entries-grid.view-list .entry-card:first-child {
+  border-radius: 8px 8px 0 0;
+}
+.entries-grid.view-list .entry-card:last-child {
+  border-radius: 0 0 8px 8px;
+}
+.entries-grid.view-list .entry-card:only-child {
+  border-radius: 8px;
+}
+.entries-grid.view-list .ec-row {
+  flex: 1;
+  min-width: 0;
+}
+.entries-grid.view-list .ec-sub {
+  flex-shrink: 0;
+  width: 180px;
+  margin-top: 0;
+  text-align: right;
+}
+.entries-grid.view-list .ec-tags {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+/* 操作按钮浮到卡片最右侧 */
+.entries-grid.view-list .ec-ops {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--bg-input);
+  border-radius: 6px;
+  padding: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.entries-grid.view-list .entry-card:hover .ec-ops {
+  opacity: 1;
 }
 </style>

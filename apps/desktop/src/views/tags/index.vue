@@ -6,6 +6,8 @@ import {
   EditOutlined,
   DeleteOutlined,
   ExclamationCircleOutlined,
+  AppstoreOutlined,
+  UnorderedListOutlined,
 } from "@ant-design/icons-vue";
 import {
   getEntries,
@@ -24,6 +26,14 @@ const layout = useLayoutStore();
 const entries = ref<Entry[]>([]);
 const tagNames = ref<string[]>([]);
 const loading = ref(false);
+
+const viewMode = ref<"card" | "list">(
+  (localStorage.getItem("bp-tag-view") as "card" | "list") || "card"
+);
+function setViewMode(mode: "card" | "list") {
+  viewMode.value = mode;
+  localStorage.setItem("bp-tag-view", mode);
+}
 
 // 新增/编辑弹窗
 const modalVisible = ref(false);
@@ -160,6 +170,10 @@ function handleDelete(name: string, count: number) {
         <p class="page-desc">管理密码条目的标签，一个条目可以有多个标签</p>
       </div>
       <div class="header-actions">
+        <div class="view-toggle">
+          <button class="vt-btn" :class="{ active: viewMode === 'card' }" @click="setViewMode('card')" title="卡片视图"><AppstoreOutlined /></button>
+          <button class="vt-btn" :class="{ active: viewMode === 'list' }" @click="setViewMode('list')" title="列表视图"><UnorderedListOutlined /></button>
+        </div>
         <div class="header-stats">
           <div class="stat-item">
             <span class="stat-value">{{ tags.length }}</span>
@@ -178,7 +192,7 @@ function handleDelete(name: string, count: number) {
     </div>
 
     <a-spin :spinning="loading">
-      <div class="tags-grid">
+      <div class="tags-grid" :class="{ 'view-list': viewMode === 'list' }">
         <div
           v-for="tag in tags"
           :key="tag.name"
@@ -367,4 +381,63 @@ function handleDelete(name: string, count: number) {
   grid-column: 1 / -1;
   padding: var(--spacing-2xl) 0;
 }
+
+/* 视图切换 */
+.view-toggle {
+  display: flex;
+  gap: 2px;
+  background: var(--bg-input);
+  border-radius: 6px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.vt-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 14px;
+  transition: all 120ms ease;
+}
+.vt-btn.active {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+.vt-btn:hover:not(.active) { color: var(--text-secondary); }
+
+/* 列表视图 */
+.tags-grid.view-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.tags-grid.view-list .tag-card {
+  border-radius: 0;
+  border-bottom: 1px solid var(--border-light);
+  position: relative;
+}
+.tags-grid.view-list .tag-card:last-child { border-bottom: none; }
+.tags-grid.view-list .tag-card:first-child { border-radius: 8px 8px 0 0; }
+.tags-grid.view-list .tag-card:last-child { border-radius: 0 0 8px 8px; }
+.tags-grid.view-list .tag-card:only-child { border-radius: 8px; }
+.tags-grid.view-list .tag-ops {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--bg-input);
+  border-radius: 6px;
+  padding: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.tags-grid.view-list .tag-card:hover .tag-ops { opacity: 1; }
 </style>
