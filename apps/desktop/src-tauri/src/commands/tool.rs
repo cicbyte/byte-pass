@@ -1,0 +1,52 @@
+//! 工具命令：剪贴板、密码生成、TOTP、HIBP
+
+use byte_pass_core::{commands, model};
+
+use super::ApiResponse;
+
+/// 复制到剪贴板
+#[tauri::command]
+pub async fn copy_to_clipboard(
+    _app: tauri::AppHandle,
+    text: String,
+    clear_after: Option<u32>,
+) -> ApiResponse<()> {
+    match commands::copy_to_clipboard(&text) {
+        Ok(_) => {
+            if let Some(seconds) = clear_after {
+                tokio::spawn(async move {
+                    tokio::time::sleep(tokio::time::Duration::from_secs(seconds as u64)).await;
+                    if let Err(e) = commands::copy_to_clipboard("") {
+                        eprintln!("清空剪贴板失败: {}", e);
+                    }
+                });
+            }
+            ApiResponse::ok(())
+        }
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 生成随机密码
+#[tauri::command]
+pub fn generate_password(options: model::PasswordOptions) -> ApiResponse<String> {
+    ApiResponse::ok(commands::generate_password(&options))
+}
+
+/// 获取 TOTP 验证码
+#[tauri::command]
+pub fn get_totp(secret: String) -> ApiResponse<(String, u64)> {
+    match commands::generate_totp(&secret) {
+        Ok(result) => ApiResponse::ok(result),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 检查密码是否泄露 (HIBP)
+#[tauri::command]
+pub async fn check_password_leaked(password: String) -> ApiResponse<(bool, u32)> {
+    match commands::check_password_leaked(&password).await {
+        Ok(result) => ApiResponse::ok(result),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}

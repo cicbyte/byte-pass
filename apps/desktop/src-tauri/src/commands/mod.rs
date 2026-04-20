@@ -1,5 +1,72 @@
-//! Tauri 命令
+//! Tauri 命令模块
 
+pub mod category;
+pub mod collection;
+pub mod config;
+pub mod entry;
 pub mod system;
+pub mod tag;
+pub mod tool;
 pub mod vault;
 pub mod wallpaper;
+
+use byte_pass_core::model;
+use serde::{Deserialize, Serialize};
+
+/// 安全获取 vault 锁（mutex 中毒时返回错误而非 panic）
+macro_rules! lock_vault {
+    ($state:expr) => {
+        match $state.vault.lock() {
+            Ok(v) => v,
+            Err(e) => return ApiResponse::err(format!("内部错误: {}", e)),
+        }
+    };
+}
+pub(crate) use lock_vault;
+
+/// 统一 API 响应包装
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ApiResponse<T: Serialize> {
+    pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl<T: Serialize> ApiResponse<T> {
+    pub fn ok(data: T) -> Self {
+        Self {
+            success: true,
+            data: Some(data),
+            error: None,
+        }
+    }
+
+    pub fn err(msg: impl Into<String>) -> Self {
+        Self {
+            success: false,
+            data: None,
+            error: Some(msg.into()),
+        }
+    }
+}
+
+/// 将当前内存中的 vault 数据保存到磁盘
+pub(crate) fn auto_save(state: &crate::state::AppState) {
+    use byte_pass_core::vault;
+    if let Ok(v) = state.vault.lock() {
+        if !v.is_locked {
+            if let Some(ref key) = v.master_key {
+                let data = model::VaultData {
+                    entries: v.entries.clone(),
+                    categories: v.categories.clone(),
+                    tags: v.tags.clone(),
+                };
+                if let Err(e) = vault::save_vault(&v.vault_name, &data, key) {
+                    eprintln!("自动保存失败: {}", e);
+                }
+            }
+        }
+    }
+}

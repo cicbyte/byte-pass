@@ -158,7 +158,7 @@ export async function unlockVault(
  * 锁定 vault
  */
 export async function lockVault(): Promise<{ success: boolean }> {
-  const res: ApiResponse<null> = await invoke("lock_vault");
+  const res: ApiResponse<null> = await invoke("lock_vault_cmd");
   return { success: res.success };
 }
 
