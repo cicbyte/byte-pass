@@ -10,15 +10,18 @@ import {
   PlusOutlined,
   DeleteOutlined,
   DownOutlined,
+  ImportOutlined,
 } from "@ant-design/icons-vue";
 import {
   createVault,
   unlockVault,
   listVaults,
   deleteVault,
+  importVault,
   hasVaults as checkHasVaults,
   getHint,
 } from "@/api/vault";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { VaultEntry } from "@/api/vault";
 import { useVaultStore } from "@/stores/vault";
 import { useThemeStore } from "@/stores/theme";
@@ -50,6 +53,12 @@ const newVaultPassword = ref("");
 const newVaultConfirm = ref("");
 const newVaultHint = ref("");
 const createLoading = ref(false);
+
+// 导入保险库弹窗
+const importModalVisible = ref(false);
+const importFilePath = ref("");
+const importVaultName = ref("");
+const importLoading = ref(false);
 
 // 视图模式
 const viewMode = ref<"select" | "unlock" | "create">("select");
@@ -255,6 +264,48 @@ function openCreateModal() {
   newVaultHint.value = "";
   createModalVisible.value = true;
 }
+
+// 导入保险库
+async function openImportDialog() {
+  try {
+    const selected = await open({
+      filters: [{ name: "保险库文件", extensions: ["bps"] }],
+      multiple: false,
+    });
+    if (!selected) return;
+    importFilePath.value = selected as string;
+    // 从文件名提取默认名称
+    const fileName = (selected as string).split(/[\\/]/).pop() ?? "";
+    importVaultName.value = fileName.replace(/\.bps$/i, "");
+    importModalVisible.value = true;
+  } catch {
+    // ignore
+  }
+}
+
+async function handleImport() {
+  if (!importVaultName.value.trim()) {
+    message.error("请输入保险库名称");
+    return;
+  }
+  importLoading.value = true;
+  try {
+    const res = await importVault(importFilePath.value, importVaultName.value.trim());
+    if (res.success) {
+      message.success("保险库导入成功");
+      importModalVisible.value = false;
+      vaultList.value = await listVaults();
+      hasVaults.value = true;
+      viewMode.value = "select";
+    } else {
+      message.error(res.error || "导入失败");
+    }
+  } catch (e: any) {
+    message.error(e.toString());
+  } finally {
+    importLoading.value = false;
+  }
+}
 </script>
 
 <template>
@@ -355,10 +406,16 @@ function openCreateModal() {
                 </button>
               </div>
             </div>
-            <a-button block size="large" class="create-btn" @click="openCreateModal">
-              <template #icon><PlusOutlined /></template>
-              新建保险库
-            </a-button>
+            <div class="vault-actions">
+              <a-button block size="large" class="create-btn" @click="openCreateModal">
+                <template #icon><PlusOutlined /></template>
+                新建保险库
+              </a-button>
+              <a-button block size="large" @click="openImportDialog">
+                <template #icon><ImportOutlined /></template>
+                导入保险库
+              </a-button>
+            </div>
           </template>
 
           <!-- 模式2：解锁保险库 -->
@@ -525,6 +582,29 @@ function openCreateModal() {
           <a-input
             v-model:value="newVaultHint"
             placeholder="帮助你记住密码的提示"
+          />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
+    <!-- 导入保险库弹窗 -->
+    <a-modal
+      v-model:open="importModalVisible"
+      title="导入保险库"
+      :confirm-loading="importLoading"
+      @ok="handleImport"
+      @cancel="importModalVisible = false"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="源文件">
+          <a-input :value="importFilePath" disabled />
+        </a-form-item>
+        <a-form-item label="保险库名称">
+          <a-input
+            v-model:value="importVaultName"
+            placeholder="为导入的保险库命名"
+            autofocus
+            @pressEnter="handleImport"
           />
         </a-form-item>
       </a-form>
@@ -822,6 +902,11 @@ function openCreateModal() {
 .vault-item-delete:hover {
   background: var(--color-danger-bg);
   color: var(--color-danger);
+}
+.vault-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .create-btn {
   height: 44px;

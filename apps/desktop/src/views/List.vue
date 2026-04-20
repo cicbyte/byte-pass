@@ -16,6 +16,7 @@ import { getEntries, createEntry, copyToClipboard, toggleFavorite } from "@/api/
 import type { Entry, EntryInput } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
+import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
 
 const layout = useLayoutStore();
 const route = useRoute();
@@ -24,6 +25,7 @@ const entries = ref<Entry[]>([]);
 const searchQuery = ref("");
 const selectedCategory = ref((route.query.category as string) || "");
 const loading = ref(false);
+const selectedEntryId = ref<string | null>(null);
 
 // 新建条目抽屉
 const drawerVisible = ref(false);
@@ -213,7 +215,7 @@ async function handleCopyPassword(entry: Entry) {
               v-for="entry in filteredEntries"
               :key="entry.id"
               class="entry-card"
-              @click="$router.push(`/entry/${entry.id}`)"
+              @click="selectedEntryId = entry.id"
             >
               <div class="entry-header">
                 <h3 class="entry-title">{{ entry.title }}</h3>
@@ -355,6 +357,14 @@ async function handleCopyPassword(entry: Entry) {
         </div>
       </template>
     </a-drawer>
+
+    <!-- 条目详情抽屉 -->
+    <EntryDetailDrawer
+      :entry-id="selectedEntryId"
+      @close="selectedEntryId = null"
+      @saved="loadEntries"
+      @deleted="loadEntries"
+    />
   </div>
 </template>
 

@@ -75,6 +75,15 @@ pub fn delete_vault(name: String) -> ApiResponse<()> {
     }
 }
 
+/// 导入保险库文件
+#[tauri::command]
+pub fn import_vault(source_path: String, name: String) -> ApiResponse<()> {
+    match vault::import_vault(&source_path, &name) {
+        Ok(_) => ApiResponse::ok(()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
 /// 解锁保险库
 #[tauri::command]
 pub fn unlock_vault(

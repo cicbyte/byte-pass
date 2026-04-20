@@ -132,6 +132,17 @@ export async function deleteVault(
 }
 
 /**
+ * 导入保险库文件
+ */
+export async function importVault(
+  sourcePath: string,
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("import_vault", { source_path: sourcePath, name });
+  return { success: res.success, error: res.error };
+}
+
+/**
  * 解锁保险库
  */
 export async function unlockVault(

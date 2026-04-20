@@ -24,6 +24,7 @@ pub fn run() {
             commands::vault::list_vaults,
             commands::vault::create_vault,
             commands::vault::delete_vault,
+            commands::vault::import_vault,
             commands::vault::unlock_vault,
             commands::vault::lock_vault,
             commands::vault::has_vaults,

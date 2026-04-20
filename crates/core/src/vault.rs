@@ -325,6 +325,41 @@ pub fn save_config(config: &Config) -> Result<()> {
     Ok(())
 }
 
+/// 导入保险库文件（复制到数据目录 + 注册）
+pub fn import_vault(source_path: &str, name: &str) -> Result<()> {
+    let source = std::path::Path::new(source_path);
+    if !source.exists() {
+        return Err(Error::Vault("源文件不存在".to_string()));
+    }
+
+    // 验证文件是否为合法的 vault 文件
+    let content = fs::read_to_string(source)?;
+    let _vault_file: VaultFile = serde_json::from_str(&content)
+        .map_err(|_| Error::Vault("无效的保险库文件格式".to_string()))?;
+
+    // 生成目标文件名
+    let file_name = format!("{}.bps", sanitize_filename(name));
+    let dest = data_dir().join(&file_name);
+
+    if dest.exists() {
+        return Err(Error::Vault(format!("保险库文件已存在: {}", file_name)));
+    }
+
+    // 确保目录存在
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    // 复制文件
+    fs::copy(source, &dest)?;
+
+    // 注册到 vaults.json
+    let hint = _vault_file.header.hint.clone();
+    register_vault(name, &file_name, &hint)?;
+
+    Ok(())
+}
+
 /// 修改保险库密码
 pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Result<()> {
     // 验证新密码强度
