@@ -29,6 +29,7 @@ pub fn run() {
             commands::vault::has_vaults,
             commands::vault::get_hint,
             commands::vault::get_vault_name,
+            commands::vault::change_vault_password,
             commands::vault::get_categories,
             commands::vault::create_category,
             commands::vault::rename_category,

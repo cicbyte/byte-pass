@@ -325,6 +325,69 @@ pub fn save_config(config: &Config) -> Result<()> {
     Ok(())
 }
 
+/// 修改保险库密码
+pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Result<()> {
+    // 验证新密码强度
+    let (_, is_valid) = crypto::check_password_strength(new_password);
+    if !is_valid {
+        return Err(Error::WeakPassword(
+            "新密码强度不足，请使用至少 8 位包含大小写字母、数字和符号的密码".to_string(),
+        ));
+    }
+
+    // 用旧密码解锁，验证旧密码正确性
+    let unlock_result = unlock_vault(name, old_password)?;
+
+    // 用新密码派生新密钥
+    let entry = find_vault(name)?;
+    let vault_file = load_vault(&entry.file)?;
+    let new_kdf = crypto::default_kdf_params();
+    let new_key = crypto::derive_key(new_password.as_bytes(), &new_kdf)?;
+
+    // 用新密钥加密
+    let nonce = crypto::generate_nonce();
+    let plaintext = serde_json::to_vec(&unlock_result.data)?;
+    let ciphertext = crypto::encrypt(&new_key, &nonce, &plaintext)?;
+
+    // 安全擦除密钥
+    let mut new_key = new_key;
+    crypto::secure_zero(&mut new_key);
+
+    // 构建新的 Vault 文件（更新 KDF 参数和密文）
+    let new_vault_file = VaultFile {
+        header: VaultHeader {
+            version: VAULT_VERSION,
+            kdf: new_kdf,
+            cipher: "xchacha20poly1305".to_string(),
+            nonce,
+            hint: vault_file.header.hint,
+        },
+        ciphertext,
+    };
+
+    // 写入文件
+    let json = serde_json::to_string_pretty(&new_vault_file)?;
+    let path = vault_path(&entry.file);
+
+    let mut lock = RwLock::new(
+        fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&path)
+            .map_err(|e| Error::FileLock(format!("打开文件失败: {}", e)))?,
+    );
+
+    let mut guard = lock
+        .write()
+        .map_err(|e| Error::FileLock(format!("获取文件锁失败: {}", e)))?;
+
+    guard
+        .write_all(json.as_bytes())
+        .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
+
+    Ok(())
+}
+
 /// 清理文件名（移除不安全字符）
 fn sanitize_filename(name: &str) -> String {
     name.chars()

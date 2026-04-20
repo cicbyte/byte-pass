@@ -130,6 +130,26 @@ pub fn get_vault_name(state: tauri::State<'_, crate::state::AppState>) -> ApiRes
     ApiResponse::ok(vault.vault_name.clone())
 }
 
+/// 修改保险库密码
+#[tauri::command]
+pub fn change_vault_password(
+    state: tauri::State<'_, crate::state::AppState>,
+    old_password: String,
+    new_password: String,
+) -> ApiResponse<()> {
+    let vault_name = {
+        let vault = state.vault.lock().unwrap();
+        if vault.is_locked {
+            return ApiResponse::err("vault 已锁定");
+        }
+        vault.vault_name.clone()
+    };
+    match vault::change_password(&vault_name, &old_password, &new_password) {
+        Ok(_) => ApiResponse::ok(()),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
 // ==================== 条目管理 ====================
 
 /// 获取条目列表

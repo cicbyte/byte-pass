@@ -166,6 +166,17 @@ export async function getVaultName(): Promise<string> {
 }
 
 /**
+ * 修改保险库密码
+ */
+export async function changeVaultPassword(
+  oldPassword: string,
+  newPassword: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("change_vault_password", { old_password: oldPassword, new_password: newPassword });
+  return { success: res.success, error: res.error };
+}
+
+/**
  * 获取条目列表
  */
 export async function getEntries(

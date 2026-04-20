@@ -14,16 +14,19 @@ import {
   BgColorsOutlined,
   InfoCircleOutlined,
   SettingOutlined,
+  SafetyOutlined,
 } from "@ant-design/icons-vue";
 import StorageSection from "./components/StorageSection.vue";
 import PreferencesSection from "./components/PreferencesSection.vue";
 import AppearanceSection from "./components/AppearanceSection.vue";
 import AboutSection from "./components/AboutSection.vue";
+import VaultSection from "./components/VaultSection.vue";
 import { useLayoutStore } from "@/stores/layout";
 
 const layout = useLayoutStore();
 
 const tabs = [
+  { key: "vault", icon: SafetyOutlined, label: "保险库" },
   { key: "storage", icon: DatabaseOutlined, label: "数据" },
   { key: "preferences", icon: SettingOutlined, label: "偏好" },
   { key: "appearance", icon: BgColorsOutlined, label: "外观" },
@@ -57,8 +60,11 @@ onMounted(() => {
 
     <!-- 右：分区内容 -->
     <div class="settings-content">
+      <!-- 保险库 -->
+      <VaultSection v-if="activeTab === 'vault'" />
+
       <!-- 数据 -->
-      <StorageSection v-if="activeTab === 'storage'" />
+      <StorageSection v-else-if="activeTab === 'storage'" />
 
       <!-- 偏好 -->
       <PreferencesSection v-else-if="activeTab === 'preferences'" />
