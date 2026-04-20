@@ -201,9 +201,9 @@ export async function getEntries(
 /**
  * 获取单个条目
  */
-export async function getEntry(id: string): Promise<{ entry: Entry }> {
+export async function getEntry(id: string): Promise<{ entry: Entry | null }> {
   const res: ApiResponse<Entry> = await invoke("get_entry", { id });
-  return { entry: res.data! };
+  return { entry: res.data ?? null };
 }
 
 /**
@@ -256,7 +256,7 @@ export async function generatePassword(
   options: PasswordOptions
 ): Promise<{ password: string }> {
   const res: ApiResponse<string> = await invoke("generate_password", { length, options });
-  return { password: res.data! };
+  return { password: res.data ?? "" };
 }
 
 /**
@@ -266,7 +266,10 @@ export async function getTotp(
   secret: string
 ): Promise<{ code: string; remaining: number }> {
   const res: ApiResponse<[string, number]> = await invoke("get_totp", { secret });
-  return { code: res.data![0], remaining: res.data![1] };
+  if (res.data) {
+    return { code: res.data[0], remaining: res.data[1] };
+  }
+  return { code: "", remaining: 0 };
 }
 
 /**
@@ -274,7 +277,7 @@ export async function getTotp(
  */
 export async function getConfig(): Promise<{ config: Config }> {
   const res: ApiResponse<Config> = await invoke("get_config");
-  return { config: res.data! };
+  return { config: res.data ?? { auto_lock_minutes: 5, clipboard_clear_seconds: 20, theme: "dark", language: "zh" } };
 }
 
 /**

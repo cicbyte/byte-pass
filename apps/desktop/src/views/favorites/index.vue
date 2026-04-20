@@ -46,7 +46,10 @@ const filteredEntries = computed(() => {
     (e) =>
       e.title.toLowerCase().includes(q) ||
       e.username.toLowerCase().includes(q) ||
-      e.url.toLowerCase().includes(q)
+      e.url.toLowerCase().includes(q) ||
+      e.note.toLowerCase().includes(q) ||
+      e.category.toLowerCase().includes(q) ||
+      (e.tags ?? []).some((t) => t.toLowerCase().includes(q))
   );
 });
 
@@ -65,7 +68,7 @@ async function handleToggleFavorite(entry: Entry) {
 
 async function handleCopyUsername(entry: Entry) {
   try {
-    await copyToClipboard(entry.username);
+    await copyToClipboard(entry.username, 20);
     message.success("用户名已复制");
   } catch {
     message.error("复制失败");
@@ -74,8 +77,8 @@ async function handleCopyUsername(entry: Entry) {
 
 async function handleCopyPassword(entry: Entry) {
   try {
-    await copyToClipboard(entry.password);
-    message.success("密码已复制");
+    await copyToClipboard(entry.password, 20);
+    message.success("密码已复制，将在 20 秒后自动清空");
   } catch {
     message.error("复制失败");
   }

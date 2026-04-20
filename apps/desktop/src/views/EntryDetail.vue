@@ -37,6 +37,7 @@ const form = ref<EntryInput>({
   note: "",
   totp_secret: "",
   category: "",
+  tags: [],
 });
 
 const showPassword = ref(false);

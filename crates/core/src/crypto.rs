@@ -7,7 +7,7 @@ use chacha20poly1305::{
 };
 use rand::rngs::OsRng;
 use rand::RngCore;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::{Error, Result};
 use crate::model::KdfParams;
@@ -37,9 +37,9 @@ pub fn generate_nonce() -> Vec<u8> {
     nonce
 }
 
-/// 使用 Argon2id 从主密码派生密钥
-pub fn derive_key(password: &[u8], kdf_params: &KdfParams) -> Result<Vec<u8>> {
-    let mut key = vec![0u8; 32]; // 256-bit key
+/// 使用 Argon2id 从主密码派生密钥（返回 Zeroizing 自动清零）
+pub fn derive_key(password: &[u8], kdf_params: &KdfParams) -> Result<Zeroizing<Vec<u8>>> {
+    let mut key = Zeroizing::new(vec![0u8; 32]); // 256-bit key
 
     let params = argon2::Params::new(
         kdf_params.mem_cost,
@@ -52,7 +52,7 @@ pub fn derive_key(password: &[u8], kdf_params: &KdfParams) -> Result<Vec<u8>> {
     let argon2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
 
     argon2
-        .hash_password_into(password, &kdf_params.salt, &mut key)
+        .hash_password_into(password, &kdf_params.salt, &mut *key)
         .map_err(|e| Error::Crypto(format!("密钥派生失败: {}", e)))?;
 
     Ok(key)

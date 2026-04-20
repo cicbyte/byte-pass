@@ -139,7 +139,7 @@ pub fn get_vault_name(state: tauri::State<'_, crate::state::AppState>) -> ApiRes
     ApiResponse::ok(vault.vault_name.clone())
 }
 
-/// 修改保险库密码
+/// 修改保险库密码（同时更新内存中的 master_key）
 #[tauri::command]
 pub fn change_vault_password(
     state: tauri::State<'_, crate::state::AppState>,
@@ -154,7 +154,13 @@ pub fn change_vault_password(
         vault.vault_name.clone()
     };
     match vault::change_password(&vault_name, &old_password, &new_password) {
-        Ok(_) => ApiResponse::ok(()),
+        Ok(new_key) => {
+            // 更新内存中的 master_key（旧密钥 drop 时 Zeroizing 自动清零）
+            if let Ok(mut v) = state.vault.lock() {
+                v.master_key = Some(new_key);
+            }
+            ApiResponse::ok(())
+        }
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }

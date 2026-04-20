@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, h } from "vue";
 import { useRouter } from "vue-router";
 import {
   FolderOutlined,
@@ -259,7 +259,6 @@ function handleDelete(name: string, count: number) {
 </template>
 
 <script lang="ts">
-import { h } from "vue";
 export default { name: "CategoriesView" };
 </script>
 

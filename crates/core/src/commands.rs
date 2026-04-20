@@ -77,11 +77,14 @@ pub fn search_entries(entries: &[Entry], query: &SearchQuery) -> Vec<Entry> {
     entries
         .iter()
         .filter(|entry| {
-            // 关键词匹配
+            // 关键词匹配（标题、用户名、URL、备注、分类、标签）
             let keyword_match = keyword.is_empty()
                 || entry.title.to_lowercase().contains(&keyword)
                 || entry.username.to_lowercase().contains(&keyword)
-                || entry.url.to_lowercase().contains(&keyword);
+                || entry.url.to_lowercase().contains(&keyword)
+                || entry.note.to_lowercase().contains(&keyword)
+                || entry.category.to_lowercase().contains(&keyword)
+                || entry.tags.iter().any(|t| t.to_lowercase().contains(&keyword));
 
             // 分类匹配
             let category_match = query
@@ -318,13 +321,18 @@ pub fn generate_password(options: &PasswordOptions) -> String {
     }
 
     let charset_bytes = charset.as_bytes();
-    let mut password = vec![0u8; options.length];
-    OsRng.fill_bytes(&mut password);
-
+    let cs_len = charset_bytes.len();
+    // 拒绝采样消除模偏差：只接受 < (256 - 256 % cs_len) 的值
+    let limit = 256 - (256 % cs_len);
+    let password: String = (0..options.length)
+        .map(|_| loop {
+            let b = OsRng.next_u32() as u8;
+            if (b as usize) < limit {
+                break charset_bytes[b as usize % cs_len] as char;
+            }
+        })
+        .collect();
     password
-        .iter()
-        .map(|&b| charset_bytes[b as usize % charset_bytes.len()] as char)
-        .collect()
 }
 
 /// 生成口令短语
@@ -358,16 +366,16 @@ pub fn generate_passphrase(word_count: usize, separator: &str) -> String {
 
 /// 生成 TOTP 验证码
 pub fn generate_totp(secret: &str) -> Result<(String, u64)> {
+    use data_encoding::BASE32;
     use totp_rs::{Algorithm, TOTP};
 
-    let totp = TOTP::new(
-        Algorithm::SHA1,
-        6,
-        1,
-        30,
-        secret.as_bytes().to_vec(),
-    )
-    .map_err(|e| Error::Totp(format!("创建 TOTP 失败: {}", e)))?;
+    // Base32 解码 secret
+    let bytes = BASE32
+        .decode(secret.to_uppercase().as_bytes())
+        .map_err(|_| Error::Totp("TOTP secret Base32 解码失败".to_string()))?;
+
+    let totp = TOTP::new(Algorithm::SHA1, 6, 1, 30, bytes)
+        .map_err(|e| Error::Totp(format!("创建 TOTP 失败: {}", e)))?;
 
     let code = totp
         .generate_current()
@@ -392,12 +400,12 @@ pub fn copy_to_clipboard(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// 检查密码是否泄露（HIBP k-anonymity）
+/// 检查密码是否泄露（HIBP k-anonymity，使用 SHA-1）
 pub async fn check_password_leaked(password: &str) -> Result<(bool, u32)> {
-    use sha2::{Digest, Sha256};
+    use sha1::{Digest, Sha1};
 
-    // 计算 SHA-1 哈希
-    let mut hasher = Sha256::new();
+    // 计算 SHA-1 哈希（HIBP API 要求 SHA-1）
+    let mut hasher = Sha1::new();
     hasher.update(password.as_bytes());
     let hash = format!("{:X}", hasher.finalize());
 
@@ -453,15 +461,14 @@ pub fn validate_entry_input(input: &EntryInput) -> Result<()> {
         return Err(Error::Vault("URL 格式无效".to_string()));
     }
 
-    // TOTP secret base32 验证（如果非空）
+    // TOTP secret Base32 验证（如果非空，只允许 A-Z 和 2-7）
     if !input.totp_secret.is_empty() {
-        // 简单验证：只包含 A-Z 和 2-7
         let valid = input
             .totp_secret
             .chars()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+            .all(|c| c.is_ascii_uppercase() || ('2'..='7').contains(&c));
         if !valid {
-            return Err(Error::Vault("TOTP secret 格式无效".to_string()));
+            return Err(Error::Vault("TOTP secret 格式无效（Base32 只允许 A-Z 和 2-7）".to_string()));
         }
     }
 

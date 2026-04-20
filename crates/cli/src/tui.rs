@@ -19,7 +19,9 @@ use std::io;
 /// TUI 应用状态
 struct App {
     entries: Vec<model::Entry>,
-    master_key: Vec<u8>,
+    categories: Vec<String>,
+    tags: Vec<String>,
+    master_key: zeroize::Zeroizing<Vec<u8>>,
     vault_name: String,
     selected_index: usize,
     search_query: String,
@@ -36,9 +38,11 @@ enum InputMode {
 }
 
 impl App {
-    fn new(entries: Vec<model::Entry>, master_key: Vec<u8>, vault_name: String) -> Self {
+    fn new(data: model::VaultData, master_key: zeroize::Zeroizing<Vec<u8>>, vault_name: String) -> Self {
         Self {
-            entries,
+            entries: data.entries,
+            categories: data.categories,
+            tags: data.tags,
             master_key,
             vault_name,
             selected_index: 0,
@@ -120,8 +124,8 @@ impl App {
     fn save(&self) {
         let data = model::VaultData {
             entries: self.entries.clone(),
-            categories: vec![],
-            tags: vec![],
+            categories: self.categories.clone(),
+            tags: self.tags.clone(),
         };
         if let Err(e) = byte_pass_core::vault::save_vault(&self.vault_name, &data, &self.master_key) {
             eprintln!("警告: 自动保存失败 - {}", e);
@@ -131,8 +135,8 @@ impl App {
 
 /// 运行 TUI 界面
 pub fn run(
-    entries: Vec<model::Entry>,
-    master_key: Vec<u8>,
+    data: model::VaultData,
+    master_key: zeroize::Zeroizing<Vec<u8>>,
     vault_name: String,
 ) -> Result<(), Box<dyn std::error::Error>> {
     enable_raw_mode()?;
@@ -141,7 +145,7 @@ pub fn run(
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(entries, master_key, vault_name);
+    let mut app = App::new(data, master_key, vault_name);
 
     loop {
         terminal.draw(|f| ui(f, &mut app))?;

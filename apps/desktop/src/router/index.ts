@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from "vue-router";
+import { useVaultStore } from "@/stores/vault";
 
 const routes = [
   {
@@ -62,6 +63,15 @@ const routes = [
 const router = createRouter({
   history: createWebHashHistory(),
   routes,
+});
+
+// 路由守卫：未解锁时重定向到 /unlock
+router.beforeEach((to) => {
+  const vaultStore = useVaultStore();
+  if (to.path !== "/unlock" && !vaultStore.isUnlocked) {
+    return "/unlock";
+  }
+  return true;
 });
 
 export default router;

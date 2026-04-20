@@ -85,7 +85,7 @@ pub struct VaultEntry {
 /// 解锁结果（返回数据 + 密钥用于后续保存）
 pub struct UnlockResult {
     pub data: VaultData,
-    pub master_key: Vec<u8>,
+    pub master_key: zeroize::Zeroizing<Vec<u8>>,
 }
 
 /// 内存中的 Vault 状态（解密后）

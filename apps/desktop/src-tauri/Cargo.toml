@@ -22,6 +22,7 @@ serde_json = { workspace = true }
 tokio = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
+zeroize = "1"
 
 [features]
 # 默认启用自定义协议（生产构建用）

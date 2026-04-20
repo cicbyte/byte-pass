@@ -22,3 +22,4 @@ anyhow = { workspace = true }
 thiserror = { workspace = true }
 chrono = "0.4"
 tokio = { workspace = true }
+zeroize = "1"

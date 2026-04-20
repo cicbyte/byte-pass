@@ -4,7 +4,7 @@
  *
  * 修改密码、保险库信息
  */
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useVaultStore } from "@/stores/vault";
 import { changeVaultPassword } from "@/api/vault";
 import { message } from "ant-design-vue";
@@ -154,7 +154,6 @@ async function handleChangePassword() {
 </template>
 
 <script lang="ts">
-import { computed } from "vue";
 export default { name: "VaultSection" };
 </script>
 

@@ -38,6 +38,7 @@ const newEntry = ref<EntryInput>({
   note: "",
   totp_secret: "",
   category: "",
+  tags: [],
 });
 
 onMounted(async () => {
@@ -75,7 +76,10 @@ const filteredEntries = computed(() => {
       (e) =>
         e.title.toLowerCase().includes(query) ||
         e.username.toLowerCase().includes(query) ||
-        e.url.toLowerCase().includes(query)
+        e.url.toLowerCase().includes(query) ||
+        e.note.toLowerCase().includes(query) ||
+        e.category.toLowerCase().includes(query) ||
+        (e.tags ?? []).some((t) => t.toLowerCase().includes(query))
     );
   }
 
@@ -91,6 +95,7 @@ function openDrawer() {
     note: "",
     totp_secret: "",
     category: "",
+    tags: [],
   };
   drawerVisible.value = true;
 }

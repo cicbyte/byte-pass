@@ -1,6 +1,8 @@
 //! Vault 文件管理：多保险库支持、创建、加载、保存、解锁、锁定
 
 use fd_lock::RwLock;
+use rand::rngs::OsRng;
+use rand::RngCore;
 use serde_json;
 use std::fs;
 use std::io::Write;
@@ -87,7 +89,7 @@ pub fn unregister_vault(name: &str) -> Result<()> {
     save_registry(&vaults)
 }
 
-/// 删除保险库（从注册表移除 + 删除文件）
+/// 删除保险库（从注册表移除 + 安全擦除文件内容后删除）
 pub fn delete_vault(name: &str) -> Result<()> {
     let vaults = list_vaults();
     let entry = vaults
@@ -97,6 +99,19 @@ pub fn delete_vault(name: &str) -> Result<()> {
     let path = vault_path(&entry.file);
     unregister_vault(name)?;
     if path.exists() {
+        // 安全擦除：用随机数据覆盖文件内容后再删除
+        let len = fs::metadata(&path)?.len() as usize;
+        let mut file = fs::OpenOptions::new().write(true).open(&path)?;
+        let mut buf = vec![0u8; len.min(8192)];
+        let mut remaining = len;
+        while remaining > 0 {
+            let chunk = remaining.min(buf.len());
+            OsRng.fill_bytes(&mut buf[..chunk]);
+            file.write_all(&buf[..chunk])?;
+            remaining -= chunk;
+        }
+        file.sync_all()?;
+        drop(file);
         fs::remove_file(&path)?;
     }
     Ok(())
@@ -152,12 +167,8 @@ pub fn create_vault(name: &str, password: &str, hint: &str) -> Result<()> {
     // 序列化数据
     let plaintext = serde_json::to_vec(&vault_data)?;
 
-    // 加密
+    // 加密（key 为 Zeroizing，drop 时自动清零）
     let ciphertext = crypto::encrypt(&key, &nonce, &plaintext)?;
-
-    // 安全擦除密钥
-    let mut key = key;
-    crypto::secure_zero(&mut key);
 
     // 构建 Vault 文件
     let vault_file = VaultFile {
@@ -240,7 +251,7 @@ pub fn unlock_vault(name: &str, password: &str) -> Result<UnlockResult> {
     })
 }
 
-/// 保存 vault（加密后写入文件）
+/// 保存 vault（加密后写入文件，使用原子写入防止数据损坏）
 pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
     let entry = find_vault(name)?;
     let vault_file = load_vault(&entry.file)?;
@@ -267,23 +278,28 @@ pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
     // 序列化
     let json = serde_json::to_string_pretty(&new_vault_file)?;
 
-    // 使用文件锁写入
+    // 原子写入：先写临时文件，再 rename 覆盖
     let path = vault_path(&entry.file);
-    let mut lock = RwLock::new(
-        fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&path)
-            .map_err(|e| Error::FileLock(format!("打开文件失败: {}", e)))?,
-    );
+    let tmp_path = path.with_extension("bps.tmp");
 
-    let mut guard = lock
-        .write()
-        .map_err(|e| Error::FileLock(format!("获取文件锁失败: {}", e)))?;
-
-    guard
-        .write_all(json.as_bytes())
-        .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
+    {
+        let mut lock = RwLock::new(
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&tmp_path)
+                .map_err(|e| Error::FileLock(format!("打开临时文件失败: {}", e)))?,
+        );
+        let mut guard = lock
+            .write()
+            .map_err(|e| Error::FileLock(format!("获取文件锁失败: {}", e)))?;
+        guard
+            .write_all(json.as_bytes())
+            .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
+    }
+    // guard 和 lock 在此释放，然后原子替换
+    fs::rename(&tmp_path, &path)?;
 
     Ok(())
 }
@@ -360,8 +376,8 @@ pub fn import_vault(source_path: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// 修改保险库密码
-pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Result<()> {
+/// 修改保险库密码，返回新密钥（调用方需更新内存中的 master_key）
+pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Result<zeroize::Zeroizing<Vec<u8>>> {
     // 验证新密码强度
     let (_, is_valid) = crypto::check_password_strength(new_password);
     if !is_valid {
@@ -384,10 +400,6 @@ pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Re
     let plaintext = serde_json::to_vec(&unlock_result.data)?;
     let ciphertext = crypto::encrypt(&new_key, &nonce, &plaintext)?;
 
-    // 安全擦除密钥
-    let mut new_key = new_key;
-    crypto::secure_zero(&mut new_key);
-
     // 构建新的 Vault 文件（更新 KDF 参数和密文）
     let new_vault_file = VaultFile {
         header: VaultHeader {
@@ -400,27 +412,31 @@ pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Re
         ciphertext,
     };
 
-    // 写入文件
+    // 原子写入
     let json = serde_json::to_string_pretty(&new_vault_file)?;
     let path = vault_path(&entry.file);
+    let tmp_path = path.with_extension("bps.tmp");
 
-    let mut lock = RwLock::new(
-        fs::OpenOptions::new()
-            .write(true)
-            .truncate(true)
-            .open(&path)
-            .map_err(|e| Error::FileLock(format!("打开文件失败: {}", e)))?,
-    );
+    {
+        let mut lock = RwLock::new(
+            fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&tmp_path)
+                .map_err(|e| Error::FileLock(format!("打开临时文件失败: {}", e)))?,
+        );
+        let mut guard = lock
+            .write()
+            .map_err(|e| Error::FileLock(format!("获取文件锁失败: {}", e)))?;
+        guard
+            .write_all(json.as_bytes())
+            .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
+    }
+    // guard 和 lock 在此释放，然后原子替换
+    fs::rename(&tmp_path, &path)?;
 
-    let mut guard = lock
-        .write()
-        .map_err(|e| Error::FileLock(format!("获取文件锁失败: {}", e)))?;
-
-    guard
-        .write_all(json.as_bytes())
-        .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
-
-    Ok(())
+    Ok(new_key)
 }
 
 /// 清理文件名（移除不安全字符）

@@ -76,8 +76,8 @@ enum Commands {
     },
     /// 检查密码是否泄露 (HIBP)
     Check {
-        /// 条目 ID 或标题
-        query: String,
+        /// 条目 ID 或标题（留空则手动输入密码）
+        query: Option<String>,
     },
     /// 启动 TUI 界面
     Tui,
@@ -173,7 +173,7 @@ fn resolve_vault_name(cli_vault: &Option<String>) -> String {
     vaults[0].name.clone()
 }
 
-fn unlock(vault_name: &str) -> (Vec<model::Entry>, Vec<u8>, String) {
+fn unlock(vault_name: &str) -> (model::VaultData, zeroize::Zeroizing<Vec<u8>>, String) {
     if let Ok(hint) = vault::get_hint(vault_name) {
         if !hint.is_empty() {
             println!("提示: {}", hint);
@@ -184,7 +184,7 @@ fn unlock(vault_name: &str) -> (Vec<model::Entry>, Vec<u8>, String) {
         std::process::exit(1);
     });
     match vault::unlock_vault(vault_name, &password) {
-        Ok(result) => (result.data.entries, result.master_key, vault_name.to_string()),
+        Ok(result) => (result.data, result.master_key, vault_name.to_string()),
         Err(e) => {
             eprintln!("错误: 解锁失败 - {}", e);
             std::process::exit(1);
@@ -192,13 +192,8 @@ fn unlock(vault_name: &str) -> (Vec<model::Entry>, Vec<u8>, String) {
     }
 }
 
-fn save(vault_name: &str, entries: &[model::Entry], key: &[u8]) {
-    let data = model::VaultData {
-        entries: entries.to_vec(),
-        categories: vec![],
-        tags: vec![],
-    };
-    if let Err(e) = vault::save_vault(vault_name, &data, key) {
+fn save(vault_name: &str, data: &model::VaultData, key: &[u8]) {
+    if let Err(e) = vault::save_vault(vault_name, data, key) {
         eprintln!("警告: 保存失败 - {}", e);
     }
 }
@@ -227,7 +222,7 @@ fn main() {
             len, no_symbols, no_ambig, passphrase, words, separator,
         } => cmd_gen(len, no_symbols, no_ambig, passphrase, words, &separator),
         Commands::Totp { query } => cmd_totp(&vault_name, &query),
-        Commands::Check { query } => cmd_check(&query),
+        Commands::Check { query } => cmd_check(&vault_name, query.as_deref().unwrap_or("")),
         Commands::Tui => cmd_tui(&vault_name),
         Commands::Vault { action } => cmd_vault(action),
     };
@@ -252,7 +247,8 @@ fn cmd_init(name: &str, hint: Option<&str>) -> Result<(), Box<dyn std::error::Er
 
 fn cmd_list(vault_name: &Option<String>, category: Option<&str>, search: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
-    let (entries, _key, _name) = unlock(&name);
+    let (data, _key, _name) = unlock(&name);
+    let entries = &data.entries;
 
     let query = model::SearchQuery {
         keyword: search.unwrap_or_default().to_string(),
@@ -282,8 +278,8 @@ fn cmd_list(vault_name: &Option<String>, category: Option<&str>, search: Option<
 
 fn cmd_get(vault_name: &Option<String>, query: &str, clip: bool) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
-    let (entries, _key, _name) = unlock(&name);
-    let entry = find_entry(&entries, query);
+    let (data, _key, _name) = unlock(&name);
+    let entry = find_entry(&data.entries, query);
 
     if clip {
         commands::copy_to_clipboard(&entry.password)?;
@@ -310,7 +306,7 @@ fn cmd_get(vault_name: &Option<String>, query: &str, clip: bool) -> Result<(), B
 
 fn cmd_add(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
-    let (mut entries, key, vname) = unlock(&name);
+    let (mut data, key, vname) = unlock(&name);
 
     println!("--- 新增条目 ---");
     let title: String = dialoguer::Input::new().with_prompt("标题").interact_text()?;
@@ -334,16 +330,16 @@ fn cmd_add(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>
         tags: vec![],
     };
     commands::validate_entry_input(&input)?;
-    let id = commands::add_entry(&mut entries, input)?;
-    save(&vname, &entries, &key);
+    let id = commands::add_entry(&mut data.entries, input)?;
+    save(&vname, &data, &key);
     println!("✓ 条目已创建 (ID: {})", id);
     Ok(())
 }
 
 fn cmd_edit(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
-    let (mut entries, key, vname) = unlock(&name);
-    let entry = find_entry(&entries, query).clone();
+    let (mut data, key, vname) = unlock(&name);
+    let entry = find_entry(&data.entries, query).clone();
 
     println!("--- 编辑: {} ---", entry.title);
     println!("(留空保持原值)");
@@ -363,16 +359,16 @@ fn cmd_edit(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std:
         tags: entry.tags.clone(),
     };
     commands::validate_entry_input(&input)?;
-    commands::update_entry(&mut entries, &entry.id, input)?;
-    save(&vname, &entries, &key);
+    commands::update_entry(&mut data.entries, &entry.id, input)?;
+    save(&vname, &data, &key);
     println!("✓ 条目已更新");
     Ok(())
 }
 
 fn cmd_rm(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
-    let (mut entries, key, vname) = unlock(&name);
-    let entry = find_entry(&entries, query);
+    let (mut data, key, vname) = unlock(&name);
+    let entry = find_entry(&data.entries, query);
 
     let confirm: bool = dialoguer::Confirm::new()
         .with_prompt(format!("确定删除「{}」?", entry.title))
@@ -384,8 +380,8 @@ fn cmd_rm(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::e
     }
 
     let id = entry.id.clone();
-    commands::delete_entry(&mut entries, &id)?;
-    save(&vname, &entries, &key);
+    commands::delete_entry(&mut data.entries, &id)?;
+    save(&vname, &data, &key);
     println!("✓ 条目已删除");
     Ok(())
 }
@@ -410,8 +406,8 @@ fn cmd_gen(
 
 fn cmd_totp(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
-    let (entries, _key, _name) = unlock(&name);
-    let entry = find_entry(&entries, query);
+    let (data, _key, _name) = unlock(&name);
+    let entry = find_entry(&data.entries, query);
 
     if entry.totp_secret.is_empty() {
         return Err("该条目没有 TOTP secret".into());
@@ -421,8 +417,16 @@ fn cmd_totp(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-fn cmd_check(query: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let password = read_password("输入密码: ")?;
+fn cmd_check(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let password = if !query.is_empty() {
+        // 从保险库条目中读取密码
+        let name = resolve_vault_name(vault_name);
+        let (data, _key, _name) = unlock(&name);
+        let entry = find_entry(&data.entries, query);
+        entry.password.clone()
+    } else {
+        read_password("输入密码: ")?
+    };
     let rt = tokio::runtime::Runtime::new()?;
     let (leaked, count) = rt.block_on(commands::check_password_leaked(&password))?;
     if leaked {
@@ -442,7 +446,7 @@ fn cmd_tui(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>
     }
     let password = read_password("主密码: ")?;
     let result = vault::unlock_vault(&name, &password)?;
-    tui::run(result.data.entries, result.master_key, name)?;
+    tui::run(result.data, result.master_key, name)?;
     Ok(())
 }
 
@@ -457,7 +461,7 @@ fn cmd_vault(action: VaultAction) -> Result<(), Box<dyn std::error::Error>> {
             println!("{:<20} {:<25} {}", "名称", "文件", "创建时间");
             println!("{}", "-".repeat(60));
             for v in &vaults {
-                let dt = chrono::NaiveDateTime::from_timestamp_opt(v.created_at, 0)
+                let dt = chrono::DateTime::from_timestamp(v.created_at, 0)
                     .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
                 println!("{:<20} {:<25} {}", v.name, v.file, dt);

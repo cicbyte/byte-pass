@@ -2,6 +2,7 @@
 
 use byte_pass_core::model::Entry;
 use std::sync::Mutex;
+use zeroize::Zeroizing;
 
 /// 内存中的 Vault 状态
 pub struct VaultState {
@@ -9,7 +10,7 @@ pub struct VaultState {
     pub entries: Vec<Entry>,
     pub categories: Vec<String>,
     pub tags: Vec<String>,
-    pub master_key: Option<Vec<u8>>,
+    pub master_key: Option<Zeroizing<Vec<u8>>>,
     pub is_locked: bool,
 }
 
@@ -25,17 +26,13 @@ impl VaultState {
         }
     }
 
-    /// 锁定 vault，清除敏感数据
+    /// 锁定 vault，清除敏感数据（Zeroizing 密钥 drop 时自动清零）
     pub fn lock(&mut self) {
-        // 安全擦除密钥
-        if let Some(ref mut key) = self.master_key {
-            key.fill(0);
-        }
         self.vault_name.clear();
         self.entries.clear();
         self.categories.clear();
         self.tags.clear();
-        self.master_key = None;
+        self.master_key = None; // drop 触发 Zeroizing 自动清零
         self.is_locked = true;
     }
 }

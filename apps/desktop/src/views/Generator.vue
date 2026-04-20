@@ -94,8 +94,15 @@ function generateLocalPassword(opts: PasswordOptions): string {
   }
 
   let password = "";
+  const csLen = charset.length;
+  const limit = 256 - (256 % csLen);
   for (let i = 0; i < opts.length; i++) {
-    password += charset.charAt(Math.floor(Math.random() * charset.length));
+    // 拒绝采样消除模偏差，使用密码学安全随机
+    let b: number;
+    do {
+      b = crypto.getRandomValues(new Uint8Array(1))[0];
+    } while (b >= limit);
+    password += charset.charAt(b % csLen);
   }
 
   return password;
