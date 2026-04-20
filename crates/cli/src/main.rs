@@ -1,387 +1,492 @@
-//! byte-pass CLI：密码管理器命令行工具
+//! byte-pass CLI (`bp`) — 本地优先的密码管理器命令行工具
 
 mod tui;
 
+use byte_pass_core::{commands, model, vault};
 use clap::{Parser, Subcommand};
-use byte_pass_core::{commands, vault, model, Result};
 
 #[derive(Parser)]
-#[command(name = "bp")]
-#[command(version = "0.1.0")]
-#[command(about = "byte-pass 密码管理器 CLI", long_about = None)]
+#[command(name = "bp", version, about = "byte-pass 密码管理器")]
 struct Cli {
+    /// 指定保险库名称（默认使用注册表中第一个）
+    #[arg(short, long, global = true)]
+    vault: Option<String>,
+
     #[command(subcommand)]
     command: Commands,
 }
 
 #[derive(Subcommand)]
 enum Commands {
-    /// 创建新的 vault
+    /// 创建新保险库
     Init {
+        /// 保险库名称
+        #[arg(short, long, default_value = "default")]
+        name: String,
         /// 密码提示
-        #[arg(short, long)]
+        #[arg(long)]
         hint: Option<String>,
     },
-
     /// 列出所有条目
     List {
-        /// 按分类筛选
         #[arg(short, long)]
         category: Option<String>,
-
-        /// 按关键词搜索
         #[arg(short, long)]
         search: Option<String>,
     },
-
     /// 获取条目密码
     Get {
-        /// 条目标题或 ID
+        /// 条目 ID 或标题
         query: String,
-
         /// 复制到剪贴板
         #[arg(short, long)]
         clip: bool,
     },
-
-    /// 添加新条目
+    /// 新增条目
     Add,
-
     /// 编辑条目
     Edit {
-        /// 条目标题或 ID
+        /// 条目 ID 或标题
         query: String,
     },
-
     /// 删除条目
     Rm {
-        /// 条目标题或 ID
+        /// 条目 ID 或标题
         query: String,
     },
-
     /// 生成随机密码
     Gen {
-        /// 密码长度
         #[arg(short, long, default_value = "20")]
         len: usize,
-
-        /// 不包含符号
         #[arg(long)]
         no_symbols: bool,
-
-        /// 排除易混淆字符
         #[arg(long)]
         no_ambig: bool,
-
-        /// 生成口令短语
-        #[arg(long)]
+        #[arg(short, long)]
         passphrase: bool,
-
-        /// 口令短语词数
-        #[arg(long, default_value = "4")]
+        #[arg(short, long, default_value = "4")]
         words: usize,
-
-        /// 口令短语分隔符
         #[arg(long, default_value = "-")]
         separator: String,
     },
-
     /// 获取 TOTP 验证码
     Totp {
-        /// 条目标题或 ID
+        /// 条目 ID 或标题
         query: String,
     },
-
+    /// 检查密码是否泄露 (HIBP)
+    Check {
+        /// 条目 ID 或标题
+        query: String,
+    },
     /// 启动 TUI 界面
     Tui,
-
-    /// 检查密码是否泄露
-    Check {
-        /// 条目标题或 ID
-        query: String,
+    /// 保险库管理
+    Vault {
+        #[command(subcommand)]
+        action: VaultAction,
     },
 }
 
-fn read_password() -> String {
-    rpassword::prompt_password("请输入主密码: ").unwrap_or_default()
+#[derive(Subcommand)]
+enum VaultAction {
+    /// 列出所有保险库
+    List,
+    /// 创建新保险库
+    Add {
+        name: String,
+        #[arg(long)]
+        hint: Option<String>,
+    },
+    /// 删除保险库
+    Rm {
+        name: String,
+    },
+    /// 导入保险库文件
+    Import {
+        path: String,
+        #[arg(short, long)]
+        name: Option<String>,
+    },
 }
 
-fn read_password_with_confirm() -> String {
-    let password = rpassword::prompt_password("请输入主密码: ").unwrap_or_default();
-    let confirm = rpassword::prompt_password("请确认主密码: ").unwrap_or_default();
+fn read_password(prompt: &str) -> std::io::Result<String> {
+    rpassword::prompt_password(prompt)
+}
 
-    if password != confirm {
-        eprintln!("两次输入的密码不一致");
+fn read_password_with_confirm() -> std::io::Result<String> {
+    let pass = read_password("主密码: ")?;
+    let confirm = read_password("确认密码: ")?;
+    if pass != confirm {
+        eprintln!("错误: 两次输入的密码不一致");
         std::process::exit(1);
     }
-
-    password
-}
-
-fn find_entry_by_query<'a>(entries: &'a [model::Entry], query: &str) -> Option<&'a model::Entry> {
-    // 先按 ID 查找
-    if let Some(entry) = entries.iter().find(|e| e.id == query) {
-        return Some(entry);
+    if pass.len() < 8 {
+        eprintln!("错误: 密码长度至少 8 位");
+        std::process::exit(1);
     }
-
-    // 再按标题查找（不区分大小写）
-    let query_lower = query.to_lowercase();
-    entries.iter().find(|e| e.title.to_lowercase().contains(&query_lower))
+    Ok(pass)
 }
 
-fn main() -> Result<()> {
+fn find_entry<'a>(entries: &'a [model::Entry], query: &str) -> &'a model::Entry {
+    if let Some(e) = entries.iter().find(|e| e.id == query) {
+        return e;
+    }
+    let query_lower = query.to_lowercase();
+    let matches: Vec<_> = entries
+        .iter()
+        .filter(|e| e.title.to_lowercase().contains(&query_lower))
+        .collect();
+    match matches.len() {
+        0 => {
+            eprintln!("错误: 未找到条目「{}」", query);
+            std::process::exit(1);
+        }
+        1 => matches[0],
+        _ => {
+            println!("找到多个匹配:");
+            for (i, e) in matches.iter().enumerate() {
+                println!("  [{}] {} ({})", i + 1, e.title, e.username);
+            }
+            let idx: usize = dialoguer::Input::new()
+                .with_prompt("选择编号")
+                .interact_text()
+                .unwrap_or(0);
+            if idx == 0 || idx > matches.len() {
+                eprintln!("错误: 无效选择");
+                std::process::exit(1);
+            }
+            matches[idx - 1]
+        }
+    }
+}
+
+fn resolve_vault_name(cli_vault: &Option<String>) -> String {
+    if let Some(name) = cli_vault {
+        return name.clone();
+    }
+    let vaults = vault::list_vaults();
+    if vaults.is_empty() {
+        eprintln!("错误: 没有保险库，请先使用 `bp init` 创建");
+        std::process::exit(1);
+    }
+    vaults[0].name.clone()
+}
+
+fn unlock(vault_name: &str) -> (Vec<model::Entry>, Vec<u8>, String) {
+    if let Ok(hint) = vault::get_hint(vault_name) {
+        if !hint.is_empty() {
+            println!("提示: {}", hint);
+        }
+    }
+    let password = read_password("主密码: ").unwrap_or_else(|_| {
+        eprintln!("错误: 读取密码失败");
+        std::process::exit(1);
+    });
+    match vault::unlock_vault(vault_name, &password) {
+        Ok(result) => (result.data.entries, result.master_key, vault_name.to_string()),
+        Err(e) => {
+            eprintln!("错误: 解锁失败 - {}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn save(vault_name: &str, entries: &[model::Entry], key: &[u8]) {
+    let data = model::VaultData {
+        entries: entries.to_vec(),
+        categories: vec![],
+        tags: vec![],
+    };
+    if let Err(e) = vault::save_vault(vault_name, &data, key) {
+        eprintln!("警告: 保存失败 - {}", e);
+    }
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        s.to_string()
+    } else {
+        format!("{}...", &s[..max - 3])
+    }
+}
+
+fn main() {
     let cli = Cli::parse();
 
-    match cli.command {
-        Commands::Init { hint } => {
-            if vault::vault_exists() {
-                eprintln!("vault 已存在");
-                return Ok(());
-            }
+    let vault_name = cli.vault.clone();
 
-            let password = read_password_with_confirm();
-            let hint = hint.unwrap_or_default();
+    let result = match cli.command {
+        Commands::Init { name, hint } => cmd_init(&name, hint.as_deref()),
+        Commands::List { category, search } => cmd_list(&vault_name, category.as_deref(), search.as_deref()),
+        Commands::Get { query, clip } => cmd_get(&vault_name, &query, clip),
+        Commands::Add => cmd_add(&vault_name),
+        Commands::Edit { query } => cmd_edit(&vault_name, &query),
+        Commands::Rm { query } => cmd_rm(&vault_name, &query),
+        Commands::Gen {
+            len, no_symbols, no_ambig, passphrase, words, separator,
+        } => cmd_gen(len, no_symbols, no_ambig, passphrase, words, &separator),
+        Commands::Totp { query } => cmd_totp(&vault_name, &query),
+        Commands::Check { query } => cmd_check(&query),
+        Commands::Tui => cmd_tui(&vault_name),
+        Commands::Vault { action } => cmd_vault(action),
+    };
 
-            vault::create_vault(&password, &hint)?;
-            println!("✓ vault 已创建");
-        }
+    if let Err(e) = result {
+        eprintln!("错误: {}", e);
+        std::process::exit(1);
+    }
+}
 
-        Commands::List { category, search } => {
-            let password = read_password();
-            let entries = vault::unlock_vault(&password)?;
+fn cmd_init(name: &str, hint: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+    let vaults = vault::list_vaults();
+    if vaults.iter().any(|v| v.name == name) {
+        return Err(format!("保险库「{}」已存在", name).into());
+    }
+    println!("创建保险库: {}", name);
+    let password = read_password_with_confirm()?;
+    vault::create_vault(name, &password, hint.unwrap_or(""))?;
+    println!("✓ 保险库「{}」已创建", name);
+    Ok(())
+}
 
-            let query = model::SearchQuery {
-                keyword: search.unwrap_or_default(),
-                category,
-            };
+fn cmd_list(vault_name: &Option<String>, category: Option<&str>, search: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (entries, _key, _name) = unlock(&name);
 
-            let results = commands::search_entries(&entries, &query);
+    let query = model::SearchQuery {
+        keyword: search.unwrap_or_default().to_string(),
+        category: category.map(|s| s.to_string()),
+    };
+    let results = commands::search_entries(&entries, &query);
 
-            if results.is_empty() {
-                println!("没有找到条目");
-            } else {
-                println!("{:<36} {:<20} {:<30}", "ID", "标题", "用户名");
-                println!("{}", "-".repeat(86));
-                for entry in &results {
-                    println!("{:<36} {:<20} {:<30}", entry.id, entry.title, entry.username);
-                }
-            }
-        }
-
-        Commands::Get { query, clip } => {
-            let password = read_password();
-            let entries = vault::unlock_vault(&password)?;
-
-            if let Some(entry) = find_entry_by_query(&entries, &query) {
-                if clip {
-                    commands::copy_to_clipboard(&entry.password)?;
-                    println!("✓ 密码已复制到剪贴板");
-                } else {
-                    println!("{}", entry.password);
-                }
-            } else {
-                eprintln!("未找到条目: {}", query);
-                std::process::exit(1);
-            }
-        }
-
-        Commands::Add => {
-            let password = read_password();
-            let mut entries = vault::unlock_vault(&password)?;
-
-            // 交互式输入
-            let title = dialoguer::Input::<String>::new()
-                .with_prompt("标题")
-                .interact_text()
-                .unwrap_or_default();
-
-            let username = dialoguer::Input::<String>::new()
-                .with_prompt("用户名")
-                .interact_text()
-                .unwrap_or_default();
-
-            let entry_password = rpassword::prompt_password("密码: ").unwrap_or_default();
-
-            let url = dialoguer::Input::<String>::new()
-                .with_prompt("URL")
-                .interact_text()
-                .unwrap_or_default();
-
-            let note = dialoguer::Input::<String>::new()
-                .with_prompt("备注")
-                .interact_text()
-                .unwrap_or_default();
-
-            let category = dialoguer::Input::<String>::new()
-                .with_prompt("分类")
-                .interact_text()
-                .unwrap_or_default();
-
-            let input = model::EntryInput {
-                title,
-                username,
-                password: entry_password,
-                url,
-                note,
-                totp_secret: "".to_string(),
-                category,
-            };
-
-            commands::validate_entry_input(&input)?;
-            let id = commands::add_entry(&mut entries, input)?;
-
-            // 保存
-            let hint = vault::get_hint().unwrap_or_default();
-            // TODO: 需要保存密钥用于后续保存
-            println!("✓ 条目已保存: {}", id);
-        }
-
-        Commands::Edit { query } => {
-            let password = read_password();
-            let mut entries = vault::unlock_vault(&password)?;
-
-            if let Some(entry) = find_entry_by_query(&entries, &query) {
-                let id = entry.id.clone();
-                println!("编辑条目: {}", entry.title);
-
-                let title = dialoguer::Input::<String>::new()
-                    .with_prompt("标题")
-                    .default(entry.title.clone())
-                    .interact_text()
-                    .unwrap_or_default();
-
-                let username = dialoguer::Input::<String>::new()
-                    .with_prompt("用户名")
-                    .default(entry.username.clone())
-                    .interact_text()
-                    .unwrap_or_default();
-
-                let entry_password = rpassword::prompt_password("密码 (留空保持不变): ").unwrap_or_default();
-                let entry_password = if entry_password.is_empty() {
-                    entry.password.clone()
-                } else {
-                    entry_password
-                };
-
-                let url = dialoguer::Input::<String>::new()
-                    .with_prompt("URL")
-                    .default(entry.url.clone())
-                    .interact_text()
-                    .unwrap_or_default();
-
-                let note = dialoguer::Input::<String>::new()
-                    .with_prompt("备注")
-                    .default(entry.note.clone())
-                    .interact_text()
-                    .unwrap_or_default();
-
-                let category = dialoguer::Input::<String>::new()
-                    .with_prompt("分类")
-                    .default(entry.category.clone())
-                    .interact_text()
-                    .unwrap_or_default();
-
-                let input = model::EntryInput {
-                    title,
-                    username,
-                    password: entry_password,
-                    url,
-                    note,
-                    totp_secret: entry.totp_secret.clone(),
-                    category,
-                };
-
-                commands::validate_entry_input(&input)?;
-                commands::update_entry(&mut entries, &id, input)?;
-
-                println!("✓ 条目已更新");
-            } else {
-                eprintln!("未找到条目: {}", query);
-                std::process::exit(1);
-            }
-        }
-
-        Commands::Rm { query } => {
-            let password = read_password();
-            let mut entries = vault::unlock_vault(&password)?;
-
-            if let Some(entry) = find_entry_by_query(&entries, &query) {
-                let id = entry.id.clone();
-                let title = entry.title.clone();
-
-                println!("确定要删除条目 '{}' 吗？", title);
-                let confirm = dialoguer::Confirm::new()
-                    .default(false)
-                    .interact()
-                    .unwrap_or(false);
-
-                if confirm {
-                    commands::delete_entry(&mut entries, &id)?;
-                    println!("✓ 条目已删除: {}", title);
-                } else {
-                    println!("已取消");
-                }
-            } else {
-                eprintln!("未找到条目: {}", query);
-                std::process::exit(1);
-            }
-        }
-
-        Commands::Gen { len, no_symbols, no_ambig, passphrase, words, separator } => {
-            if passphrase {
-                let phrase = commands::generate_passphrase(words, &separator);
-                println!("{}", phrase);
-            } else {
-                let options = model::PasswordOptions {
-                    length: len,
-                    use_lowercase: true,
-                    use_uppercase: true,
-                    use_digits: true,
-                    use_symbols: !no_symbols,
-                    exclude_ambiguous: no_ambig,
-                };
-
-                let password = commands::generate_password(&options);
-                println!("{}", password);
-            }
-        }
-
-        Commands::Totp { query } => {
-            let password = read_password();
-            let entries = vault::unlock_vault(&password)?;
-
-            if let Some(entry) = find_entry_by_query(&entries, &query) {
-                if entry.totp_secret.is_empty() {
-                    eprintln!("条目没有 TOTP secret");
-                    std::process::exit(1);
-                }
-
-                let (code, remaining) = commands::generate_totp(&entry.totp_secret)?;
-                println!("TOTP: {} (剩余 {} 秒)", code, remaining);
-            } else {
-                eprintln!("未找到条目: {}", query);
-                std::process::exit(1);
-            }
-        }
-
-        Commands::Tui => {
-            tui::run().map_err(|e| byte_pass_core::Error::Vault(e.to_string()))?;
-        }
-
-        Commands::Check { query } => {
-            let password = read_password();
-            let entries = vault::unlock_vault(&password)?;
-
-            if let Some(entry) = find_entry_by_query(&entries, &query) {
-                // TODO: 实现 HIBP 检查（需要异步运行时）
-                eprintln!("HIBP 检查功能尚未实现");
-                std::process::exit(1);
-            } else {
-                eprintln!("未找到条目: {}", query);
-                std::process::exit(1);
-            }
-        }
+    if results.is_empty() {
+        println!("没有找到条目");
+        return Ok(());
     }
 
+    println!("{:<8} {:<20} {:<25} {}", "ID", "标题", "用户名", "分类");
+    println!("{}", "-".repeat(70));
+    for e in &results {
+        println!(
+            "{:<8} {:<20} {:<25} {}",
+            &e.id[..8.min(e.id.len())],
+            truncate(&e.title, 18),
+            truncate(&e.username, 23),
+            e.category
+        );
+    }
+    println!("\n共 {} 条", results.len());
     Ok(())
+}
+
+fn cmd_get(vault_name: &Option<String>, query: &str, clip: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (entries, _key, _name) = unlock(&name);
+    let entry = find_entry(&entries, query);
+
+    if clip {
+        commands::copy_to_clipboard(&entry.password)?;
+        println!("✓ 密码已复制到剪贴板");
+    } else {
+        println!("标题:   {}", entry.title);
+        println!("用户名: {}", entry.username);
+        println!("密码:   {}", entry.password);
+        if !entry.url.is_empty() {
+            println!("URL:    {}", entry.url);
+        }
+        if !entry.category.is_empty() {
+            println!("分类:   {}", entry.category);
+        }
+        if !entry.tags.is_empty() {
+            println!("标签:   {}", entry.tags.join(", "));
+        }
+        if !entry.note.is_empty() {
+            println!("备注:   {}", entry.note);
+        }
+    }
+    Ok(())
+}
+
+fn cmd_add(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (mut entries, key, vname) = unlock(&name);
+
+    println!("--- 新增条目 ---");
+    let title: String = dialoguer::Input::new().with_prompt("标题").interact_text()?;
+    let username: String = dialoguer::Input::new().with_prompt("用户名").allow_empty(true).interact_text()?;
+    let password = read_password("密码 (留空自动生成): ")?;
+    let password = if password.is_empty() {
+        let gen = commands::generate_password(&model::PasswordOptions::default());
+        println!("已生成: {}", gen);
+        gen
+    } else {
+        password
+    };
+    let url: String = dialoguer::Input::new().with_prompt("URL").allow_empty(true).interact_text()?;
+    let category: String = dialoguer::Input::new().with_prompt("分类").allow_empty(true).interact_text()?;
+    let note: String = dialoguer::Input::new().with_prompt("备注").allow_empty(true).interact_text()?;
+
+    let input = model::EntryInput {
+        title, username, password, url, note,
+        totp_secret: String::new(),
+        category,
+        tags: vec![],
+    };
+    commands::validate_entry_input(&input)?;
+    let id = commands::add_entry(&mut entries, input)?;
+    save(&vname, &entries, &key);
+    println!("✓ 条目已创建 (ID: {})", id);
+    Ok(())
+}
+
+fn cmd_edit(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (mut entries, key, vname) = unlock(&name);
+    let entry = find_entry(&entries, query).clone();
+
+    println!("--- 编辑: {} ---", entry.title);
+    println!("(留空保持原值)");
+
+    let title: String = dialoguer::Input::new().with_prompt("标题").default(entry.title.clone()).interact_text()?;
+    let username: String = dialoguer::Input::new().with_prompt("用户名").default(entry.username.clone()).interact_text()?;
+    let password = read_password(&format!("密码 [{}]: ", if entry.password.len() > 2 { format!("{}***", &entry.password[..2]) } else { "***".to_string() }))?;
+    let password = if password.is_empty() { entry.password.clone() } else { password };
+    let url: String = dialoguer::Input::new().with_prompt("URL").default(entry.url.clone()).interact_text()?;
+    let category: String = dialoguer::Input::new().with_prompt("分类").default(entry.category.clone()).interact_text()?;
+    let note: String = dialoguer::Input::new().with_prompt("备注").default(entry.note.clone()).interact_text()?;
+
+    let input = model::EntryInput {
+        title, username, password, url, note,
+        totp_secret: entry.totp_secret.clone(),
+        category,
+        tags: entry.tags.clone(),
+    };
+    commands::validate_entry_input(&input)?;
+    commands::update_entry(&mut entries, &entry.id, input)?;
+    save(&vname, &entries, &key);
+    println!("✓ 条目已更新");
+    Ok(())
+}
+
+fn cmd_rm(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (mut entries, key, vname) = unlock(&name);
+    let entry = find_entry(&entries, query);
+
+    let confirm: bool = dialoguer::Confirm::new()
+        .with_prompt(format!("确定删除「{}」?", entry.title))
+        .default(false)
+        .interact()?;
+    if !confirm {
+        println!("已取消");
+        return Ok(());
+    }
+
+    let id = entry.id.clone();
+    commands::delete_entry(&mut entries, &id)?;
+    save(&vname, &entries, &key);
+    println!("✓ 条目已删除");
+    Ok(())
+}
+
+fn cmd_gen(
+    len: usize, no_symbols: bool, no_ambig: bool,
+    passphrase: bool, words: usize, separator: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if passphrase {
+        println!("{}", commands::generate_passphrase(words, separator));
+    } else {
+        let options = model::PasswordOptions {
+            length: len,
+            use_lowercase: true, use_uppercase: true,
+            use_digits: true, use_symbols: !no_symbols,
+            exclude_ambiguous: no_ambig,
+        };
+        println!("{}", commands::generate_password(&options));
+    }
+    Ok(())
+}
+
+fn cmd_totp(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (entries, _key, _name) = unlock(&name);
+    let entry = find_entry(&entries, query);
+
+    if entry.totp_secret.is_empty() {
+        return Err("该条目没有 TOTP secret".into());
+    }
+    let (code, remaining) = commands::generate_totp(&entry.totp_secret)?;
+    println!("TOTP: {} ({}s)", code, remaining);
+    Ok(())
+}
+
+fn cmd_check(query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let password = read_password("输入密码: ")?;
+    let rt = tokio::runtime::Runtime::new()?;
+    let (leaked, count) = rt.block_on(commands::check_password_leaked(&password))?;
+    if leaked {
+        println!("⚠ 该密码已在 {} 次数据泄露中出现", count);
+    } else {
+        println!("✓ 该密码未在已知数据泄露中出现");
+    }
+    Ok(())
+}
+
+fn cmd_tui(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    if let Ok(hint) = vault::get_hint(&name) {
+        if !hint.is_empty() {
+            println!("提示: {}", hint);
+        }
+    }
+    let password = read_password("主密码: ")?;
+    let result = vault::unlock_vault(&name, &password)?;
+    tui::run(result.data.entries, result.master_key, name)?;
+    Ok(())
+}
+
+fn cmd_vault(action: VaultAction) -> Result<(), Box<dyn std::error::Error>> {
+    match action {
+        VaultAction::List => {
+            let vaults = vault::list_vaults();
+            if vaults.is_empty() {
+                println!("没有保险库，使用 `bp vault add <name>` 创建");
+                return Ok(());
+            }
+            println!("{:<20} {:<25} {}", "名称", "文件", "创建时间");
+            println!("{}", "-".repeat(60));
+            for v in &vaults {
+                let dt = chrono::NaiveDateTime::from_timestamp_opt(v.created_at, 0)
+                    .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+                    .unwrap_or_default();
+                println!("{:<20} {:<25} {}", v.name, v.file, dt);
+            }
+            Ok(())
+        }
+        VaultAction::Add { name, hint } => cmd_init(&name, hint.as_deref()),
+        VaultAction::Rm { name } => {
+            let confirm: bool = dialoguer::Confirm::new()
+                .with_prompt(format!("确定删除保险库「{}」? 不可恢复!", name))
+                .default(false)
+                .interact()?;
+            if !confirm {
+                println!("已取消");
+                return Ok(());
+            }
+            vault::delete_vault(&name)?;
+            println!("✓ 保险库「{}」已删除", name);
+            Ok(())
+        }
+        VaultAction::Import { path, name } => {
+            let name = name.unwrap_or_else(|| {
+                std::path::Path::new(&path)
+                    .file_stem().and_then(|s| s.to_str())
+                    .unwrap_or("imported").to_string()
+            });
+            vault::import_vault(&path, &name)?;
+            println!("✓ 保险库「{}」已导入", name);
+            Ok(())
+        }
+    }
 }
