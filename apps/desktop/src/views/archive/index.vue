@@ -12,6 +12,7 @@ import type { Entry } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 
 const layout = useLayoutStore();
 
@@ -150,10 +151,12 @@ async function handleCopyPassword(entry: Entry) {
           </div>
         </div>
 
-        <a-empty
+        <EmptyState
           v-if="!loading && filteredEntries.length === 0"
-          :description="searchQuery ? '没有匹配的归档' : '暂无归档条目'"
-          class="empty-state"
+          :icon="InboxOutlined"
+          :title="searchQuery ? '没有匹配的归档' : '还没有归档条目'"
+          :description="searchQuery ? '试试其他关键词' : '归档不常用的密码，保持列表整洁'"
+          variant="page"
         />
       </div>
     </a-spin>

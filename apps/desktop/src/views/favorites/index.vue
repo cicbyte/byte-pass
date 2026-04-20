@@ -13,6 +13,7 @@ import type { Entry } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 
 const router = useRouter();
 const layout = useLayoutStore();
@@ -152,10 +153,12 @@ async function handleCopyPassword(entry: Entry) {
           </div>
         </div>
 
-        <a-empty
+        <EmptyState
           v-if="!loading && filteredEntries.length === 0"
-          :description="searchQuery ? '没有匹配的收藏' : '暂无收藏条目'"
-          class="empty-state"
+          :icon="StarOutlined"
+          :title="searchQuery ? '没有匹配的收藏' : '还没有收藏条目'"
+          :description="searchQuery ? '试试其他关键词' : '为常用密码添加收藏，方便快速访问'"
+          variant="page"
         />
       </div>
     </a-spin>

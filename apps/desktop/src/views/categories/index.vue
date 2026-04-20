@@ -20,6 +20,7 @@ import {
 import type { Entry } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message, Modal } from "ant-design-vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 
 const router = useRouter();
 const layout = useLayoutStore();
@@ -227,10 +228,12 @@ function handleDelete(name: string, count: number) {
         </div>
 
         <!-- 空状态 -->
-        <a-empty
+        <EmptyState
           v-if="!loading && categories.length === 0 && uncategorizedCount === 0"
-          description="暂无条目数据"
-          class="empty-state"
+          :icon="FolderOutlined"
+          title="还没有分类"
+          description="添加密码条目后，可以按分类组织管理"
+          variant="page"
         />
       </div>
     </a-spin>

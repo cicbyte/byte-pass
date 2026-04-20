@@ -2,87 +2,243 @@
 import { onMounted, ref } from "vue";
 import gsap from "gsap";
 import { motionDisabled } from "@/composables/useMotion";
+
 /**
  * 统一空状态组件（全局复用）
  *
- * 替代散落各页的 panel-empty / empty-state / chart-empty / empty-list 等自定义实现，
- * 统一视觉规范：图标 28px、主文字 12px、副标题 11px、颜色 var(--text-disabled)。
+ * 两种变体：
+ * - page：页面级大空状态，带装饰性图标容器、标题、描述、可选操作按钮
+ * - panel：面板级小空状态，紧凑内嵌
  *
  * Props:
- * - text: 主文字（必填）
- * - hint: 副标题（可选，比主文字小、更淡）
- * - size: 'default'（面板级，居中撑满，absolute 定位） | 'small'（图表/侧栏内嵌，小图标）
- * - inline: true 时不用 absolute 定位，跟随父容器流式布局（用于列表项、表格内）
+ * - icon: ant-design 图标组件
+ * - title: 主标题
+ * - description: 描述文字
+ * - variant: 'page' | 'panel'
+ * - size: 'default' | 'small'（仅 panel 模式生效）
+ * - inline: true 时跟随父容器流式布局（仅 panel 模式生效）
  *
- * 用法：
- *   <EmptyState :icon="FolderOutlined" text="暂无项目" />
- *   <EmptyState :icon="FolderOutlined" text="暂无项目" hint="点击右上角新建" />
- *   <EmptyState text="暂无语言数据" size="small" />   <!-- 图表内嵌，无图标 -->
+ * Slots:
+ * - action: 操作按钮区域
  */
-withDefaults(defineProps<{
-  /** 图标组件（antd 图标，如 FolderOutlined）。不传则不显示图标 */
-  icon?: any;
-  /** 主文字 */
-  text: string;
-  /** 副标题（可选） */
-  hint?: string;
-  /** 尺寸：default=面板级（28px图标）；small=图表/内嵌（20px图标） */
-  size?: "default" | "small";
-  /** 内嵌模式：不用 absolute 撑满，跟随父容器（用于列表/表格内、chart 区） */
-  inline?: boolean;
-}>(), {
-  icon: null,
-  hint: "",
-  size: "default",
-  inline: false,
-});
+withDefaults(
+  defineProps<{
+    icon?: any;
+    title: string;
+    description?: string;
+    variant?: "page" | "panel";
+    size?: "default" | "small";
+    inline?: boolean;
+  }>(),
+  {
+    icon: null,
+    description: "",
+    variant: "page",
+    size: "default",
+    inline: false,
+  }
+);
 
-// 入场弹入：图标 scale 弹出 + 文字错峰淡入。只动子元素，不碰外层 transform
-// （absolute 居中靠 translate(-50%,-50%)，动它会破坏居中）。
 const rootRef = ref<HTMLElement>();
+
 onMounted(() => {
   const el = rootRef.value;
-  if (!el) return;
-  if (motionDisabled()) return;
-  const icon = el.querySelector<HTMLElement>(".empty-icon");
-  if (icon) {
-    gsap.fromTo(icon, { scale: 0.8, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, clearProps: "all" });
+  if (!el || motionDisabled()) return;
+
+  // 图标容器弹入
+  const iconWrap = el.querySelector<HTMLElement>(".es-icon-wrap");
+  if (iconWrap) {
+    gsap.fromTo(
+      iconWrap,
+      { scale: 0.6, autoAlpha: 0 },
+      { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(1.4)" }
+    );
   }
-  const texts = el.querySelectorAll<HTMLElement>(".empty-text, .empty-hint");
+  // 文字错峰淡入
+  const texts = el.querySelectorAll<HTMLElement>(
+    ".es-title, .es-desc, .es-action"
+  );
   if (texts.length) {
     gsap.fromTo(
       texts,
-      { y: 6, autoAlpha: 0 },
-      { y: 0, autoAlpha: 1, stagger: 0.06, delay: 0.05, clearProps: "all" },
+      { y: 12, autoAlpha: 0 },
+      {
+        y: 0,
+        autoAlpha: 1,
+        stagger: 0.08,
+        delay: 0.15,
+        duration: 0.4,
+        ease: "power2.out",
+      }
     );
   }
+
+  // 装饰圆点浮动动画
+  const dots = el.querySelectorAll<HTMLElement>(".es-dot");
+  dots.forEach((dot, i) => {
+    gsap.to(dot, {
+      y: -6 + Math.random() * 12,
+      x: -4 + Math.random() * 8,
+      duration: 2.5 + i * 0.5,
+      repeat: -1,
+      yoyo: true,
+      ease: "sine.inOut",
+    });
+  });
 });
 </script>
 
 <template>
+  <!-- Page 级空状态 -->
   <div
+    v-if="variant === 'page'"
     ref="rootRef"
-    class="empty-state"
+    class="es-page"
+  >
+    <div class="es-icon-wrap">
+      <!-- 装饰圆点 -->
+      <span class="es-dot dot-1" />
+      <span class="es-dot dot-2" />
+      <span class="es-dot dot-3" />
+      <component :is="icon" v-if="icon" class="es-icon" />
+      <div v-else class="es-icon-placeholder">
+        <svg viewBox="0 0 48 48" fill="none">
+          <rect x="8" y="6" width="32" height="36" rx="4" stroke="currentColor" stroke-width="2" />
+          <line x1="16" y1="16" x2="32" y2="16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          <line x1="16" y1="24" x2="28" y2="24" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          <line x1="16" y1="32" x2="24" y2="32" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+        </svg>
+      </div>
+    </div>
+    <div class="es-title">{{ title }}</div>
+    <div v-if="description" class="es-desc">{{ description }}</div>
+    <div v-if="$slots.action" class="es-action">
+      <slot name="action" />
+    </div>
+  </div>
+
+  <!-- Panel 级空状态（保持原有紧凑风格） -->
+  <div
+    v-else
+    ref="rootRef"
+    class="es-panel"
     :class="[size, { inline, absolute: !inline }]"
   >
-    <component :is="icon" v-if="icon" class="empty-icon" />
-    <div class="empty-text">{{ text }}</div>
-    <div v-if="hint" class="empty-hint">{{ hint }}</div>
+    <component :is="icon" v-if="icon" class="es-panel-icon" />
+    <div class="es-panel-text">{{ title }}</div>
+    <div v-if="description" class="es-panel-hint">{{ description }}</div>
   </div>
 </template>
 
 <style scoped>
-/*
- * 定位策略：作为 panel（flex column）的直接子项，用 flex:1 占满 header 之外的
- * 剩余空间，内部 flex 居中。不依赖 absolute/relative/父容器高度计算，
- * 各列 panel 等高时空状态天然垂直对齐。
- *
- * 要求：EmptyState 是 panel 直接子级，且与 panel-body 互斥（v-if 控制）。
- * inline 模式用于列表/图表内的紧凑提示（跟随流式布局）。
- */
+/* ============ Page 级空状态 ============ */
+.es-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 24px;
+  text-align: center;
+  grid-column: 1 / -1;
+}
 
-/* ============ 通用结构 ============ */
-.empty-state {
+/* 图标容器 */
+.es-icon-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24px;
+  border-radius: 28px;
+  background: linear-gradient(
+    135deg,
+    var(--color-primary-bg) 0%,
+    var(--bg-elevated) 100%
+  );
+  border: 1px solid var(--border-light);
+  box-shadow: 0 8px 32px -8px rgba(0, 0, 0, 0.08);
+}
+
+.es-icon {
+  font-size: 40px;
+  color: var(--color-primary);
+  opacity: 0.85;
+}
+
+.es-icon-placeholder {
+  width: 40px;
+  height: 40px;
+  color: var(--color-primary);
+  opacity: 0.6;
+}
+
+.es-icon-placeholder svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* 装饰浮动圆点 */
+.es-dot {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0.5;
+}
+
+.dot-1 {
+  width: 8px;
+  height: 8px;
+  background: var(--color-primary);
+  top: -4px;
+  right: -4px;
+  opacity: 0.35;
+}
+
+.dot-2 {
+  width: 6px;
+  height: 6px;
+  background: var(--color-primary);
+  bottom: 8px;
+  left: -8px;
+  opacity: 0.2;
+}
+
+.dot-3 {
+  width: 5px;
+  height: 5px;
+  background: var(--color-primary);
+  top: 16px;
+  left: -12px;
+  opacity: 0.25;
+}
+
+/* 文字 */
+.es-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+  letter-spacing: -0.01em;
+}
+
+.es-desc {
+  font-size: 13px;
+  color: var(--text-tertiary);
+  line-height: 1.6;
+  max-width: 320px;
+  margin-bottom: 20px;
+}
+
+.es-action {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ============ Panel 级空状态 ============ */
+.es-panel {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -91,50 +247,40 @@ onMounted(() => {
   text-align: center;
 }
 
-/* absolute（默认）：面板级空状态。相对 panel（需 position:relative）中心居中。
-   用 top/left:50% + transform 定位，不依赖容器高度计算，
-   overflow:hidden 容器中也能正确显示（不像 inset:0 可能被裁剪）。
-   各列 EmptyState 都在 panel 直接子级 + grid-template-rows 保证等高 → 中心对齐。 */
-.empty-state.absolute {
+.es-panel.absolute {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
-/* inline：内嵌，跟随父容器流式布局（列表/图表内） */
-.empty-state.inline {
-  display: flex;
-}
 
-/* ============ 尺寸：default（面板级，28px 图标） ============ */
-.empty-state.default .empty-icon {
+.es-panel.default .es-panel-icon {
   font-size: 28px;
   color: var(--text-disabled);
 }
-.empty-state.default .empty-text {
+.es-panel.default .es-panel-text {
   font-size: 12px;
   color: var(--text-disabled);
 }
-.empty-state.default .empty-hint {
+.es-panel.default .es-panel-hint {
   font-size: 11px;
   color: var(--text-disabled);
   opacity: 0.85;
 }
 
-/* ============ 尺寸：small（图表/侧栏内嵌，20px 图标，更紧凑） ============ */
-.empty-state.small {
+.es-panel.small {
   gap: 6px;
 }
-.empty-state.small .empty-icon {
+.es-panel.small .es-panel-icon {
   font-size: 20px;
   color: var(--text-disabled);
 }
-.empty-state.small .empty-text {
+.es-panel.small .es-panel-text {
   font-size: 12px;
   color: var(--text-disabled);
 }
-.empty-state.small .empty-hint {
+.es-panel.small .es-panel-hint {
   font-size: 11px;
   color: var(--text-disabled);
   opacity: 0.85;

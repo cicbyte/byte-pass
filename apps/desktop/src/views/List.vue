@@ -17,6 +17,7 @@ import type { Entry, EntryInput } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 
 const layout = useLayoutStore();
 const route = useRoute();
@@ -266,15 +267,19 @@ async function handleCopyPassword(entry: Entry) {
               </div>
             </div>
 
-            <a-empty
+            <EmptyState
               v-if="filteredEntries.length === 0"
-              description="没有找到条目"
-              class="empty-state"
+              :icon="LockOutlined"
+              :title="searchQuery ? '没有找到匹配的条目' : '还没有密码条目'"
+              :description="searchQuery ? '试试其他关键词' : '创建你的第一个密码条目，开始安全管理密码'"
+              variant="page"
             >
-              <a-button type="primary" @click="openDrawer">
-                创建第一个条目
-              </a-button>
-            </a-empty>
+              <template #action>
+                <a-button type="primary" @click="openDrawer">
+                  创建第一个条目
+                </a-button>
+              </template>
+            </EmptyState>
           </div>
         </a-spin>
       </div>

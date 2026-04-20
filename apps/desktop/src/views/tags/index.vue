@@ -17,6 +17,7 @@ import {
 import type { Entry } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
 import { message, Modal } from "ant-design-vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 
 const layout = useLayoutStore();
 
@@ -213,10 +214,12 @@ function getTagColor(name: string): string {
         </div>
 
         <!-- 空状态 -->
-        <a-empty
+        <EmptyState
           v-if="!loading && tags.length === 0"
-          description="暂无标签，点击上方按钮创建"
-          class="empty-state"
+          :icon="TagsOutlined"
+          title="还没有标签"
+          description="创建标签来为密码条目添加灵活的分类标记"
+          variant="page"
         />
       </div>
     </a-spin>
