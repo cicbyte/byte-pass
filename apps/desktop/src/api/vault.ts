@@ -295,9 +295,12 @@ export async function updateConfig(
  */
 export async function checkPasswordLeaked(
   password: string
-): Promise<{ leaked: boolean; count?: number }> {
-  const res: ApiResponse<{ leaked: boolean; count?: number }> = await invoke("check_password_leaked", { password });
-  return res.data ?? { leaked: false };
+): Promise<{ leaked: boolean; count: number }> {
+  const res: ApiResponse<[boolean, number]> = await invoke("check_password_leaked", { password });
+  if (res.data) {
+    return { leaked: res.data[0], count: res.data[1] };
+  }
+  return { leaked: false, count: 0 };
 }
 
 /**

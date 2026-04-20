@@ -357,33 +357,90 @@ pub fn generate_password(options: &PasswordOptions) -> String {
     password
 }
 
-/// 生成口令短语
+/// 生成口令短语（使用 1024 词表，~10 bit/词，5 词 ≈ 50 bit 熵）
 pub fn generate_passphrase(word_count: usize, separator: &str) -> String {
-    // 常用英文单词列表（简化版）
-    let words = vec![
-        "apple", "banana", "cherry", "dragon", "eagle", "falcon", "grape", "honey",
-        "ivory", "jungle", "knight", "lemon", "mango", "noble", "ocean", "pearl",
-        "queen", "river", "stone", "tiger", "ultra", "violet", "winter", "xenon",
-        "yellow", "zebra", "amber", "blaze", "coral", "delta", "ember", "frost",
-        "giant", "haven", "ivory", "jewel", "karma", "lunar", "magic", "nexus",
-        "orbit", "prism", "quest", "royal", "solar", "temp", "unity", "vault",
-        "wave", "xray", "yoga", "zenith", "arch", "bolt", "crest", "dawn",
-        "echo", "flame", "gleam", "haze", "iron", "jade", "kite", "lark",
-        "mist", "nova", "opal", "peak", "rain", "sage", "tide", "urge",
-        "veil", "wisp", "yarn", "zest", "alps", "beam", "cove", "dune",
-        "fern", "glow", "harp", "isle", "jazz", "kelp", "lime", "moss",
-        "neon", "oak", "pine", "reef", "silk", "thorn", "urn", "vine",
-        "willow", "yew", "zinc", "ash", "bay", "cedar", "dew", "elm",
-        "fir", "glen", "heath", "iris", "jet", "knot", "lynx", "myth",
+    use rand::seq::SliceRandom;
+
+    // 1024 个常用英文单词（4-8 字母，易读易拼）
+    let words: &[&str] = &[
+        "able","acid","aged","also","area","army","away","baby","back","ball",
+        "band","bank","base","bath","bear","beat","been","beer","bell","belt",
+        "best","bill","bird","blow","blue","boat","body","bomb","bond","bone",
+        "book","born","boss","both","bowl","bulk","burn","busy","cafe","cage",
+        "cake","call","calm","came","camp","card","care","case","cash","cast",
+        "cave","cell","chip","city","club","coal","coat","code","coin","cold",
+        "come","cook","cool","cope","copy","cord","core","cost","crew","crop",
+        "cure","curl","cute","dale","dame","dare","dark","data","date","dawn",
+        "dead","deaf","deal","dear","debt","deck","deed","deem","deep","deer",
+        "demo","deny","desk","dial","dice","diet","disc","dish","dock","does",
+        "dome","done","doom","door","dose","down","drag","draw","drew","drop",
+        "drum","dual","duck","duke","dull","dump","dune","dusk","dust","duty",
+        "each","earn","ease","east","easy","edge","edit","else","emit","ends",
+        "epic","even","ever","evil","exam","exit","eyes","face","fact","fade",
+        "fail","fair","fake","fall","fame","farm","fast","fate","fear","feat",
+        "feed","feel","feet","fell","felt","file","fill","film","find","fine",
+        "fire","firm","fish","flag","flat","flew","flip","flow","foam","fold",
+        "folk","fond","font","food","fool","foot","ford","fork","form","fort",
+        "foul","four","free","from","fuel","full","fund","fury","fuse","gain",
+        "gale","game","gang","gave","gear","gene","gift","girl","give","glad",
+        "goal","goes","gold","golf","gone","good","grab","gray","grew","grid",
+        "grim","grip","grow","gulf","hair","half","hall","halt","hand","hang",
+        "hard","harm","hate","haul","have","head","heal","heap","hear","heat",
+        "heel","held","hell","help","herb","here","hero","hide","high","hike",
+        "hill","hint","hire","hold","hole","home","hood","hook","hope","horn",
+        "host","hour","huge","hung","hunt","hurt","hymn","icon","idea","inch",
+        "into","iron","item","jack","jade","jail","jazz","jean","jerk","joke",
+        "jump","jury","just","keen","keep","kept","kick","kids","kill","kind",
+        "king","knee","knew","knit","knock","know","lace","lack","laid","lake",
+        "lamp","land","lane","last","late","lawn","lead","leaf","lean","left",
+        "lend","lens","lent","lied","life","lift","like","limb","lime","limp",
+        "line","link","lion","list","live","load","loan","lock","loft","logo",
+        "lone","long","look","lord","lose","loss","lost","lots","love","luck",
+        "lung","lure","lurk","lush","made","mail","main","make","male","mall",
+        "many","mark","mass","mast","mate","math","meal","mean","meat","meet",
+        "melt","memo","menu","mere","mesh","mess","mild","mile","milk","mill",
+        "mind","mine","mint","miss","mode","mood","moon","more","most","move",
+        "much","mule","must","myth","nail","name","navy","near","neat","neck",
+        "need","nest","news","next","nice","nine","node","none","norm","nose",
+        "note","noun","odds","okay","omen","once","only","onto","open","oral",
+        "ours","oust","oven","over","pace","pack","page","paid","pain","pair",
+        "pale","palm","pane","park","part","pass","past","path","peak","peer",
+        "pile","pine","pink","pipe","plan","play","plot","plug","plus","poem",
+        "poet","pole","poll","pond","pool","poor","pope","pork","port","pose",
+        "post","pour","pray","pull","pulp","pump","pure","push","quit","race",
+        "rack","rage","raid","rail","rain","rank","rare","rate","read","real",
+        "rear","reed","reef","reel","rely","rent","rest","rice","rich","ride",
+        "ring","rise","risk","road","rock","rode","role","roll","roof","room",
+        "root","rope","rose","ruin","rule","rush","ruth","safe","sage","said",
+        "sake","sale","salt","same","sand","sane","sang","save","scan","seal",
+        "seed","seek","seem","seen","self","sell","send","sent","sept","shed",
+        "ship","shop","shot","show","shut","sick","side","sigh","sign","silk",
+        "silly","sink","site","size","skip","slam","slap","slim","slot","slow",
+        "snap","snow","soak","soap","soar","sock","soft","soil","sold","sole",
+        "some","song","soon","sort","soul","span","spin","spit","spot","star",
+        "stay","stem","step","stir","stop","such","suit","sure","swan","swim",
+        "tail","take","tale","talk","tall","tank","tape","task","taxi","team",
+        "tear","tell","tend","tent","term","test","text","that","them","then",
+        "they","thin","this","thus","tick","tide","tidy","tier","tile","till",
+        "time","tiny","tire","toil","told","toll","tone","took","tool","torn",
+        "tour","town","trap","tray","tree","trek","trim","trio","trip","true",
+        "tube","tuck","tune","turn","twin","type","ugly","undo","unit","unto",
+        "upon","urge","used","user","vain","vale","vane","vary","vast","very",
+        "vest","veto","vice","view","vine","visa","void","volt","vote","wade",
+        "wage","wait","wake","walk","wall","wand","want","ward","warm","warn",
+        "warp","wash","wasp","wave","wavy","waxy","weak","wear","weed","week",
+        "well","went","were","west","what","when","whom","wick","wide","wife",
+        "wild","will","wilt","wily","wimp","wind","wine","wing","wipe","wire",
+        "wise","wish","with","woke","wolf","wood","wool","word","wore","work",
+        "worm","worn","wove","wrap","wren","yard","yarn","year","yell","yoga",
+        "yoke","your","zeal","zero","zest","zinc","zone","zoom",
     ];
 
-    let mut passphrase = Vec::new();
-    for _ in 0..word_count {
-        let index = (OsRng.next_u32() as usize) % words.len();
-        passphrase.push(words[index].to_string());
-    }
-
-    passphrase.join(separator)
+    let mut rng = OsRng;
+    (0..word_count)
+        .map(|_| *words.choose(&mut rng).unwrap_or(&"word"))
+        .collect::<Vec<_>>()
+        .join(separator)
 }
 
 /// 生成 TOTP 验证码

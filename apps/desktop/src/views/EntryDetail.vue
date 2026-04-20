@@ -189,7 +189,7 @@ async function handleCopyTotp() {
 
 async function handleGenerate() {
   try {
-    const result = await generatePassword(20, {
+    const result = await generatePassword({
       length: 20,
       use_lowercase: true,
       use_uppercase: true,

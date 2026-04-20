@@ -60,6 +60,7 @@ async function handleSave() {
         </div>
         <div class="pref-control">
           <a-select v-model:value="config.auto_lock_minutes" style="width: 120px">
+            <a-select-option :value="0">禁用</a-select-option>
             <a-select-option :value="1">1 分钟</a-select-option>
             <a-select-option :value="5">5 分钟</a-select-option>
             <a-select-option :value="10">10 分钟</a-select-option>

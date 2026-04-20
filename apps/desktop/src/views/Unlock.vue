@@ -198,7 +198,7 @@ async function handleCreate() {
         router.push("/list");
       } else {
         message.error(unlockResult.error || "自动解锁失败，请手动解锁");
-        mode.value = "unlock";
+        viewMode.value = "unlock";
         selectedVault.value = name;
       }
     } else {

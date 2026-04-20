@@ -57,6 +57,10 @@ pub fn run() {
             // 配置
             commands::vault::get_config,
             commands::vault::update_config,
+            // 壁纸
+            commands::wallpaper::upload_wallpaper,
+            commands::wallpaper::list_wallpapers,
+            commands::wallpaper::delete_wallpaper,
         ])
         .setup(|_app| {
             // 设置系统托盘
