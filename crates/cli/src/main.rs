@@ -253,6 +253,7 @@ fn cmd_list(vault_name: &Option<String>, category: Option<&str>, search: Option<
     let query = model::SearchQuery {
         keyword: search.unwrap_or_default().to_string(),
         category: category.map(|s| s.to_string()),
+        include_archived: false,
     };
     let results = commands::search_entries(&entries, &query);
 

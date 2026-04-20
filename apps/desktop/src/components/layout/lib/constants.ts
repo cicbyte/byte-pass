@@ -15,6 +15,7 @@ import {
   DatabaseOutlined,
   TagsOutlined,
   StarOutlined,
+  InboxOutlined,
 } from "@ant-design/icons-vue";
 
 export interface MenuItem {
@@ -42,6 +43,7 @@ export const menuGroups: MenuGroup[] = [
     children: [
       { key: "/list", icon: LockOutlined },
       { key: "/favorites", icon: StarOutlined },
+      { key: "/archive", icon: InboxOutlined },
     ],
   },
   {
@@ -75,6 +77,7 @@ export const menuGroups: MenuGroup[] = [
 export const labelOf: Record<string, string> = {
   "/list": "密码",
   "/favorites": "收藏夹",
+  "/archive": "归档",
   "/categories": "分类管理",
   "/tags": "标签管理",
   "/generator": "密码生成器",

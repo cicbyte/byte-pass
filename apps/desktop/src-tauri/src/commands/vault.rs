@@ -182,6 +182,7 @@ pub fn get_entries(
     let query = model::SearchQuery {
         keyword: search.unwrap_or_default(),
         category,
+        include_archived: false,
     };
 
     let entries = commands::search_entries(&vault.entries, &query);
@@ -538,4 +539,39 @@ pub fn get_favorites(
     }
     let favs = commands::get_favorites(&vault.entries);
     ApiResponse::ok(favs)
+}
+
+// ==================== 归档 ====================
+
+/// 切换条目归档状态
+#[tauri::command]
+pub fn toggle_archive(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+) -> ApiResponse<bool> {
+    let mut vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    match commands::toggle_archive(&mut vault.entries, &id) {
+        Ok(archived) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(archived)
+        }
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 获取归档条目
+#[tauri::command]
+pub fn get_archived(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<Vec<model::Entry>> {
+    let vault = state.vault.lock().unwrap();
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    let archived = commands::get_archived(&vault.entries);
+    ApiResponse::ok(archived)
 }

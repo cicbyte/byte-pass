@@ -31,7 +31,7 @@ async function loadEntries() {
   loading.value = true;
   try {
     const result = await getFavorites();
-    entries.value = result.entries;
+    entries.value = result.entries.filter((e) => !e.archived);
   } catch {
     // ignore
   } finally {

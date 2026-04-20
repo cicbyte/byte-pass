@@ -23,6 +23,7 @@ pub fn add_entry(entries: &mut Vec<Entry>, input: EntryInput) -> Result<String> 
         category: input.category,
         tags: input.tags,
         favorite: false,
+        archived: false,
         created_at: now,
         updated_at: now,
     };
@@ -77,6 +78,11 @@ pub fn search_entries(entries: &[Entry], query: &SearchQuery) -> Vec<Entry> {
     entries
         .iter()
         .filter(|entry| {
+            // 默认排除归档条目
+            if entry.archived && !query.include_archived {
+                return false;
+            }
+
             // 关键词匹配（标题、用户名、URL、备注、分类、标签）
             let keyword_match = keyword.is_empty()
                 || entry.title.to_lowercase().contains(&keyword)
@@ -283,6 +289,22 @@ pub fn toggle_favorite(entries: &mut [Entry], id: &str) -> Result<bool> {
 /// 获取收藏条目
 pub fn get_favorites(entries: &[Entry]) -> Vec<Entry> {
     entries.iter().filter(|e| e.favorite).cloned().collect()
+}
+
+/// 切换条目归档状态
+pub fn toggle_archive(entries: &mut [Entry], id: &str) -> Result<bool> {
+    let entry = entries
+        .iter_mut()
+        .find(|e| e.id == id)
+        .ok_or_else(|| Error::EntryNotFound(id.to_string()))?;
+    entry.archived = !entry.archived;
+    entry.updated_at = chrono::Utc::now().timestamp();
+    Ok(entry.archived)
+}
+
+/// 获取归档条目
+pub fn get_archived(entries: &[Entry]) -> Vec<Entry> {
+    entries.iter().filter(|e| e.archived).cloned().collect()
 }
 
 /// 生成随机密码
@@ -505,6 +527,9 @@ mod tests {
                 note: "".to_string(),
                 totp_secret: "".to_string(),
                 category: "开发".to_string(),
+                tags: vec![],
+                favorite: false,
+                archived: false,
                 created_at: 0,
                 updated_at: 0,
             },
@@ -517,6 +542,9 @@ mod tests {
                 note: "".to_string(),
                 totp_secret: "".to_string(),
                 category: "邮箱".to_string(),
+                tags: vec![],
+                favorite: false,
+                archived: false,
                 created_at: 0,
                 updated_at: 0,
             },
@@ -525,6 +553,7 @@ mod tests {
         let query = SearchQuery {
             keyword: "git".to_string(),
             category: None,
+            include_archived: false,
         };
         let results = search_entries(&entries, &query);
         assert_eq!(results.len(), 1);

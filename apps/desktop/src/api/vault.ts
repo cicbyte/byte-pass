@@ -20,6 +20,7 @@ export interface Entry {
   category: string;
   tags: string[];
   favorite: boolean;
+  archived: boolean;
   created_at: number;
   updated_at: number;
 }
@@ -401,5 +402,23 @@ export async function toggleFavorite(
  */
 export async function getFavorites(): Promise<{ entries: Entry[] }> {
   const res: ApiResponse<Entry[]> = await invoke("get_favorites");
+  return { entries: res.data ?? [] };
+}
+
+/**
+ * 切换条目归档状态
+ */
+export async function toggleArchive(
+  id: string
+): Promise<{ success: boolean; archived?: boolean; error?: string }> {
+  const res: ApiResponse<boolean> = await invoke("toggle_archive", { id });
+  return { success: res.success, archived: res.data, error: res.error };
+}
+
+/**
+ * 获取归档条目列表
+ */
+export async function getArchived(): Promise<{ entries: Entry[] }> {
+  const res: ApiResponse<Entry[]> = await invoke("get_archived");
   return { entries: res.data ?? [] };
 }

@@ -1,0 +1,268 @@
+<script setup lang="ts">
+import { ref, computed, onMounted } from "vue";
+import {
+  InboxOutlined,
+  UndoOutlined,
+  CopyOutlined,
+  KeyOutlined,
+  SearchOutlined,
+} from "@ant-design/icons-vue";
+import { getArchived, toggleArchive, copyToClipboard } from "@/api/vault";
+import type { Entry } from "@/api/vault";
+import { useLayoutStore } from "@/stores/layout";
+import { message } from "ant-design-vue";
+import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
+
+const layout = useLayoutStore();
+
+const entries = ref<Entry[]>([]);
+const searchQuery = ref("");
+const loading = ref(false);
+const selectedEntryId = ref<string | null>(null);
+
+onMounted(async () => {
+  layout.setStatusItems([{ key: "view", text: "归档" }]);
+  await loadEntries();
+});
+
+async function loadEntries() {
+  loading.value = true;
+  try {
+    const result = await getArchived();
+    entries.value = result.entries;
+  } catch {
+    // ignore
+  } finally {
+    loading.value = false;
+  }
+}
+
+const filteredEntries = computed(() => {
+  if (!searchQuery.value) return entries.value;
+  const q = searchQuery.value.toLowerCase();
+  return entries.value.filter(
+    (e) =>
+      e.title.toLowerCase().includes(q) ||
+      e.username.toLowerCase().includes(q) ||
+      e.url.toLowerCase().includes(q) ||
+      e.note.toLowerCase().includes(q) ||
+      e.category.toLowerCase().includes(q) ||
+      (e.tags ?? []).some((t) => t.toLowerCase().includes(q))
+  );
+});
+
+async function handleToggleArchive(entry: Entry) {
+  try {
+    const res = await toggleArchive(entry.id);
+    if (res.success) {
+      // 从归档列表中移除已取消归档的条目
+      entries.value = entries.value.filter((e) => e.id !== entry.id);
+      message.success(res.archived ? "已归档" : "已取消归档");
+    }
+  } catch {
+    message.error("操作失败");
+  }
+}
+
+async function handleCopyUsername(entry: Entry) {
+  try {
+    await copyToClipboard(entry.username, 20);
+    message.success("用户名已复制");
+  } catch {
+    message.error("复制失败");
+  }
+}
+
+async function handleCopyPassword(entry: Entry) {
+  try {
+    await copyToClipboard(entry.password, 20);
+    message.success("密码已复制，将在 20 秒后自动清空");
+  } catch {
+    message.error("复制失败");
+  }
+}
+</script>
+
+<template>
+  <div class="archive-page">
+    <div class="page-header">
+      <h2 class="page-title">
+        <InboxOutlined class="title-icon" />
+        归档
+      </h2>
+      <a-input
+        v-model:value="searchQuery"
+        placeholder="搜索归档..."
+        class="search-input"
+        allow-clear
+      >
+        <template #prefix>
+          <SearchOutlined />
+        </template>
+      </a-input>
+    </div>
+
+    <a-spin :spinning="loading">
+      <div class="entries-grid">
+        <div
+          v-for="entry in filteredEntries"
+          :key="entry.id"
+          class="entry-card"
+          @click="selectedEntryId = entry.id"
+        >
+          <div class="entry-header">
+            <h3 class="entry-title">{{ entry.title }}</h3>
+            <div class="entry-actions">
+              <a-button
+                type="text"
+                size="small"
+                @click.stop="handleToggleArchive(entry)"
+                title="取消归档"
+              >
+                <template #icon><UndoOutlined /></template>
+              </a-button>
+              <a-button
+                type="text"
+                size="small"
+                @click.stop="handleCopyUsername(entry)"
+                title="复制用户名"
+              >
+                <template #icon><CopyOutlined /></template>
+              </a-button>
+              <a-button
+                type="text"
+                size="small"
+                @click.stop="handleCopyPassword(entry)"
+                title="复制密码"
+              >
+                <template #icon><KeyOutlined /></template>
+              </a-button>
+            </div>
+          </div>
+          <p class="entry-username">{{ entry.username }}</p>
+          <div class="entry-footer">
+            <a-tag v-if="entry.category" color="blue">
+              {{ entry.category }}
+            </a-tag>
+            <a-tag v-for="tag in (entry.tags ?? [])" :key="tag" color="purple">
+              {{ tag }}
+            </a-tag>
+          </div>
+        </div>
+
+        <a-empty
+          v-if="!loading && filteredEntries.length === 0"
+          :description="searchQuery ? '没有匹配的归档' : '暂无归档条目'"
+          class="empty-state"
+        />
+      </div>
+    </a-spin>
+
+    <EntryDetailDrawer
+      :entry-id="selectedEntryId"
+      @close="selectedEntryId = null"
+      @saved="loadEntries"
+      @deleted="loadEntries"
+    />
+  </div>
+</template>
+
+<style scoped>
+.archive-page {
+  padding: var(--spacing-xl);
+  height: 100%;
+  overflow-y: auto;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--spacing-xl);
+}
+
+.page-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-icon {
+  color: var(--text-tertiary);
+}
+
+.search-input {
+  width: 260px;
+}
+
+.entries-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--spacing-md);
+}
+
+.entry-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-lg);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  opacity: 0.85;
+}
+
+.entry-card:hover {
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+  opacity: 1;
+}
+
+.entry-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.entry-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.entry-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.entry-username {
+  font-size: 13px;
+  color: var(--text-tertiary);
+  margin: 0 0 var(--spacing-sm) 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry-footer {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.empty-state {
+  grid-column: 1 / -1;
+  padding: var(--spacing-2xl) 0;
+}
+</style>

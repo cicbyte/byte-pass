@@ -12,6 +12,8 @@ import {
   StarFilled,
   StarOutlined,
   QrcodeOutlined,
+  InboxOutlined,
+  UndoOutlined,
 } from "@ant-design/icons-vue";
 import QrcodeVue from "qrcode.vue";
 import {
@@ -22,6 +24,7 @@ import {
   generatePassword,
   getTotp,
   toggleFavorite,
+  toggleArchive,
 } from "@/api/vault";
 import type { EntryInput } from "@/api/vault";
 import { message, Modal } from "ant-design-vue";
@@ -40,6 +43,7 @@ const visible = ref(false);
 const loading = ref(false);
 const showPassword = ref(false);
 const isFavorite = ref(false);
+const isArchived = ref(false);
 
 const form = ref<EntryInput>({
   title: "",
@@ -90,6 +94,7 @@ async function loadEntry(id: string) {
       tags: entry.tags ?? [],
     };
     isFavorite.value = entry.favorite;
+    isArchived.value = entry.archived;
     if (entry.totp_secret) {
       startTotpTimer();
     }
@@ -193,6 +198,21 @@ async function handleToggleFavorite() {
   }
 }
 
+// 归档
+async function handleToggleArchive() {
+  if (!props.entryId) return;
+  try {
+    const res = await toggleArchive(props.entryId);
+    if (res.success) {
+      isArchived.value = res.archived ?? !isArchived.value;
+      message.success(isArchived.value ? "已归档" : "已取消归档");
+      emit("saved");
+    }
+  } catch {
+    message.error("操作失败");
+  }
+}
+
 // 复制
 async function handleCopy(field: "username" | "password") {
   try {
@@ -266,6 +286,16 @@ function removeTag(tag: string) {
           <template #icon>
             <StarFilled v-if="isFavorite" style="color: #faad14" />
             <StarOutlined v-else />
+          </template>
+        </a-button>
+        <a-button
+          size="small"
+          @click="handleToggleArchive"
+          :title="isArchived ? '取消归档' : '归档'"
+        >
+          <template #icon>
+            <UndoOutlined v-if="isArchived" style="color: var(--color-warning)" />
+            <InboxOutlined v-else />
           </template>
         </a-button>
       </div>

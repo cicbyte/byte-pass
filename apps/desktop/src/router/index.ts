@@ -27,6 +27,12 @@ const routes = [
     meta: { title: "收藏夹", group: "密码", fullsize: true },
   },
   {
+    path: "/archive",
+    name: "archive",
+    component: () => import("@/views/archive/index.vue"),
+    meta: { title: "归档", group: "密码", fullsize: true },
+  },
+  {
     path: "/entry/:id",
     name: "entry-detail",
     component: () => import("@/views/EntryDetail.vue"),

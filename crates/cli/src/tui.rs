@@ -56,17 +56,20 @@ impl App {
 
     fn filtered_indices(&self) -> Vec<usize> {
         if self.search_query.is_empty() {
-            return (0..self.entries.len()).collect();
+            return (0..self.entries.len()).filter(|&i| !self.entries[i].archived).collect();
         }
         let q = self.search_query.to_lowercase();
         self.entries
             .iter()
             .enumerate()
             .filter(|(_, e)| {
-                e.title.to_lowercase().contains(&q)
-                    || e.username.to_lowercase().contains(&q)
-                    || e.url.to_lowercase().contains(&q)
-                    || e.category.to_lowercase().contains(&q)
+                !e.archived
+                    && (e.title.to_lowercase().contains(&q)
+                        || e.username.to_lowercase().contains(&q)
+                        || e.url.to_lowercase().contains(&q)
+                        || e.category.to_lowercase().contains(&q)
+                        || e.note.to_lowercase().contains(&q)
+                        || e.tags.iter().any(|t| t.to_lowercase().contains(&q)))
             })
             .map(|(i, _)| i)
             .collect()
@@ -121,6 +124,26 @@ impl App {
         }
     }
 
+    fn toggle_archive(&mut self) {
+        if let Some(entry) = self.selected_entry() {
+            let id = entry.id.clone();
+            let title = entry.title.clone();
+            match commands::toggle_archive(&mut self.entries, &id) {
+                Ok(archived) => {
+                    self.status_msg = if archived {
+                        format!("✓ 已归档: {}", title)
+                    } else {
+                        format!("✓ 已取消归档: {}", title)
+                    };
+                    self.save();
+                }
+                Err(e) => {
+                    self.status_msg = format!("✗ 操作失败: {}", e);
+                }
+            }
+        }
+    }
+
     fn save(&self) {
         let data = model::VaultData {
             entries: self.entries.clone(),
@@ -168,6 +191,7 @@ pub fn run(
                         }
                         KeyCode::Char('c') => app.copy_password(),
                         KeyCode::Char('u') => app.copy_username(),
+                        KeyCode::Char('a') => app.toggle_archive(),
                         KeyCode::Char('h') => {
                             app.show_detail = false;
                         }
@@ -380,6 +404,18 @@ fn render_detail(f: &mut Frame, app: &App, area: Rect) {
             ]));
         }
 
+        if entry.archived {
+            lines.push(Line::from(vec![
+                Span::styled("状态:   ", Style::default().fg(Color::Gray)),
+                Span::styled("已归档 [a 取消]", Style::default().fg(Color::Yellow)),
+            ]));
+        } else {
+            lines.push(Line::from(vec![
+                Span::styled("状态:   ", Style::default().fg(Color::Gray)),
+                Span::styled("正常 [a 归档]", Style::default().fg(Color::DarkGray)),
+            ]));
+        }
+
         if !entry.totp_secret.is_empty() {
             match commands::generate_totp(&entry.totp_secret) {
                 Ok((code, remaining)) => {
@@ -430,7 +466,7 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
     } else {
         match app.input_mode {
             InputMode::Normal => {
-                "q 退出 | / 搜索 | j/k ↑↓ 导航 | Enter 详情 | c 复制密码 | u 复制用户名".to_string()
+                "q 退出 | / 搜索 | j/k ↑↓ 导航 | Enter 详情 | c 复制密码 | u 复制用户名 | a 归档".to_string()
             }
             InputMode::Search => "Esc 取消 | Enter 确认 | 输入搜索关键词".to_string(),
         }

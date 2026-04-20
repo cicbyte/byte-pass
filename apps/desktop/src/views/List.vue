@@ -59,12 +59,13 @@ async function loadEntries() {
 }
 
 const categories = computed(() => {
-  const cats = new Set(entries.value.map((e) => e.category).filter((c) => c));
+  const active = entries.value.filter((e) => !e.archived);
+  const cats = new Set(active.map((e) => e.category).filter((c) => c));
   return Array.from(cats).sort();
 });
 
 const filteredEntries = computed(() => {
-  let result = entries.value;
+  let result = entries.value.filter((e) => !e.archived);
 
   if (selectedCategory.value) {
     result = result.filter((e) => e.category === selectedCategory.value);
@@ -180,7 +181,7 @@ async function handleCopyPassword(entry: Entry) {
             >
               <FolderOutlined />
               <span>全部</span>
-              <span class="menu-count">{{ entries.length }}</span>
+              <span class="menu-count">{{ entries.filter(e => !e.archived).length }}</span>
             </a>
           </li>
           <li v-for="cat in categories" :key="cat">

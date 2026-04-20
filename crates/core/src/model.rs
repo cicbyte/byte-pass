@@ -18,6 +18,8 @@ pub struct Entry {
     pub tags: Vec<String>,
     #[serde(default)]
     pub favorite: bool,
+    #[serde(default)]
+    pub archived: bool,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -146,4 +148,5 @@ impl Default for PasswordOptions {
 pub struct SearchQuery {
     pub keyword: String,
     pub category: Option<String>,
+    pub include_archived: bool,
 }
