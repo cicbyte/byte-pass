@@ -2,20 +2,16 @@
 //!
 //! data_dir 不再依赖 cicbyte-core，改为返回 OS 标准的 app data 目录（ByteLog Desktop 本地根）。
 
-use tauri::Manager;
-
 /// 健康检查（前端验证 invoke 链路）
 #[tauri::command]
 pub fn ping() -> String {
     "pong".into()
 }
 
-/// 本地数据目录（ByteLog Desktop 本地配置/缓存根，OS 标准 app data 目录）
-///
-/// 薄客户端本地只存少量缓存/日志；连接凭据走 Stronghold（F1a），UI 偏好走前端 localStorage。
+/// 本地数据目录（~/.cicbyte/byte-pass）
 #[tauri::command]
-pub fn data_dir(app: tauri::AppHandle) -> Result<String, String> {
-    let path = app.path().app_data_dir().map_err(|e| e.to_string())?;
+pub fn data_dir() -> Result<String, String> {
+    let path = byte_pass_core::vault::data_dir();
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
