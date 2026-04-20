@@ -483,14 +483,14 @@ pub fn validate_entry_input(input: &EntryInput) -> Result<()> {
         return Err(Error::Vault("URL 格式无效".to_string()));
     }
 
-    // TOTP secret Base32 验证（如果非空，只允许 A-Z 和 2-7）
+    // TOTP secret Base32 验证（如果非空，允许大小写 A-Z 和 2-7）
     if !input.totp_secret.is_empty() {
         let valid = input
             .totp_secret
             .chars()
-            .all(|c| c.is_ascii_uppercase() || ('2'..='7').contains(&c));
+            .all(|c| c.is_ascii_alphabetic() || ('2'..='7').contains(&c));
         if !valid {
-            return Err(Error::Vault("TOTP secret 格式无效（Base32 只允许 A-Z 和 2-7）".to_string()));
+            return Err(Error::Vault("TOTP secret 格式无效（Base32 只允许 A-Z/a-z 和 2-7）".to_string()));
         }
     }
 

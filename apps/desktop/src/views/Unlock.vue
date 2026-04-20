@@ -190,8 +190,17 @@ async function handleCreate() {
       vaultList.value = await listVaults();
       hasVaults.value = true;
       const name = newVaultName.value.trim();
-      vaultStore.unlock(name);
-      router.push("/list");
+      const password = newVaultPassword.value;
+      // 调用后端解锁，加载数据到 AppState
+      const unlockResult = await unlockVault(name, password);
+      if (unlockResult.success) {
+        vaultStore.unlock(name);
+        router.push("/list");
+      } else {
+        message.error(unlockResult.error || "自动解锁失败，请手动解锁");
+        mode.value = "unlock";
+        selectedVault.value = name;
+      }
     } else {
       message.error(result.error || "创建失败");
     }

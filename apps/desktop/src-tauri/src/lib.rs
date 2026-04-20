@@ -53,6 +53,7 @@ pub fn run() {
             commands::vault::copy_to_clipboard,
             commands::vault::generate_password,
             commands::vault::get_totp,
+            commands::vault::check_password_leaked,
             // 配置
             commands::vault::get_config,
             commands::vault::update_config,

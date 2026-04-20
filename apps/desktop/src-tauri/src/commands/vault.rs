@@ -3,6 +3,16 @@
 use byte_pass_core::{commands, model, vault};
 use serde::{Deserialize, Serialize};
 
+/// 安全获取 vault 锁（mutex 中毒时返回错误而非 panic）
+macro_rules! lock_vault {
+    ($state:expr) => {
+        match $state.vault.lock() {
+            Ok(v) => v,
+            Err(e) => return ApiResponse::err(format!("内部错误: {}", e)),
+        }
+    };
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ApiResponse<T: Serialize> {
     pub success: bool,
@@ -132,7 +142,7 @@ pub fn get_hint(name: String) -> ApiResponse<String> {
 /// 获取当前保险库名称
 #[tauri::command]
 pub fn get_vault_name(state: tauri::State<'_, crate::state::AppState>) -> ApiResponse<String> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -147,7 +157,7 @@ pub fn change_vault_password(
     new_password: String,
 ) -> ApiResponse<()> {
     let vault_name = {
-        let vault = state.vault.lock().unwrap();
+        let vault = lock_vault!(state);
         if vault.is_locked {
             return ApiResponse::err("vault 已锁定");
         }
@@ -174,7 +184,7 @@ pub fn get_entries(
     search: Option<String>,
     category: Option<String>,
 ) -> ApiResponse<Vec<model::Entry>> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -195,7 +205,7 @@ pub fn get_entry(
     state: tauri::State<'_, crate::state::AppState>,
     id: String,
 ) -> ApiResponse<model::Entry> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -212,7 +222,7 @@ pub fn create_entry(
     state: tauri::State<'_, crate::state::AppState>,
     entry: model::EntryInput,
 ) -> ApiResponse<String> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -238,7 +248,7 @@ pub fn update_entry(
     id: String,
     entry: model::EntryInput,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -262,7 +272,7 @@ pub fn delete_entry(
     state: tauri::State<'_, crate::state::AppState>,
     id: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -304,7 +314,7 @@ pub async fn copy_to_clipboard(
 
 /// 生成随机密码
 #[tauri::command]
-pub fn generate_password(_length: usize, options: model::PasswordOptions) -> ApiResponse<String> {
+pub fn generate_password(options: model::PasswordOptions) -> ApiResponse<String> {
     let password = commands::generate_password(&options);
     ApiResponse::ok(password)
 }
@@ -314,6 +324,15 @@ pub fn generate_password(_length: usize, options: model::PasswordOptions) -> Api
 pub fn get_totp(secret: String) -> ApiResponse<(String, u64)> {
     match commands::generate_totp(&secret) {
         Ok((code, remaining)) => ApiResponse::ok((code, remaining)),
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 检查密码是否泄露 (HIBP)
+#[tauri::command]
+pub async fn check_password_leaked(password: String) -> ApiResponse<(bool, u32)> {
+    match commands::check_password_leaked(&password).await {
+        Ok(result) => ApiResponse::ok(result),
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
@@ -343,7 +362,7 @@ pub fn update_config(config: model::Config) -> ApiResponse<()> {
 pub fn get_categories(
     state: tauri::State<'_, crate::state::AppState>,
 ) -> ApiResponse<Vec<String>> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -357,7 +376,7 @@ pub fn create_category(
     state: tauri::State<'_, crate::state::AppState>,
     name: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -378,18 +397,14 @@ pub fn rename_category(
     old_name: String,
     new_name: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
-    let res = commands::rename_category(&mut vault.categories, &mut vec![], &old_name, &new_name);
-    if let Err(e) = res {
+    // 使用解构借用避免 borrow checker 冲突
+    let crate::state::VaultState { ref mut categories, ref mut entries, .. } = *vault;
+    if let Err(e) = commands::rename_category(categories, entries, &old_name, &new_name) {
         return ApiResponse::err(e.to_string());
-    }
-    for entry in vault.entries.iter_mut() {
-        if entry.category == old_name {
-            entry.category = new_name.clone();
-        }
     }
     drop(vault);
     auto_save(&state);
@@ -402,7 +417,7 @@ pub fn delete_category(
     state: tauri::State<'_, crate::state::AppState>,
     name: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -428,7 +443,7 @@ pub fn delete_category(
 pub fn get_tags(
     state: tauri::State<'_, crate::state::AppState>,
 ) -> ApiResponse<Vec<String>> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -442,7 +457,7 @@ pub fn create_tag(
     state: tauri::State<'_, crate::state::AppState>,
     name: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -463,20 +478,14 @@ pub fn rename_tag(
     old_name: String,
     new_name: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
-    let res = commands::rename_tag(&mut vault.tags, &mut [], &old_name, &new_name);
-    if let Err(e) = res {
+    // 使用解构借用避免 borrow checker 冲突
+    let crate::state::VaultState { ref mut tags, ref mut entries, .. } = *vault;
+    if let Err(e) = commands::rename_tag(tags, entries, &old_name, &new_name) {
         return ApiResponse::err(e.to_string());
-    }
-    for entry in vault.entries.iter_mut() {
-        for tag in entry.tags.iter_mut() {
-            if *tag == old_name {
-                *tag = new_name.clone();
-            }
-        }
     }
     drop(vault);
     auto_save(&state);
@@ -489,7 +498,7 @@ pub fn delete_tag(
     state: tauri::State<'_, crate::state::AppState>,
     name: String,
 ) -> ApiResponse<()> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -514,7 +523,7 @@ pub fn toggle_favorite(
     state: tauri::State<'_, crate::state::AppState>,
     id: String,
 ) -> ApiResponse<bool> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -533,7 +542,7 @@ pub fn toggle_favorite(
 pub fn get_favorites(
     state: tauri::State<'_, crate::state::AppState>,
 ) -> ApiResponse<Vec<model::Entry>> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -549,7 +558,7 @@ pub fn toggle_archive(
     state: tauri::State<'_, crate::state::AppState>,
     id: String,
 ) -> ApiResponse<bool> {
-    let mut vault = state.vault.lock().unwrap();
+    let mut vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }
@@ -568,7 +577,7 @@ pub fn toggle_archive(
 pub fn get_archived(
     state: tauri::State<'_, crate::state::AppState>,
 ) -> ApiResponse<Vec<model::Entry>> {
-    let vault = state.vault.lock().unwrap();
+    let vault = lock_vault!(state);
     if vault.is_locked {
         return ApiResponse::err("vault 已锁定");
     }

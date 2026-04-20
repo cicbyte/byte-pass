@@ -90,15 +90,6 @@ pub struct UnlockResult {
     pub master_key: zeroize::Zeroizing<Vec<u8>>,
 }
 
-/// 内存中的 Vault 状态（解密后）
-#[derive(Debug)]
-pub struct VaultState {
-    pub entries: Vec<Entry>,
-    pub categories: Vec<String>,
-    pub is_locked: bool,
-    pub master_key: Option<Vec<u8>>,
-}
-
 /// 用户配置
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {

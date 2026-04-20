@@ -10,4 +10,4 @@ pub mod commands;
 pub mod error;
 
 pub use error::{Error, Result};
-pub use model::{Entry, VaultHeader, VaultState, EntryInput, SearchQuery, PasswordOptions, Config};
+pub use model::{Entry, VaultHeader, EntryInput, SearchQuery, PasswordOptions, Config};

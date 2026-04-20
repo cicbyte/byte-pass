@@ -58,7 +58,7 @@ async function generate() {
   generating.value = true;
   copied.value = false;
   try {
-    const result = await generatePassword(options.value.length, options.value);
+    const result = await generatePassword(options.value);
     password.value = result.password;
   } catch (e) {
     console.error("生成密码失败:", e);

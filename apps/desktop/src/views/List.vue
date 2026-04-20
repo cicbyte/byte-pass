@@ -13,6 +13,7 @@ import {
   StarFilled,
   AppstoreOutlined,
   UnorderedListOutlined,
+  LockOutlined,
 } from "@ant-design/icons-vue";
 import { getEntries, createEntry, copyToClipboard, toggleFavorite } from "@/api/vault";
 import type { Entry, EntryInput } from "@/api/vault";

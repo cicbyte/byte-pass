@@ -278,7 +278,7 @@ pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
     // 序列化
     let json = serde_json::to_string_pretty(&new_vault_file)?;
 
-    // 原子写入：先写临时文件，再 rename 覆盖
+    // 原子写入：先写临时文件，sync_all，再 rename 覆盖
     let path = vault_path(&entry.file);
     let tmp_path = path.with_extension("bps.tmp");
 
@@ -297,6 +297,8 @@ pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
         guard
             .write_all(json.as_bytes())
             .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
+        guard.flush().map_err(|e| Error::FileLock(format!("刷新缓冲区失败: {}", e)))?;
+        guard.sync_all().map_err(|e| Error::FileLock(format!("同步磁盘失败: {}", e)))?;
     }
     // guard 和 lock 在此释放，然后原子替换
     fs::rename(&tmp_path, &path)?;
@@ -432,6 +434,8 @@ pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Re
         guard
             .write_all(json.as_bytes())
             .map_err(|e| Error::FileLock(format!("写入文件失败: {}", e)))?;
+        guard.flush().map_err(|e| Error::FileLock(format!("刷新缓冲区失败: {}", e)))?;
+        guard.sync_all().map_err(|e| Error::FileLock(format!("同步磁盘失败: {}", e)))?;
     }
     // guard 和 lock 在此释放，然后原子替换
     fs::rename(&tmp_path, &path)?;

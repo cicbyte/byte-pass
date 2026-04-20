@@ -104,9 +104,9 @@ pub fn check_password_strength(password: &str) -> (String, bool) {
     if has_symbol { score += 1; }
 
     let (strength, is_valid) = match score {
-        0..=2 => ("弱".to_string(), false),
-        3..=4 => ("中".to_string(), true),
-        5..=6 => ("强".to_string(), true),
+        0..=3 => ("弱".to_string(), false),
+        4..=5 => ("中".to_string(), true),
+        6..=7 => ("强".to_string(), true),
         _ => ("非常强".to_string(), true),
     };
 

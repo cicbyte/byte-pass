@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import {
   ArrowLeftOutlined,
@@ -54,11 +54,22 @@ onMounted(async () => {
   }
 });
 
+onBeforeUnmount(() => {
+  if (totpInterval) {
+    clearInterval(totpInterval);
+    totpInterval = null;
+  }
+});
+
 async function loadEntry() {
   loading.value = true;
   try {
     const result = await getEntry(entryId.value);
     const entry = result.entry;
+    if (!entry) {
+      message.error("条目不存在");
+      return;
+    }
     form.value = {
       title: entry.title,
       username: entry.username,
@@ -67,6 +78,7 @@ async function loadEntry() {
       note: entry.note,
       totp_secret: entry.totp_secret,
       category: entry.category,
+      tags: entry.tags ?? [],
     };
 
     if (entry.totp_secret) {

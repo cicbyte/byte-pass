@@ -253,10 +253,9 @@ export async function copyToClipboard(
  * 生成随机密码
  */
 export async function generatePassword(
-  length: number,
   options: PasswordOptions
 ): Promise<{ password: string }> {
-  const res: ApiResponse<string> = await invoke("generate_password", { length, options });
+  const res: ApiResponse<string> = await invoke("generate_password", { options });
   return { password: res.data ?? "" };
 }
 

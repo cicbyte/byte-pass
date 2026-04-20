@@ -52,25 +52,35 @@ pub fn open_in_folder(path: String) -> Result<(), String> {
     }
 }
 
-/// 用系统默认浏览器打开 URL
+/// 用系统默认浏览器打开 URL（安全实现，无 shell 注入风险）
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    let cmd = "cmd";
-    #[cfg(target_os = "windows")]
-    let args = ["/C", "start", "", &url];
-    #[cfg(target_os = "macos")]
-    let cmd = "open";
-    #[cfg(target_os = "macos")]
-    let args = [&url];
-    #[cfg(target_os = "linux")]
-    let cmd = "xdg-open";
-    #[cfg(target_os = "linux")]
-    let args = [&url];
+    // 校验 URL scheme，防止 shell 注入
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return Err("仅支持 http/https 协议".to_string());
+    }
 
-    std::process::Command::new(cmd)
-        .args(&args)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        // 使用 explorer.exe 打开 URL，避免 cmd.exe shell 解释特殊字符
+        std::process::Command::new("explorer.exe")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
