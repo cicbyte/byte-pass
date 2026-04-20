@@ -188,42 +188,25 @@ function handleDelete(name: string, count: number) {
 
     <a-spin :spinning="loading">
       <div class="categories-grid">
-        <!-- 有分类的卡片 -->
         <div
           v-for="cat in categories"
           :key="cat.name"
-          class="category-card"
+          class="cat-card"
         >
-          <div class="card-body" @click="goToCategory(cat.name)">
-            <div class="card-icon">
-              <FolderOutlined />
-            </div>
-            <div class="card-info">
-              <span class="card-name">{{ cat.name }}</span>
-              <span class="card-count">{{ cat.count }} 条</span>
-            </div>
-            <ArrowRightOutlined class="card-arrow" />
+          <div class="cat-main" @click="goToCategory(cat.name)">
+            <span class="cat-name">{{ cat.name }}</span>
+            <span class="cat-count">{{ cat.count }}</span>
           </div>
-          <div class="card-actions">
-            <button class="action-btn" title="编辑" @click.stop="openEdit(cat.name)">
-              <EditOutlined />
-            </button>
-            <button class="action-btn danger" title="删除" @click.stop="handleDelete(cat.name, cat.count)">
-              <DeleteOutlined />
-            </button>
+          <div class="cat-ops">
+            <button class="cat-btn" title="编辑" @click.stop="openEdit(cat.name)"><EditOutlined /></button>
+            <button class="cat-btn danger" title="删除" @click.stop="handleDelete(cat.name, cat.count)"><DeleteOutlined /></button>
           </div>
         </div>
 
-        <!-- 未分类 -->
-        <div v-if="uncategorizedCount > 0" class="category-card uncategorized">
-          <div class="card-body">
-            <div class="card-icon muted">
-              <FolderOutlined />
-            </div>
-            <div class="card-info">
-              <span class="card-name">未分类</span>
-              <span class="card-count">{{ uncategorizedCount }} 条</span>
-            </div>
+        <div v-if="uncategorizedCount > 0" class="cat-card muted">
+          <div class="cat-main">
+            <span class="cat-name">未分类</span>
+            <span class="cat-count">{{ uncategorizedCount }}</span>
           </div>
         </div>
 
@@ -337,123 +320,72 @@ export default { name: "CategoriesView" };
 
 .categories-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: var(--spacing-md);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
 }
 
-.category-card {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
-  overflow: hidden;
-}
-
-.category-card:not(.uncategorized):hover {
-  border-color: var(--color-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.category-card.uncategorized {
-  opacity: 0.6;
-}
-
-.card-body {
+.cat-card {
   display: flex;
   align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-lg);
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  transition: background 150ms ease;
+}
+.cat-card:hover { background: var(--bg-input); }
+.cat-card.muted { opacity: 0.5; }
+
+.cat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   cursor: pointer;
 }
+.cat-card.muted .cat-main { cursor: default; }
 
-.category-card.uncategorized .card-body {
-  cursor: default;
-}
-
-.card-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  background: var(--color-primary-bg);
-  border-radius: var(--radius-sm);
-  font-size: 18px;
-  color: var(--color-primary);
-  flex-shrink: 0;
-}
-
-.card-icon.muted {
-  background: var(--bg-input);
-  color: var(--text-tertiary);
-}
-
-.card-info {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.card-name {
-  font-size: 14px;
-  font-weight: 600;
+.cat-name {
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.card-count {
+.cat-count {
   font-size: 12px;
   color: var(--text-tertiary);
   font-family: "JetBrains Mono", monospace;
-}
-
-.card-arrow {
-  color: var(--text-disabled);
-  font-size: 12px;
   flex-shrink: 0;
-  transition: color var(--transition-fast);
 }
 
-.card-body:hover .card-arrow {
-  color: var(--color-primary);
-}
-
-.card-actions {
+.cat-ops {
   display: flex;
-  border-top: 1px solid var(--border-base);
+  gap: 0;
+  flex-shrink: 0;
+  margin-left: 8px;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
-
-.action-btn {
-  flex: 1;
-  display: inline-flex;
+.cat-card:hover .cat-ops { opacity: 1; }
+.cat-btn {
+  display: flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  width: 26px;
+  height: 26px;
   border: none;
-  background: transparent;
+  background: none;
   color: var(--text-tertiary);
   cursor: pointer;
+  border-radius: 4px;
   font-size: 13px;
-  transition: all var(--transition-fast);
+  transition: color 100ms ease;
 }
-
-.action-btn:first-child {
-  border-right: 1px solid var(--border-base);
-}
-
-.action-btn:hover {
-  background: var(--bg-input);
-  color: var(--color-primary);
-}
-
-.action-btn.danger:hover {
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
-}
+.cat-btn:hover { color: var(--text-primary); }
+.cat-btn.danger:hover { color: var(--color-danger); }
 
 .empty-state {
   grid-column: 1 / -1;

@@ -147,19 +147,6 @@ function handleDelete(name: string, count: number) {
   });
 }
 
-// 预设标签颜色
-const tagColors = [
-  "blue", "green", "orange", "red", "purple",
-  "cyan", "geekblue", "lime", "gold", "magenta",
-];
-
-function getTagColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return tagColors[Math.abs(hash) % tagColors.length];
-}
 </script>
 
 <template>
@@ -197,19 +184,13 @@ function getTagColor(name: string): string {
           :key="tag.name"
           class="tag-card"
         >
-          <div class="card-body">
-            <a-tag :color="getTagColor(tag.name)" class="tag-badge">
-              {{ tag.name }}
-            </a-tag>
-            <span class="card-count">{{ tag.count }} 条</span>
+          <div class="tag-main">
+            <span class="tag-name">{{ tag.name }}</span>
+            <span class="tag-count">{{ tag.count }}</span>
           </div>
-          <div class="card-actions">
-            <button class="action-btn" title="编辑" @click="openEdit(tag.name)">
-              <EditOutlined />
-            </button>
-            <button class="action-btn danger" title="删除" @click="handleDelete(tag.name, tag.count)">
-              <DeleteOutlined />
-            </button>
+          <div class="tag-ops">
+            <button class="tag-btn" title="编辑" @click="openEdit(tag.name)"><EditOutlined /></button>
+            <button class="tag-btn danger" title="删除" @click="handleDelete(tag.name, tag.count)"><DeleteOutlined /></button>
           </div>
         </div>
 
@@ -319,74 +300,68 @@ function getTagColor(name: string): string {
 
 .tags-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--spacing-md);
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
 }
 
 .tag-card {
+  display: flex;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 8px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-md);
-  transition: all var(--transition-fast);
-  overflow: hidden;
+  transition: background 150ms ease;
 }
+.tag-card:hover { background: var(--bg-input); }
 
-.tag-card:hover {
-  border-color: var(--color-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.card-body {
+.tag-main {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--spacing-lg);
+  gap: 12px;
 }
-
-.tag-badge {
-  font-size: 14px;
-  padding: 2px 12px;
-  border-radius: var(--radius-sm);
+.tag-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-
-.card-count {
+.tag-count {
   font-size: 12px;
   color: var(--text-tertiary);
   font-family: "JetBrains Mono", monospace;
+  flex-shrink: 0;
 }
 
-.card-actions {
+.tag-ops {
   display: flex;
-  border-top: 1px solid var(--border-base);
+  gap: 0;
+  flex-shrink: 0;
+  margin-left: 8px;
+  opacity: 0;
+  transition: opacity 120ms ease;
 }
-
-.action-btn {
-  flex: 1;
-  display: inline-flex;
+.tag-card:hover .tag-ops { opacity: 1; }
+.tag-btn {
+  display: flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  width: 26px;
+  height: 26px;
   border: none;
-  background: transparent;
+  background: none;
   color: var(--text-tertiary);
   cursor: pointer;
+  border-radius: 4px;
   font-size: 13px;
-  transition: all var(--transition-fast);
+  transition: color 100ms ease;
 }
-
-.action-btn:first-child {
-  border-right: 1px solid var(--border-base);
-}
-
-.action-btn:hover {
-  background: var(--bg-input);
-  color: var(--color-primary);
-}
-
-.action-btn.danger:hover {
-  background: var(--color-danger-bg);
-  color: var(--color-danger);
-}
+.tag-btn:hover { color: var(--text-primary); }
+.tag-btn.danger:hover { color: var(--color-danger); }
 
 .empty-state {
   grid-column: 1 / -1;

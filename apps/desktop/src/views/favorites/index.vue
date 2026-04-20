@@ -113,43 +113,18 @@ async function handleCopyPassword(entry: Entry) {
           class="entry-card"
           @click="selectedEntryId = entry.id"
         >
-          <div class="entry-header">
-            <h3 class="entry-title">{{ entry.title }}</h3>
-            <div class="entry-actions">
-              <a-button
-                type="text"
-                size="small"
-                @click.stop="handleToggleFavorite(entry)"
-                title="取消收藏"
-              >
-                <template #icon><StarFilled style="color: #faad14" /></template>
-              </a-button>
-              <a-button
-                type="text"
-                size="small"
-                @click.stop="handleCopyUsername(entry)"
-                title="复制用户名"
-              >
-                <template #icon><CopyOutlined /></template>
-              </a-button>
-              <a-button
-                type="text"
-                size="small"
-                @click.stop="handleCopyPassword(entry)"
-                title="复制密码"
-              >
-                <template #icon><KeyOutlined /></template>
-              </a-button>
+          <div class="ec-row">
+            <span class="ec-title">{{ entry.title }}</span>
+            <div class="ec-ops">
+              <button class="ec-btn" @click.stop="handleToggleFavorite(entry)" title="取消收藏"><StarFilled class="ec-star-on" /></button>
+              <button class="ec-btn" @click.stop="handleCopyUsername(entry)" title="复制用户名"><CopyOutlined /></button>
+              <button class="ec-btn" @click.stop="handleCopyPassword(entry)" title="复制密码"><KeyOutlined /></button>
             </div>
           </div>
-          <p class="entry-username">{{ entry.username }}</p>
-          <div class="entry-footer">
-            <a-tag v-if="entry.category" color="blue">
-              {{ entry.category }}
-            </a-tag>
-            <a-tag v-for="tag in (entry.tags ?? [])" :key="tag" color="purple">
-              {{ tag }}
-            </a-tag>
+          <div class="ec-sub">{{ entry.username || '\u00A0' }}</div>
+          <div class="ec-tags">
+            <span v-if="entry.category" class="ec-chip">{{ entry.category }}</span>
+            <span v-for="tag in (entry.tags ?? []).slice(0, 2)" :key="tag" class="ec-chip">{{ tag }}</span>
           </div>
         </div>
 
@@ -206,63 +181,79 @@ async function handleCopyPassword(entry: Entry) {
 
 .entries-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: var(--spacing-md);
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
 }
 
 .entry-card {
+  padding: 14px 16px;
+  border-radius: 8px;
   background: var(--bg-elevated);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-lg);
   cursor: pointer;
-  transition: all var(--transition-fast);
+  transition: background 150ms ease;
 }
+.entry-card:hover { background: var(--bg-input); }
 
-.entry-card:hover {
-  border-color: var(--color-primary);
-  box-shadow: var(--shadow-sm);
-}
-
-.entry-header {
+.ec-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  gap: 8px;
 }
-
-.entry-title {
-  font-size: 15px;
+.ec-title {
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
-  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
-  min-width: 0;
 }
-
-.entry-actions {
-  display: flex;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.entry-username {
-  font-size: 13px;
+.ec-sub {
+  font-size: 12px;
   color: var(--text-tertiary);
-  margin: 0 0 var(--spacing-sm) 0;
+  margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.entry-footer {
+.ec-tags {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+  margin-top: 8px;
   flex-wrap: wrap;
 }
+.ec-chip {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  background: var(--bg-input);
+  padding: 0 7px;
+  border-radius: 3px;
+  line-height: 20px;
+}
+.ec-ops {
+  display: flex;
+  gap: 0;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.entry-card:hover .ec-ops { opacity: 1; }
+.ec-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  border-radius: 4px;
+  font-size: 13px;
+  transition: color 100ms ease;
+}
+.ec-btn:hover { color: var(--text-primary); }
+.ec-star-on { color: #fbbf24; }
 
 .empty-state {
   grid-column: 1 / -1;
