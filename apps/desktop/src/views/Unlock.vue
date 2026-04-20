@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
 import {
   LockOutlined,
   KeyOutlined,
@@ -30,6 +30,7 @@ import { ExclamationCircleOutlined } from "@ant-design/icons-vue";
 const vaultStore = useVaultStore();
 const themeStore = useThemeStore();
 const router = useRouter();
+const route = useRoute();
 const appWindow = getCurrentWindow();
 
 const password = ref("");
@@ -56,9 +57,29 @@ const viewMode = ref<"select" | "unlock" | "create">("select");
 onMounted(async () => {
   try {
     hasVaults.value = await checkHasVaults();
-    if (hasVaults.value) {
+    const queryVault = route.query.vault as string;
+    const queryAction = route.query.action as string;
+
+    if (queryAction === "create") {
+      // 从 Navbar "新建保险库" 跳转过来
+      if (hasVaults.value) {
+        vaultList.value = await listVaults();
+      }
+      viewMode.value = hasVaults.value ? "select" : "create";
+      if (!hasVaults.value) {
+        // 首次使用，直接显示创建表单
+      } else {
+        // 有保险库，显示列表但同时打开新建弹窗
+        openCreateModal();
+      }
+    } else if (hasVaults.value) {
       vaultList.value = await listVaults();
-      if (vaultList.value.length === 1) {
+      if (queryVault && vaultList.value.some((v) => v.name === queryVault)) {
+        // 从 Navbar 切换保险库跳转过来，自动选中目标
+        selectedVault.value = queryVault;
+        hint.value = vaultList.value.find((v) => v.name === queryVault)?.hint ?? "";
+        viewMode.value = "unlock";
+      } else if (vaultList.value.length === 1) {
         // 只有一个保险库，直接进入解锁模式
         selectedVault.value = vaultList.value[0].name;
         viewMode.value = "unlock";

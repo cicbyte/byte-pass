@@ -2,10 +2,11 @@
 /**
  * Navbar 自绘标题栏（byte-pass 密码管理器）
  *
- * 左：收缩按钮（紧贴 Sidebar 右侧） + 面包屑
+ * 左：收缩按钮 + 面包屑
+ * 中：保险库切换器
  * 右：锁定 + 明暗切换 + 设置 + 窗口控制
  */
-import { computed } from "vue";
+import { ref, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   MinusOutlined,
@@ -15,12 +16,17 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   LockOutlined,
+  DownOutlined,
+  PlusOutlined,
+  CheckOutlined,
+  LoadingOutlined,
 } from "@ant-design/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useThemeStore } from "@/stores/theme";
 import { useLayoutStore } from "@/stores/layout";
 import { useVaultStore } from "@/stores/vault";
-import { lockVault } from "@/api/vault";
+import { lockVault, listVaults, unlockVault } from "@/api/vault";
+import type { VaultEntry } from "@/api/vault";
 import { message } from "ant-design-vue";
 
 const route = useRoute();
@@ -30,7 +36,7 @@ const layout = useLayoutStore();
 const vaultStore = useVaultStore();
 const appWindow = getCurrentWindow();
 
-/** 面包屑：分组 / 页名 两级（来自 route.meta.group + title） */
+/** 面包屑：分组 / 页名 两级 */
 const breadcrumbItems = computed(() => {
   const group = (route.meta.group as string) || "";
   const title = (route.meta.title as string) || "byte-pass";
@@ -40,14 +46,60 @@ const breadcrumbItems = computed(() => {
   return items;
 });
 
+// ===== 保险库切换弹窗 =====
+const popoverVisible = ref(false);
+const vaultList = ref<VaultEntry[]>([]);
+const switchingVault = ref("");
+
+async function loadVaultList() {
+  try {
+    vaultList.value = await listVaults();
+  } catch {
+    // ignore
+  }
+}
+
+function onPopoverOpen(visible: boolean) {
+  popoverVisible.value = visible;
+  if (visible) {
+    loadVaultList();
+  }
+}
+
+async function switchToVault(entry: VaultEntry) {
+  if (entry.name === vaultStore.vaultName) return;
+  switchingVault.value = entry.name;
+  try {
+    // 先锁定当前保险库
+    await lockVault();
+    vaultStore.lock();
+    popoverVisible.value = false;
+    // 跳转到解锁页，自动选中目标保险库
+    router.push({ path: "/unlock", query: { vault: entry.name } });
+  } catch {
+    vaultStore.lock();
+    popoverVisible.value = false;
+    router.push({ path: "/unlock", query: { vault: entry.name } });
+  } finally {
+    switchingVault.value = "";
+  }
+}
+
+function goCreateVault() {
+  popoverVisible.value = false;
+  router.push({ path: "/unlock", query: { action: "create" } });
+  // 同时锁定
+  lockVault().catch(() => {});
+  vaultStore.lock();
+}
+
 /** 锁定 vault */
 async function handleLock() {
   try {
     await lockVault();
     vaultStore.lock();
     message.success("已锁定");
-  } catch (e) {
-    console.error("锁定失败:", e);
+  } catch {
     message.error("锁定失败");
   }
 }
@@ -56,7 +108,6 @@ async function handleLock() {
 <template>
   <div class="navbar" data-tauri-drag-region>
     <div class="navbar-left" data-tauri-drag-region>
-      <!-- 收缩按钮：Navbar 最左侧，紧贴 Sidebar 右侧 -->
       <button
         class="sidebar-toggle"
         data-tauri-drag-region="false"
@@ -79,18 +130,55 @@ async function handleLock() {
     </div>
 
     <div class="navbar-center" data-tauri-drag-region>
-      <span v-if="vaultStore.vaultName" class="vault-badge" data-tauri-drag-region="false">
-        <LockOutlined class="vault-badge-icon" />
-        {{ vaultStore.vaultName }}
-      </span>
+      <a-popover
+        trigger="click"
+        placement="bottom"
+        :open="popoverVisible"
+        @open-change="onPopoverOpen"
+      >
+        <template #content>
+          <div class="vault-popover">
+            <div class="vault-popover-title">保险库</div>
+            <div class="vault-popover-list">
+              <div
+                v-for="entry in vaultList"
+                :key="entry.name"
+                class="vault-popover-item"
+                :class="{ active: entry.name === vaultStore.vaultName, switching: switchingVault === entry.name }"
+                @click="switchToVault(entry)"
+              >
+                <div class="vault-popover-item-icon">
+                  <CheckOutlined v-if="entry.name === vaultStore.vaultName" />
+                  <LockOutlined v-else />
+                </div>
+                <div class="vault-popover-item-info">
+                  <span class="vault-popover-item-name">{{ entry.name }}</span>
+                  <span v-if="entry.hint" class="vault-popover-item-hint">{{ entry.hint }}</span>
+                </div>
+                <LoadingOutlined v-if="switchingVault === entry.name" class="vault-popover-loading" />
+              </div>
+            </div>
+            <div class="vault-popover-divider" />
+            <div class="vault-popover-action" @click="goCreateVault">
+              <PlusOutlined />
+              <span>新建保险库</span>
+            </div>
+          </div>
+        </template>
+        <span
+          v-if="vaultStore.vaultName"
+          class="vault-badge"
+          data-tauri-drag-region="false"
+        >
+          <LockOutlined class="vault-badge-icon" />
+          {{ vaultStore.vaultName }}
+          <DownOutlined class="vault-badge-arrow" />
+        </span>
+      </a-popover>
     </div>
 
     <div class="navbar-right" data-tauri-drag-region>
-      <button
-        class="icon-btn"
-        title="锁定"
-        @click="handleLock"
-      >
+      <button class="icon-btn" title="锁定" @click="handleLock">
         <LockOutlined />
       </button>
       <button
@@ -98,7 +186,6 @@ async function handleLock() {
         :title="themeStore.isDark ? '切换到浅色' : '切换到深色'"
         @click="themeStore.setMode(themeStore.isDark ? 'light' : 'dark')"
       >
-        <!-- 暗色时显示太阳（点击切到亮色）；亮色时显示月亮（点击切到暗色）。Feather 线性图标，currentColor 跟随文字色 -->
         <svg v-if="themeStore.isDark" class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="5" />
           <line x1="12" y1="1" x2="12" y2="3" />
@@ -114,11 +201,7 @@ async function handleLock() {
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
         </svg>
       </button>
-      <button
-        class="icon-btn"
-        title="设置"
-        @click="router.push('/settings')"
-      >
+      <button class="icon-btn" title="设置" @click="router.push('/settings')">
         <SettingOutlined />
       </button>
       <span class="divider" />
@@ -189,10 +272,26 @@ async function handleLock() {
   color: var(--text-secondary);
   font-family: "JetBrains Mono", monospace;
   font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  user-select: none;
+}
+.vault-badge:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+  background: var(--color-primary-bg);
 }
 .vault-badge-icon {
   font-size: 11px;
   color: var(--color-primary);
+}
+.vault-badge-arrow {
+  font-size: 10px;
+  opacity: 0.5;
+  transition: transform var(--transition-fast);
+}
+.vault-badge:hover .vault-badge-arrow {
+  opacity: 1;
 }
 .navbar-right {
   display: flex;
@@ -205,15 +304,12 @@ async function handleLock() {
   font-size: 13px;
   color: var(--text-secondary);
 }
-/* 上级分组：弱色 */
 .breadcrumb :deep(.ant-breadcrumb-link) {
   color: var(--text-tertiary);
 }
-/* 分隔符：弱化 */
 .breadcrumb :deep(.ant-breadcrumb-separator) {
   color: var(--text-disabled);
 }
-/* 当前页：主色加粗，清晰层级 */
 .breadcrumb :deep(.crumb-current > .ant-breadcrumb-link) {
   color: var(--color-primary);
   font-weight: 600;
@@ -268,5 +364,98 @@ async function handleLock() {
 .win-close:hover {
   background: var(--color-danger);
   color: #fff;
+}
+
+/* ===== 保险库切换弹窗 ===== */
+.vault-popover {
+  min-width: 220px;
+  margin: -12px -16px;
+}
+.vault-popover-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  padding: 8px 12px 4px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.vault-popover-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+.vault-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.vault-popover-item:hover {
+  background: var(--bg-elevated);
+}
+.vault-popover-item.active {
+  background: var(--color-primary-bg);
+}
+.vault-popover-item.switching {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.vault-popover-item-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+.vault-popover-item.active .vault-popover-item-icon {
+  color: var(--color-primary);
+}
+.vault-popover-item:not(.active) .vault-popover-item-icon {
+  color: var(--text-tertiary);
+}
+.vault-popover-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.vault-popover-item-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.vault-popover-item-hint {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-popover-loading {
+  color: var(--color-primary);
+  font-size: 14px;
+}
+.vault-popover-divider {
+  height: 1px;
+  background: var(--border-base);
+  margin: 4px 0;
+}
+.vault-popover-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--color-primary);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+.vault-popover-action:hover {
+  background: var(--color-primary-bg);
 }
 </style>
