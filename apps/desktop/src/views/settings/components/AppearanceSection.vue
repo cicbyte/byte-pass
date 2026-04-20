@@ -2,15 +2,26 @@
 /**
  * 外观分区（设置 → 外观）— byte-pass 密码管理器
  *
- * 主题设置：主题模式、主题色
+ * 三个子 tab：配色方案 / 壁纸 / 动画
  */
+import { ref } from "vue";
 import { useThemeStore } from "@/stores/theme";
+import AppearanceForm from "./AppearanceForm.vue";
+import WallpaperSection from "./WallpaperSection.vue";
+import AnimationForm from "./AnimationForm.vue";
 
 const themeStore = useThemeStore();
+const activeTab = ref<"theme" | "wallpaper" | "animation">("theme");
+
+const tabs = [
+  { key: "theme", label: "配色方案" },
+  { key: "wallpaper", label: "壁纸" },
+  { key: "animation", label: "动画" },
+] as const;
 </script>
 
 <template>
-  <section class="pane">
+  <section class="pane pane-appearance">
     <h2 class="pane-title">外观</h2>
 
     <!-- 主题模式 -->
@@ -26,25 +37,27 @@ const themeStore = useThemeStore();
       </p>
     </div>
 
-    <!-- 主题色 -->
-    <div class="appearance-section">
-      <div class="section-head">主题色</div>
-      <div class="preset-list">
-        <div
-          v-for="preset in ['blue', 'emerald', 'violet', 'amber', 'rose']"
-          :key="preset"
-          class="preset-item"
-          :class="{ active: themeStore.preset === preset }"
-          @click="themeStore.setPreset(preset as any)"
-        >
-          <div class="preset-color" :class="`preset-${preset}`"></div>
-          <span class="preset-name">{{ preset }}</span>
-        </div>
-      </div>
-      <p class="hint">
-        选择主题色。主题色将应用于按钮、链接等界面元素。
-      </p>
+    <!-- 二级 tab 导航 -->
+    <div class="sub-tabs">
+      <button
+        v-for="tab in tabs"
+        :key="tab.key"
+        class="sub-tab"
+        :class="{ active: activeTab === tab.key }"
+        @click="activeTab = tab.key"
+      >
+        {{ tab.label }}
+      </button>
     </div>
+
+    <!-- 配色方案 -->
+    <AppearanceForm v-if="activeTab === 'theme'" />
+
+    <!-- 壁纸 -->
+    <WallpaperSection v-else-if="activeTab === 'wallpaper'" />
+
+    <!-- 动画 -->
+    <AnimationForm v-else-if="activeTab === 'animation'" />
   </section>
 </template>
 
@@ -79,66 +92,34 @@ const themeStore = useThemeStore();
   line-height: 1.6;
 }
 
-/* 主题色选择 */
-.preset-list {
+/* 二级 tab 导航 */
+.sub-tabs {
   display: flex;
-  gap: var(--spacing-md);
-  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: var(--spacing-md);
+  border-bottom: 1px solid var(--border-light);
 }
 
-.preset-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-xs);
+.sub-tab {
+  padding: 8px 16px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
-  padding: var(--spacing-sm);
-  border-radius: var(--radius-md);
   transition: all var(--transition-fast);
+  margin-bottom: -1px;
 }
 
-.preset-item:hover {
-  background: var(--bg-elevated);
+.sub-tab:hover {
+  color: var(--text-primary);
 }
 
-.preset-item.active {
-  background: var(--color-primary-bg);
-}
-
-.preset-color {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  border: 2px solid transparent;
-}
-
-.preset-item.active .preset-color {
-  border-color: var(--color-primary);
-}
-
-.preset-blue {
-  background: #5e6ad2;
-}
-
-.preset-emerald {
-  background: #10b981;
-}
-
-.preset-violet {
-  background: #8b5cf6;
-}
-
-.preset-amber {
-  background: #f59e0b;
-}
-
-.preset-rose {
-  background: #f43f5e;
-}
-
-.preset-name {
-  font-size: 12px;
-  color: var(--text-secondary);
-  text-transform: capitalize;
+.sub-tab.active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  font-weight: 600;
 }
 </style>
