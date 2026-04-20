@@ -10,14 +10,14 @@ const routes = [
   {
     path: "/unlock",
     name: "unlock",
-    component: () => import("@/views/Unlock.vue"),
+    component: () => import("@/views/unlock/index.vue"),
     meta: { title: "解锁", fullsize: true },
   },
   // ===== 主界面 =====
   {
     path: "/list",
     name: "list",
-    component: () => import("@/views/List.vue"),
+    component: () => import("@/views/list/index.vue"),
     meta: { title: "密码", group: "密码", fullsize: true },
   },
   {
@@ -32,13 +32,7 @@ const routes = [
     component: () => import("@/views/archive/index.vue"),
     meta: { title: "归档", group: "密码", fullsize: true },
   },
-  {
-    path: "/entry/:id",
-    name: "entry-detail",
-    component: () => import("@/views/EntryDetail.vue"),
-    meta: { title: "条目详情", fullsize: true },
-  },
-  // ===== 工具 =====
+  // ===== 基础数据 =====
   {
     path: "/categories",
     name: "categories",
@@ -51,10 +45,11 @@ const routes = [
     component: () => import("@/views/tags/index.vue"),
     meta: { title: "标签管理", group: "基础数据", fullsize: true },
   },
+  // ===== 工具 =====
   {
     path: "/generator",
     name: "generator",
-    component: () => import("@/views/Generator.vue"),
+    component: () => import("@/views/generator/index.vue"),
     meta: { title: "密码生成器", fullsize: true },
   },
   // ===== 设置 =====

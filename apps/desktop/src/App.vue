@@ -6,7 +6,7 @@ import zhCN from "ant-design-vue/es/locale/zh_CN";
 import { useThemeStore } from "@/stores/theme";
 import { useVaultStore } from "@/stores/vault";
 import AppLayout from "@/components/layout/AppLayout.vue";
-import Unlock from "@/views/Unlock.vue";
+import Unlock from "@/views/unlock/index.vue";
 
 const themeStore = useThemeStore();
 const vaultStore = useVaultStore();
