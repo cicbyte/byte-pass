@@ -11,7 +11,9 @@ import {
   KeyOutlined,
   StarFilled,
   StarOutlined,
+  QrcodeOutlined,
 } from "@ant-design/icons-vue";
+import QrcodeVue from "qrcode.vue";
 import {
   getEntry,
   updateEntry,
@@ -229,6 +231,9 @@ async function handleGenerate() {
   }
 }
 
+// 二维码
+const qrVisible = ref(false);
+
 // tags
 const tagInput = ref("");
 function addTag() {
@@ -309,6 +314,9 @@ function removeTag(tag: string) {
               <a-button type="text" size="small" @click="handleGenerate" title="生成密码">
                 <KeyOutlined />
               </a-button>
+              <a-button type="text" size="small" @click="qrVisible = true" title="显示二维码">
+                <QrcodeOutlined />
+              </a-button>
             </template>
           </a-input-password>
         </a-form-item>
@@ -375,6 +383,26 @@ function removeTag(tag: string) {
       </div>
     </template>
   </a-drawer>
+
+  <!-- 二维码弹窗 -->
+  <a-modal
+    v-model:open="qrVisible"
+    title="密码二维码"
+    :footer="null"
+    centered
+    width="320px"
+  >
+    <div class="qr-wrap">
+      <QrcodeVue
+        v-if="form.password"
+        :value="form.password"
+        :size="240"
+        level="M"
+        render-as="svg"
+      />
+      <p class="qr-hint">使用手机扫描二维码复制密码</p>
+    </div>
+  </a-modal>
 </template>
 
 <style scoped>
@@ -434,5 +462,19 @@ function removeTag(tag: string) {
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+}
+
+.qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 0;
+}
+
+.qr-hint {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  text-align: center;
 }
 </style>
