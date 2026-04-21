@@ -1,4 +1,7 @@
 //! TUI 界面模块（ratatui + crossterm）
+//!
+//! 布局：左侧分类 | 中间条目列表 | 右侧详情
+//! 快捷键：q/Esc 退出 | / 搜索 | j/k 导航 | Enter 详情 | c/u 复制 | f 收藏 | a 归档 | d 删除
 
 use byte_pass_core::{commands, model};
 use crossterm::{
@@ -16,7 +19,6 @@ use ratatui::{
 };
 use std::io;
 
-/// TUI 应用状态
 struct App {
     entries: Vec<model::Entry>,
     categories: Vec<String>,
@@ -24,9 +26,11 @@ struct App {
     master_key: zeroize::Zeroizing<Vec<u8>>,
     vault_name: String,
     selected_index: usize,
+    selected_category: Option<usize>, // None = 全部
     search_query: String,
     input_mode: InputMode,
     show_detail: bool,
+    show_sidebar: bool,
     status_msg: String,
     should_quit: bool,
 }
@@ -46,30 +50,68 @@ impl App {
             master_key,
             vault_name,
             selected_index: 0,
+            selected_category: None,
             search_query: String::new(),
             input_mode: InputMode::Normal,
             show_detail: false,
+            show_sidebar: true,
             status_msg: String::new(),
             should_quit: false,
         }
     }
 
-    fn filtered_indices(&self) -> Vec<usize> {
-        if self.search_query.is_empty() {
-            return (0..self.entries.len()).filter(|&i| !self.entries[i].archived).collect();
+    /// 获取所有分类（含条目数）
+    fn category_list(&self) -> Vec<(&str, usize)> {
+        let mut list: Vec<(&str, usize)> = vec![("全部", 0)];
+        let mut total = 0;
+        for cat in &self.categories {
+            let count = self.entries.iter().filter(|e| !e.archived && e.category == *cat).count();
+            if count > 0 {
+                list.push((cat.as_str(), count));
+                total += count;
+            }
         }
-        let q = self.search_query.to_lowercase();
+        // 条目中有但 categories 列表中没有的分类
+        let known: Vec<&String> = self.categories.iter().collect();
+        let mut extra: Vec<(&str, usize)> = Vec::new();
+        for e in &self.entries {
+            if !e.archived && !e.category.is_empty() && !known.contains(&&e.category) {
+                if !extra.iter().any(|(name, _)| *name == e.category.as_str()) {
+                    let count = self.entries.iter().filter(|x| !x.archived && x.category == e.category).count();
+                    extra.push((e.category.as_str(), count));
+                }
+            }
+        }
+        list.append(&mut extra);
+        list[0].1 = total;
+        list
+    }
+
+    fn filtered_indices(&self) -> Vec<usize> {
+        let cat_filter = self.selected_category.and_then(|i| {
+            self.category_list().get(i).map(|(name, _)| *name)
+        });
+
         self.entries
             .iter()
             .enumerate()
             .filter(|(_, e)| {
-                !e.archived
-                    && (e.title.to_lowercase().contains(&q)
+                if e.archived { return false; }
+                // 分类过滤
+                if let Some(cat) = cat_filter {
+                    if cat != "全部" && e.category != cat { return false; }
+                }
+                // 搜索过滤
+                if !self.search_query.is_empty() {
+                    let q = self.search_query.to_lowercase();
+                    return e.title.to_lowercase().contains(&q)
                         || e.username.to_lowercase().contains(&q)
                         || e.url.to_lowercase().contains(&q)
                         || e.category.to_lowercase().contains(&q)
                         || e.note.to_lowercase().contains(&q)
-                        || e.tags.iter().any(|t| t.to_lowercase().contains(&q)))
+                        || e.tags.iter().any(|t| t.to_lowercase().contains(&q));
+                }
+                true
             })
             .map(|(i, _)| i)
             .collect()
@@ -82,31 +124,21 @@ impl App {
 
     fn next(&mut self) {
         let len = self.filtered_indices().len();
-        if len > 0 {
-            self.selected_index = (self.selected_index + 1) % len;
-        }
+        if len > 0 { self.selected_index = (self.selected_index + 1) % len; }
     }
 
     fn prev(&mut self) {
         let len = self.filtered_indices().len();
         if len > 0 {
-            self.selected_index = if self.selected_index > 0 {
-                self.selected_index - 1
-            } else {
-                len - 1
-            };
+            self.selected_index = if self.selected_index > 0 { self.selected_index - 1 } else { len - 1 };
         }
     }
 
     fn copy_password(&mut self) {
         if let Some(entry) = self.selected_entry() {
             match commands::copy_to_clipboard(&entry.password) {
-                Ok(_) => {
-                    self.status_msg = format!("✓ 密码已复制: {}", entry.title);
-                }
-                Err(e) => {
-                    self.status_msg = format!("✗ 复制失败: {}", e);
-                }
+                Ok(_) => self.status_msg = format!("✓ 密码已复制: {}", entry.title),
+                Err(e) => self.status_msg = format!("✗ 复制失败: {}", e),
             }
         }
     }
@@ -114,12 +146,22 @@ impl App {
     fn copy_username(&mut self) {
         if let Some(entry) = self.selected_entry() {
             match commands::copy_to_clipboard(&entry.username) {
-                Ok(_) => {
-                    self.status_msg = format!("✓ 用户名已复制: {}", entry.title);
+                Ok(_) => self.status_msg = format!("✓ 用户名已复制: {}", entry.title),
+                Err(e) => self.status_msg = format!("✗ 复制失败: {}", e),
+            }
+        }
+    }
+
+    fn toggle_favorite(&mut self) {
+        if let Some(entry) = self.selected_entry() {
+            let id = entry.id.clone();
+            let title = entry.title.clone();
+            match commands::toggle_favorite(&mut self.entries, &id) {
+                Ok(fav) => {
+                    self.status_msg = if fav { format!("★ 已收藏: {}", title) } else { format!("☆ 已取消收藏: {}", title) };
+                    self.save();
                 }
-                Err(e) => {
-                    self.status_msg = format!("✗ 复制失败: {}", e);
-                }
+                Err(e) => self.status_msg = format!("✗ 操作失败: {}", e),
             }
         }
     }
@@ -130,16 +172,15 @@ impl App {
             let title = entry.title.clone();
             match commands::toggle_archive(&mut self.entries, &id) {
                 Ok(archived) => {
-                    self.status_msg = if archived {
-                        format!("✓ 已归档: {}", title)
-                    } else {
-                        format!("✓ 已取消归档: {}", title)
-                    };
+                    self.status_msg = if archived { format!("✓ 已归档: {}", title) } else { format!("✓ 已取消归档: {}", title) };
                     self.save();
+                    // 归档后调整选中索引
+                    let len = self.filtered_indices().len();
+                    if self.selected_index >= len && len > 0 {
+                        self.selected_index = len - 1;
+                    }
                 }
-                Err(e) => {
-                    self.status_msg = format!("✗ 操作失败: {}", e);
-                }
+                Err(e) => self.status_msg = format!("✗ 操作失败: {}", e),
             }
         }
     }
@@ -177,26 +218,37 @@ pub fn run(
             if key.kind == KeyEventKind::Press {
                 match app.input_mode {
                     InputMode::Normal => match key.code {
-                        KeyCode::Char('q') => {
-                            app.should_quit = true;
-                        }
+                        KeyCode::Char('q') | KeyCode::Esc => app.should_quit = true,
                         KeyCode::Char('/') => {
                             app.input_mode = InputMode::Search;
                             app.search_query.clear();
                         }
                         KeyCode::Down | KeyCode::Char('j') => app.next(),
                         KeyCode::Up | KeyCode::Char('k') => app.prev(),
-                        KeyCode::Enter | KeyCode::Char(' ') => {
-                            app.show_detail = !app.show_detail;
-                        }
+                        KeyCode::Enter | KeyCode::Char(' ') => app.show_detail = !app.show_detail,
                         KeyCode::Char('c') => app.copy_password(),
                         KeyCode::Char('u') => app.copy_username(),
+                        KeyCode::Char('f') => app.toggle_favorite(),
                         KeyCode::Char('a') => app.toggle_archive(),
-                        KeyCode::Char('h') => {
-                            app.show_detail = false;
+                        KeyCode::Char('h') => app.show_detail = false,
+                        KeyCode::Char('l') => app.show_detail = true,
+                        KeyCode::Char('s') => app.show_sidebar = !app.show_sidebar,
+                        KeyCode::Tab => {
+                            // Tab 切换分类
+                            let cats = app.category_list();
+                            if !cats.is_empty() {
+                                let current = app.selected_category.unwrap_or(0);
+                                app.selected_category = Some((current + 1) % cats.len());
+                                app.selected_index = 0;
+                            }
                         }
-                        KeyCode::Char('l') => {
-                            app.show_detail = true;
+                        KeyCode::BackTab => {
+                            let cats = app.category_list();
+                            if !cats.is_empty() {
+                                let current = app.selected_category.unwrap_or(0);
+                                app.selected_category = Some(if current > 0 { current - 1 } else { cats.len() - 1 });
+                                app.selected_index = 0;
+                            }
                         }
                         _ => {}
                     },
@@ -224,17 +276,11 @@ pub fn run(
             }
         }
 
-        if app.should_quit {
-            break;
-        }
+        if app.should_quit { break; }
     }
 
     disable_raw_mode()?;
-    execute!(
-        terminal.backend_mut(),
-        LeaveAlternateScreen,
-        DisableMouseCapture
-    )?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
     terminal.show_cursor()?;
     Ok(())
 }
@@ -242,36 +288,36 @@ pub fn run(
 fn ui(f: &mut Frame, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(0),
-            Constraint::Length(1),
-        ])
+        .constraints([Constraint::Length(3), Constraint::Min(0), Constraint::Length(1)])
         .split(f.area());
 
-    // 搜索栏
     render_search(f, app, chunks[0]);
 
-    // 主内容区
-    let main_chunks = if app.show_detail {
-        Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(40), Constraint::Percentage(60)])
-            .split(chunks[1])
+    // 主内容：侧边栏 + 列表 + 详情
+    let mut constraints = vec![];
+    if app.show_sidebar { constraints.push(Constraint::Length(18)); }
+    if app.show_detail {
+        constraints.push(Constraint::Percentage(40));
+        constraints.push(Constraint::Percentage(60));
     } else {
-        Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(100)])
-            .split(chunks[1])
-    };
-
-    render_list(f, app, main_chunks[0]);
-
-    if app.show_detail && main_chunks.len() > 1 {
-        render_detail(f, app, main_chunks[1]);
+        constraints.push(Constraint::Percentage(100));
     }
 
-    // 状态栏
+    let main_chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(constraints)
+        .split(chunks[1]);
+
+    let mut idx = 0;
+    if app.show_sidebar {
+        render_sidebar(f, app, main_chunks[idx]);
+        idx += 1;
+    }
+    render_list(f, app, main_chunks[idx]);
+    if app.show_detail {
+        render_detail(f, app, main_chunks[idx + 1]);
+    }
+
     render_status(f, app, chunks[2]);
 }
 
@@ -286,11 +332,36 @@ fn render_search(f: &mut Frame, app: &App, area: Rect) {
         .title(format!(" byte-pass [{}]", app.vault_name))
         .style(style);
     let text = if app.search_query.is_empty() && app.input_mode == InputMode::Normal {
-        "按 / 开始搜索...".to_string()
+        "/ 搜索".to_string()
     } else {
         format!("/{}", app.search_query)
     };
     f.render_widget(Paragraph::new(text).block(block), area);
+}
+
+fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
+    let cats = app.category_list();
+    let items: Vec<ListItem> = cats
+        .iter()
+        .enumerate()
+        .map(|(i, (name, count))| {
+            let selected = app.selected_category.unwrap_or(0) == i;
+            let style = if selected {
+                Style::default().fg(Color::Black).bg(Color::White).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            };
+            let line = Line::from(vec![
+                Span::styled(format!("{:<12}", name), style),
+                Span::styled(format!("{}", count), Style::default().fg(Color::DarkGray)),
+            ]);
+            ListItem::new(line)
+        })
+        .collect();
+
+    let block = Block::default().borders(Borders::ALL).title("分类 [s]");
+    let list = List::new(items).block(block);
+    f.render_widget(list, area);
 }
 
 fn render_list(f: &mut Frame, app: &App, area: Rect) {
@@ -303,40 +374,27 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
             let selected = list_i == app.selected_index;
 
             let style = if selected {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::White)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::White).add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             };
 
-            let cat_span = if !entry.category.is_empty() {
-                Span::styled(
-                    format!(" [{}]", entry.category),
-                    Style::default().fg(Color::Blue),
-                )
-            } else {
-                Span::raw("")
-            };
-
-            let fav_span = if entry.favorite {
-                Span::styled(" ★", Style::default().fg(Color::Yellow))
-            } else {
-                Span::raw("")
-            };
-
-            let content = Line::from(vec![
+            let mut spans = vec![
                 Span::styled(&entry.title, style),
-                Span::styled(
-                    format!("  {}", entry.username),
-                    Style::default().fg(Color::Gray),
-                ),
-                cat_span,
-                fav_span,
-            ]);
+                Span::styled(format!("  {}", entry.username), Style::default().fg(Color::Gray)),
+            ];
 
-            ListItem::new(content)
+            if !entry.category.is_empty() {
+                spans.push(Span::styled(format!(" [{}]", entry.category), Style::default().fg(Color::Blue)));
+            }
+            if entry.favorite {
+                spans.push(Span::styled(" ★", Style::default().fg(Color::Yellow)));
+            }
+            if !entry.totp_secret.is_empty() {
+                spans.push(Span::styled(" 2FA", Style::default().fg(Color::Green)));
+            }
+
+            ListItem::new(Line::from(spans))
         })
         .collect();
 
@@ -348,10 +406,7 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
 
     let block = Block::default().borders(Borders::ALL).title(title);
     let list = List::new(items).block(block).highlight_style(
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::White)
-            .add_modifier(Modifier::BOLD),
+        Style::default().fg(Color::Black).bg(Color::White).add_modifier(Modifier::BOLD),
     );
     f.render_widget(list, area);
 }
@@ -404,17 +459,16 @@ fn render_detail(f: &mut Frame, app: &App, area: Rect) {
             ]));
         }
 
-        if entry.archived {
-            lines.push(Line::from(vec![
-                Span::styled("状态:   ", Style::default().fg(Color::Gray)),
-                Span::styled("已归档 [a 取消]", Style::default().fg(Color::Yellow)),
-            ]));
-        } else {
-            lines.push(Line::from(vec![
-                Span::styled("状态:   ", Style::default().fg(Color::Gray)),
-                Span::styled("正常 [a 归档]", Style::default().fg(Color::DarkGray)),
-            ]));
-        }
+        lines.push(Line::from(vec![
+            Span::styled("状态:   ", Style::default().fg(Color::Gray)),
+            if entry.archived {
+                Span::styled("已归档", Style::default().fg(Color::Yellow))
+            } else if entry.favorite {
+                Span::styled("★ 收藏", Style::default().fg(Color::Yellow))
+            } else {
+                Span::styled("正常", Style::default().fg(Color::DarkGray))
+            },
+        ]));
 
         if !entry.totp_secret.is_empty() {
             match commands::generate_totp(&entry.totp_secret) {
@@ -422,29 +476,20 @@ fn render_detail(f: &mut Frame, app: &App, area: Rect) {
                     lines.push(Line::from(""));
                     lines.push(Line::from(vec![
                         Span::styled("TOTP:   ", Style::default().fg(Color::Gray)),
-                        Span::styled(
-                            code,
-                            Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
-                        ),
+                        Span::styled(code, Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
                         Span::styled(format!(" ({}s)", remaining), Style::default().fg(Color::DarkGray)),
                     ]));
                 }
                 Err(_) => {
                     lines.push(Line::from(""));
-                    lines.push(Line::from(Span::styled(
-                        "TOTP:   错误",
-                        Style::default().fg(Color::Red),
-                    )));
+                    lines.push(Line::from(Span::styled("TOTP:   错误", Style::default().fg(Color::Red))));
                 }
             }
         }
 
         if !entry.note.is_empty() {
             lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(
-                "备注:",
-                Style::default().fg(Color::Gray),
-            )));
+            lines.push(Line::from(Span::styled("备注:", Style::default().fg(Color::Gray))));
             for line in entry.note.lines() {
                 lines.push(Line::from(Span::raw(line.to_string())));
             }
@@ -453,10 +498,7 @@ fn render_detail(f: &mut Frame, app: &App, area: Rect) {
         let paragraph = Paragraph::new(lines).block(block).wrap(Wrap { trim: false });
         f.render_widget(paragraph, area);
     } else {
-        f.render_widget(
-            Paragraph::new("选择一个条目查看详情").block(block),
-            area,
-        );
+        f.render_widget(Paragraph::new("选择一个条目查看详情").block(block), area);
     }
 }
 
@@ -466,22 +508,19 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
     } else {
         match app.input_mode {
             InputMode::Normal => {
-                "q 退出 | / 搜索 | j/k ↑↓ 导航 | Enter 详情 | c 复制密码 | u 复制用户名 | a 归档".to_string()
+                "q 退出 | / 搜索 | j/k 导航 | Enter 详情 | c/u 复制 | f 收藏 | a 归档 | Tab 分类 | s 侧栏".to_string()
             }
-            InputMode::Search => "Esc 取消 | Enter 确认 | 输入搜索关键词".to_string(),
+            InputMode::Search => "Esc 取消 | Enter 确认".to_string(),
         }
     };
 
-    let style = if app.status_msg.starts_with("✓") {
+    let style = if app.status_msg.starts_with('✓') || app.status_msg.starts_with('★') || app.status_msg.starts_with('☆') {
         Style::default().fg(Color::Green)
-    } else if app.status_msg.starts_with("✗") {
+    } else if app.status_msg.starts_with('✗') {
         Style::default().fg(Color::Red)
     } else {
         Style::default().fg(Color::DarkGray)
     };
 
-    f.render_widget(
-        Paragraph::new(text).style(style),
-        area,
-    );
+    f.render_widget(Paragraph::new(text).style(style), area);
 }

@@ -23,3 +23,6 @@ thiserror = { workspace = true }
 chrono = "0.4"
 tokio = { workspace = true }
 zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Console"] }

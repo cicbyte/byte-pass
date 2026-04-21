@@ -108,6 +108,11 @@ enum VaultAction {
         #[arg(short, long)]
         name: Option<String>,
     },
+    /// 设置/查看默认保险库
+    Default {
+        /// 保险库名称（不传则查看当前默认）
+        name: Option<String>,
+    },
 }
 
 use std::io::IsTerminal;
@@ -248,10 +253,44 @@ fn find_entry<'a>(entries: &'a [model::Entry], query: &str) -> &'a model::Entry 
     }
 }
 
+/// 默认保险库配置文件路径
+fn default_vault_path() -> std::path::PathBuf {
+    byte_pass_core::vault::data_dir().join("default_vault")
+}
+
+/// 读取默认保险库名
+fn get_default_vault() -> Option<String> {
+    let path = default_vault_path();
+    if !path.exists() {
+        return None;
+    }
+    std::fs::read_to_string(&path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// 设置默认保险库
+fn set_default_vault(name: &str) -> std::io::Result<()> {
+    let path = default_vault_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, name)
+}
+
 fn resolve_vault_name(cli_vault: &Option<String>) -> String {
+    // 1. CLI --vault 参数优先
     if let Some(name) = cli_vault {
         return name.clone();
     }
+    // 2. 默认保险库
+    if let Some(name) = get_default_vault() {
+        if vault::vault_exists(&name) {
+            return name;
+        }
+    }
+    // 3. 注册表第一个
     let vaults = vault::list_vaults();
     if vaults.is_empty() {
         eprintln!("错误: 没有保险库，请先使用 `bp init` 创建");
@@ -293,7 +332,21 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// Windows 下设置控制台为 UTF-8 编码
+#[cfg(target_os = "windows")]
+fn setup_utf8_console() {
+    unsafe {
+        use windows_sys::Win32::System::Console::{SetConsoleCP, SetConsoleOutputCP};
+        SetConsoleCP(65001);
+        SetConsoleOutputCP(65001);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn setup_utf8_console() {}
+
 fn main() {
+    setup_utf8_console();
     init_input_queue();
     let cli = Cli::parse();
 
@@ -544,13 +597,15 @@ fn cmd_vault(action: VaultAction) -> Result<(), Box<dyn std::error::Error>> {
                 println!("没有保险库，使用 `bp vault add <name>` 创建");
                 return Ok(());
             }
-            println!("{:<20} {:<25} {}", "名称", "文件", "创建时间");
-            println!("{}", "-".repeat(60));
+            let default = get_default_vault();
+            println!("{:<20} {:<25} {}  {}", "名称", "文件", "创建时间", "默认");
+            println!("{}", "-".repeat(70));
             for v in &vaults {
                 let dt = chrono::DateTime::from_timestamp(v.created_at, 0)
                     .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
                     .unwrap_or_default();
-                println!("{:<20} {:<25} {}", v.name, v.file, dt);
+                let mark = if default.as_deref() == Some(v.name.as_str()) { "✓" } else { "" };
+                println!("{:<20} {:<25} {}  {}", v.name, v.file, dt, mark);
             }
             Ok(())
         }
@@ -562,6 +617,10 @@ fn cmd_vault(action: VaultAction) -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             vault::delete_vault(&name)?;
+            // 如果删除的是默认保险库，清除默认
+            if get_default_vault().as_deref() == Some(name.as_str()) {
+                let _ = std::fs::remove_file(default_vault_path());
+            }
             println!("✓ 保险库「{}」已删除", name);
             Ok(())
         }
@@ -573,6 +632,27 @@ fn cmd_vault(action: VaultAction) -> Result<(), Box<dyn std::error::Error>> {
             });
             vault::import_vault(&path, &name)?;
             println!("✓ 保险库「{}」已导入", name);
+            Ok(())
+        }
+        VaultAction::Default { name } => {
+            match name {
+                Some(n) => {
+                    // 设置默认保险库
+                    if !vault::vault_exists(&n) {
+                        eprintln!("错误: 保险库「{}」不存在", n);
+                        std::process::exit(1);
+                    }
+                    set_default_vault(&n)?;
+                    println!("✓ 默认保险库已设为「{}」", n);
+                }
+                None => {
+                    // 查看当前默认
+                    match get_default_vault() {
+                        Some(n) => println!("当前默认保险库: {}", n),
+                        None => println!("未设置默认保险库（使用注册表第一个）"),
+                    }
+                }
+            }
             Ok(())
         }
     }
