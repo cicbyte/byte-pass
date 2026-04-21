@@ -25,6 +25,7 @@ import {
   getTotp,
   toggleFavorite,
   toggleArchive,
+  getCategories,
 } from "@/api/vault";
 import type { EntryInput } from "@/api/vault";
 import { message, Modal } from "ant-design-vue";
@@ -44,6 +45,7 @@ const loading = ref(false);
 const showPassword = ref(false);
 const isFavorite = ref(false);
 const isArchived = ref(false);
+const categories = ref<string[]>([]);
 
 const form = ref<EntryInput>({
   title: "",
@@ -81,7 +83,8 @@ function onClose() {
 async function loadEntry(id: string) {
   loading.value = true;
   try {
-    const result = await getEntry(id);
+    const [result, cats] = await Promise.all([getEntry(id), getCategories()]);
+    categories.value = cats;
     const entry = result.entry;
     form.value = {
       title: entry.title,
@@ -311,7 +314,9 @@ function removeTag(tag: string) {
           </a-col>
           <a-col :span="12">
             <a-form-item label="分类">
-              <a-input v-model:value="form.category" placeholder="例如：开发、社交" size="large" />
+              <a-select v-model:value="form.category" placeholder="选择或输入分类" size="large" allow-clear show-search>
+                <a-select-option v-for="cat in categories" :key="cat" :value="cat">{{ cat }}</a-select-option>
+              </a-select>
             </a-form-item>
           </a-col>
         </a-row>

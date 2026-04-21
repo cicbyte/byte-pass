@@ -14,18 +14,27 @@ import {
   AppstoreOutlined,
   UnorderedListOutlined,
   LockOutlined,
+  EyeOutlined,
+  EditOutlined,
+  DeleteOutlined,
+  InboxOutlined,
+  UndoOutlined,
+  UserOutlined,
 } from "@ant-design/icons-vue";
-import { getEntries, createEntry, copyToClipboard, toggleFavorite } from "@/api/vault";
+import { getEntries, createEntry, copyToClipboard, toggleFavorite, toggleArchive, deleteEntry, getCategories } from "@/api/vault";
 import type { Entry, EntryInput } from "@/api/vault";
 import { useLayoutStore } from "@/stores/layout";
-import { message } from "ant-design-vue";
+import { message, Modal } from "ant-design-vue";
 import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import ContextMenu from "@/components/common/ContextMenu.vue";
+import type { ContextMenuItem } from "@/components/common/ContextMenu.vue";
 
 const layout = useLayoutStore();
 const route = useRoute();
 
 const entries = ref<Entry[]>([]);
+const categoryNames = ref<string[]>([]);
 const searchQuery = ref("");
 const selectedCategory = ref((route.query.category as string) || "");
 const loading = ref(false);
@@ -62,8 +71,9 @@ onMounted(async () => {
 async function loadEntries() {
   loading.value = true;
   try {
-    const result = await getEntries();
+    const [result, cats] = await Promise.all([getEntries(), getCategories()]);
     entries.value = result.entries;
+    categoryNames.value = cats;
   } catch (e) {
     console.error("加载条目失败:", e);
   } finally {
@@ -72,9 +82,12 @@ async function loadEntries() {
 }
 
 const categories = computed(() => {
-  const active = entries.value.filter((e) => !e.archived);
-  const cats = new Set(active.map((e) => e.category).filter((c) => c));
-  return Array.from(cats).sort();
+  // 合并后端分类列表 + 条目中的分类
+  const all = new Set(categoryNames.value);
+  for (const e of entries.value) {
+    if (!e.archived && e.category) all.add(e.category);
+  }
+  return Array.from(all).sort();
 });
 
 const filteredEntries = computed(() => {
@@ -170,6 +183,62 @@ async function handleCopyPassword(entry: Entry) {
     message.error("复制失败");
   }
 }
+
+// ==================== 右键菜单 ====================
+const ctxMenu = ref<InstanceType<typeof ContextMenu>>();
+
+async function handleContextMenu(event: MouseEvent, entry: Entry) {
+  const menuItems: ContextMenuItem[] = [
+    { key: "view", label: "查看详情", icon: EyeOutlined },
+    { key: "divider1", label: "", divider: true },
+    { key: "copy-user", label: "复制用户名", icon: UserOutlined },
+    { key: "copy-pass", label: "复制密码", icon: KeyOutlined },
+    { key: "divider2", label: "", divider: true },
+    { key: "favorite", label: entry.favorite ? "取消收藏" : "收藏", icon: entry.favorite ? StarFilled : StarOutlined },
+    { key: "archive", label: "归档", icon: InboxOutlined },
+    { key: "divider3", label: "", divider: true },
+    { key: "delete", label: "删除", icon: DeleteOutlined, danger: true },
+  ];
+
+  const action = await ctxMenu.value?.show(event, menuItems);
+  if (!action) return;
+
+  switch (action) {
+    case "view":
+      selectedEntryId.value = entry.id;
+      break;
+    case "copy-user":
+      handleCopyUsername(entry);
+      break;
+    case "copy-pass":
+      handleCopyPassword(entry);
+      break;
+    case "favorite":
+      handleToggleFavorite(entry);
+      break;
+    case "archive":
+      try {
+        const res = await toggleArchive(entry.id);
+        if (res.success) {
+          message.success("已归档");
+          await loadEntries();
+        }
+      } catch { message.error("操作失败"); }
+      break;
+    case "delete":
+      Modal.confirm({
+        title: "删除条目",
+        content: `确定要删除「${entry.title}」吗？`,
+        okText: "删除", okType: "danger", cancelText: "取消",
+        onOk: async () => {
+          const res = await deleteEntry(entry.id);
+          if (res.success) { message.success("已删除"); await loadEntries(); }
+          else { message.error(res.error || "删除失败"); }
+        },
+      });
+      break;
+  }
+}
 </script>
 
 <template>
@@ -253,6 +322,7 @@ async function handleCopyPassword(entry: Entry) {
               :key="entry.id"
               class="entry-card"
               @click="selectedEntryId = entry.id"
+              @contextmenu="handleContextMenu($event, entry)"
             >
               <div class="ec-row">
                 <span class="ec-title">{{ entry.title }}</span>
@@ -333,11 +403,17 @@ async function handleCopyPassword(entry: Entry) {
         </a-form-item>
 
         <a-form-item label="分类">
-          <a-input
+          <a-select
             v-model:value="newEntry.category"
-            placeholder="例如：开发、社交、邮箱"
+            placeholder="选择或输入分类"
             size="large"
-          />
+            allow-clear
+            show-search
+          >
+            <a-select-option v-for="cat in categories" :key="cat" :value="cat">
+              {{ cat }}
+            </a-select-option>
+          </a-select>
         </a-form-item>
 
         <a-form-item label="TOTP Secret">
@@ -382,6 +458,9 @@ async function handleCopyPassword(entry: Entry) {
       @saved="loadEntries"
       @deleted="loadEntries"
     />
+
+    <!-- 右键菜单 -->
+    <ContextMenu ref="ctxMenu" />
   </div>
 </template>
 
