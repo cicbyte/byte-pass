@@ -10,7 +10,7 @@ name = "bp"
 path = "src/main.rs"
 
 [dependencies]
-byte-pass-core = { path = "../core" }
+byte-pass-core = { path = "../../crates/core" }
 clap = { version = "4", features = ["derive"] }
 ratatui = "0.28"
 crossterm = "0.28"
