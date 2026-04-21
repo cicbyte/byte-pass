@@ -35,6 +35,9 @@
 </div>
 <div align="center">
   <img src="images/登录.png" width="45%" alt="登录界面" />
+  <img src="images/自动锁定.png" width="45%" alt="自动锁定" />
+</div>
+<div align="center">
   <img src="images/主题系统.png" width="45%" alt="主题系统" />
 </div>
 

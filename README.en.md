@@ -35,6 +35,9 @@ Your passwords **never leave your device**. byte-pass uses Argon2id key derivati
 </div>
 <div align="center">
   <img src="images/登录.png" width="45%" alt="Login" />
+  <img src="images/自动锁定.png" width="45%" alt="Auto-lock" />
+</div>
+<div align="center">
   <img src="images/主题系统.png" width="45%" alt="Theme system" />
 </div>
 
