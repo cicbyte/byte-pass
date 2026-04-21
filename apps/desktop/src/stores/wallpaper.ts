@@ -60,7 +60,7 @@ export const useWallpaperStore = defineStore("wallpaper", () => {
     if (!enabled.value || !activeName.value || !dataDir.value) return null;
     return thumbUrl(activeName.value);
   });
-  const hasWallpaper = computed(() => !!activeUrl.value);
+  const hasWallpaper = computed(() => !!activeName.value && !!dataDir.value);
   /** 兼容旧消费方（AppLayout 等用 url） */
   const url = computed(() => activeUrl.value ?? "");
 
