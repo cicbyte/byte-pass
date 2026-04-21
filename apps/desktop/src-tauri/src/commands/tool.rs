@@ -33,6 +33,12 @@ pub fn generate_password(options: model::PasswordOptions) -> ApiResponse<String>
     ApiResponse::ok(commands::generate_password(&options))
 }
 
+/// 生成口令短语
+#[tauri::command]
+pub fn generate_passphrase(word_count: usize, separator: String) -> ApiResponse<String> {
+    ApiResponse::ok(commands::generate_passphrase(word_count, &separator))
+}
+
 /// 获取 TOTP 验证码
 #[tauri::command]
 pub fn get_totp(secret: String) -> ApiResponse<(String, u64)> {

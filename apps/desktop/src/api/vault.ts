@@ -259,6 +259,14 @@ export async function generatePassword(
   return { password: res.data ?? "" };
 }
 
+export async function generatePassphrase(
+  wordCount: number,
+  separator: string
+): Promise<{ password: string }> {
+  const res: ApiResponse<string> = await invoke("generate_passphrase", { word_count: wordCount, separator });
+  return { password: res.data ?? "" };
+}
+
 /**
  * 获取 TOTP 验证码
  */

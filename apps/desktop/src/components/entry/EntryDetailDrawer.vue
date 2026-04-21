@@ -27,6 +27,7 @@ import {
   toggleArchive,
   getCategories,
 } from "@/api/vault";
+import PasswordInput from "@/components/common/PasswordInput.vue";
 import type { EntryInput } from "@/api/vault";
 import { message, Modal } from "ant-design-vue";
 
@@ -332,28 +333,15 @@ function removeTag(tag: string) {
         </a-form-item>
 
         <a-form-item label="密码">
-          <a-input-password
-            v-model:value="form.password"
-            :visible="showPassword"
-            placeholder="密码"
-            size="large"
-          >
-            <template #addonAfter>
-              <a-button type="text" size="small" @click="showPassword = !showPassword" :title="showPassword ? '隐藏' : '显示'">
-                <EyeOutlined v-if="showPassword" />
-                <EyeInvisibleOutlined v-else />
-              </a-button>
-              <a-button type="text" size="small" @click="handleCopy('password')" title="复制密码">
-                <CopyOutlined />
-              </a-button>
-              <a-button type="text" size="small" @click="handleGenerate" title="生成密码">
-                <KeyOutlined />
-              </a-button>
-              <a-button type="text" size="small" @click="qrVisible = true" title="显示二维码">
-                <QrcodeOutlined />
-              </a-button>
-            </template>
-          </a-input-password>
+          <div class="pw-field-row">
+            <PasswordInput v-model="form.password" placeholder="密码" />
+            <a-button type="text" size="small" @click="handleCopy('password')" title="复制密码">
+              <CopyOutlined />
+            </a-button>
+            <a-button type="text" size="small" @click="qrVisible = true" title="显示二维码">
+              <QrcodeOutlined />
+            </a-button>
+          </div>
         </a-form-item>
 
         <a-form-item label="URL">

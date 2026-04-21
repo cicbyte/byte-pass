@@ -55,6 +55,7 @@ pub fn run() {
             // 工具
             commands::tool::copy_to_clipboard,
             commands::tool::generate_password,
+            commands::tool::generate_passphrase,
             commands::tool::get_totp,
             commands::tool::check_password_leaked,
             // 配置

@@ -28,6 +28,7 @@ import { message, Modal } from "ant-design-vue";
 import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import ContextMenu from "@/components/common/ContextMenu.vue";
+import PasswordInput from "@/components/common/PasswordInput.vue";
 import type { ContextMenuItem } from "@/components/common/ContextMenu.vue";
 
 const layout = useLayoutStore();
@@ -387,11 +388,7 @@ async function handleContextMenu(event: MouseEvent, entry: Entry) {
         </a-form-item>
 
         <a-form-item label="密码">
-          <a-input-password
-            v-model:value="newEntry.password"
-            placeholder="密码"
-            size="large"
-          />
+          <PasswordInput v-model="newEntry.password" placeholder="密码（留空可自动生成）" />
         </a-form-item>
 
         <a-form-item label="URL">
