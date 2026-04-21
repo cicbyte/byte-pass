@@ -10,11 +10,22 @@ import {
   ExportOutlined,
   ImportOutlined,
   LockOutlined,
+  CheckCircleOutlined,
+  FileTextOutlined,
+  TableOutlined,
 } from "@ant-design/icons-vue";
-import { message } from "ant-design-vue";
+import { message, Modal } from "ant-design-vue";
 import { api } from "@/api";
+import { exportEntries, previewImport, importEntries } from "@/api/vault";
+import type { ImportPreviewItem } from "@/api/vault";
 
 const dataDir = ref("");
+const exporting = ref(false);
+const importing = ref(false);
+const importPreview = ref<ImportPreviewItem[]>([]);
+const importPath = ref("");
+const importModalVisible = ref(false);
+const importConfirmLoading = ref(false);
 
 onMounted(async () => {
   try {
@@ -24,7 +35,6 @@ onMounted(async () => {
   }
 });
 
-/** 在系统文件管理器中打开当前本地数据目录 */
 async function openDataDir() {
   if (!dataDir.value) {
     message.warning("数据目录尚未加载");
@@ -37,12 +47,69 @@ async function openDataDir() {
   }
 }
 
-function handleExport() {
-  message.info("导出功能开发中...");
+// ==================== 导出 ====================
+
+async function handleExport(format: "json" | "csv") {
+  exporting.value = true;
+  try {
+    const path = await api.pickExportPath(format);
+    if (!path) return;
+    const res = await exportEntries(format, path);
+    if (res.success) {
+      message.success(`已导出 ${res.count} 条记录到 ${format.toUpperCase()}`);
+    } else {
+      message.error(res.error || "导出失败");
+    }
+  } catch (e: any) {
+    message.error(typeof e === "string" ? e : "导出失败");
+  } finally {
+    exporting.value = false;
+  }
 }
 
-function handleImport() {
-  message.info("导入功能开发中...");
+// ==================== 导入 ====================
+
+async function handleImportClick() {
+  importing.value = true;
+  try {
+    const path = await api.pickImportFile();
+    if (!path) return;
+    importPath.value = path;
+
+    // 预览
+    const preview = await previewImport(path);
+    if (!preview.success || !preview.items) {
+      message.error(preview.error || "无法读取文件");
+      return;
+    }
+    if (preview.items.length === 0) {
+      message.warning("文件中没有可导入的条目");
+      return;
+    }
+    importPreview.value = preview.items;
+    importModalVisible.value = true;
+  } catch (e: any) {
+    message.error(typeof e === "string" ? e : "导入失败");
+  } finally {
+    importing.value = false;
+  }
+}
+
+async function confirmImport() {
+  importConfirmLoading.value = true;
+  try {
+    const res = await importEntries(importPath.value);
+    if (res.success) {
+      message.success(`成功导入 ${res.count} 条记录`);
+      importModalVisible.value = false;
+    } else {
+      message.error(res.error || "导入失败");
+    }
+  } catch (e: any) {
+    message.error(typeof e === "string" ? e : "导入失败");
+  } finally {
+    importConfirmLoading.value = false;
+  }
 }
 </script>
 
@@ -50,6 +117,7 @@ function handleImport() {
   <section class="pane">
     <h2 class="pane-title">本地数据</h2>
 
+    <!-- Vault 文件位置 -->
     <div class="storage-section">
       <div class="section-head">Vault 文件位置</div>
       <div class="dir-row">
@@ -64,27 +132,34 @@ function handleImport() {
       </p>
     </div>
 
+    <!-- 数据导出 -->
     <div class="storage-section">
       <div class="section-head">数据导出</div>
       <p class="hint">
-        导出所有密码条目为 JSON 格式文件。注意：导出的文件包含明文密码，
-        请妥善保管导出文件。
+        导出所有密码条目为文件。注意：导出的文件包含明文密码，请妥善保管。
       </p>
-      <button class="storage-btn" @click="handleExport">
-        <ExportOutlined /> 导出数据
-      </button>
+      <div class="btn-row">
+        <button class="storage-btn" :disabled="exporting" @click="handleExport('json')">
+          <FileTextOutlined /> 导出 JSON
+        </button>
+        <button class="storage-btn" :disabled="exporting" @click="handleExport('csv')">
+          <TableOutlined /> 导出 CSV
+        </button>
+      </div>
     </div>
 
+    <!-- 数据导入 -->
     <div class="storage-section">
       <div class="section-head">数据导入</div>
       <p class="hint">
-        从 JSON 文件导入密码条目。导入的数据将合并到现有数据中。
+        从 JSON 或 CSV 文件导入密码条目。导入前会预览条目列表，确认后合并到当前保险库。
       </p>
-      <button class="storage-btn" @click="handleImport">
+      <button class="storage-btn" :disabled="importing" @click="handleImportClick">
         <ImportOutlined /> 导入数据
       </button>
     </div>
 
+    <!-- 安全提示 -->
     <div class="storage-section">
       <div class="section-head">安全提示</div>
       <div class="security-tips">
@@ -102,6 +177,31 @@ function handleImport() {
         </div>
       </div>
     </div>
+
+    <!-- 导入预览弹窗 -->
+    <a-modal
+      v-model:open="importModalVisible"
+      title="导入预览"
+      :confirm-loading="importConfirmLoading"
+      @ok="confirmImport"
+      @cancel="importModalVisible = false"
+      ok-text="确认导入"
+      cancel-text="取消"
+    >
+      <p class="import-summary">
+        共发现 <strong>{{ importPreview.length }}</strong> 条记录，将合并到当前保险库：
+      </p>
+      <div class="import-list">
+        <div v-for="(item, idx) in importPreview" :key="idx" class="import-item">
+          <div class="import-item-info">
+            <span class="import-title">{{ item.title || '(无标题)' }}</span>
+            <span class="import-username">{{ item.username }}</span>
+          </div>
+          <CheckCircleOutlined v-if="item.status === 'Imported'" class="import-ok" />
+          <span v-else class="import-skip" :title="typeof item.status === 'object' ? (item.status as any).Skipped : ''">跳过</span>
+        </div>
+      </div>
+    </a-modal>
   </section>
 </template>
 
@@ -164,9 +264,19 @@ function handleImport() {
   margin-top: 8px;
 }
 
-.storage-btn:hover {
+.storage-btn:hover:not(:disabled) {
   border-color: var(--color-primary-border);
   color: var(--color-primary);
+}
+
+.storage-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
 }
 
 .mono {
@@ -197,5 +307,68 @@ function handleImport() {
 .tip-icon {
   color: var(--color-primary);
   font-size: 14px;
+}
+
+/* 导入预览 */
+.import-summary {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.import-list {
+  max-height: 300px;
+  overflow-y: auto;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.import-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.import-item:last-child {
+  border-bottom: none;
+}
+
+.import-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.import-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-username {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-ok {
+  color: var(--color-success);
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.import-skip {
+  font-size: 12px;
+  color: var(--text-disabled);
+  flex-shrink: 0;
 }
 </style>

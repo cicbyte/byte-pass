@@ -3,6 +3,7 @@
 pub mod category;
 pub mod collection;
 pub mod config;
+pub mod data;
 pub mod entry;
 pub mod system;
 pub mod tag;

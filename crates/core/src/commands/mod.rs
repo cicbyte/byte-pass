@@ -9,6 +9,7 @@ mod totp;
 mod clipboard;
 mod hibp;
 mod validate;
+pub mod export;
 
 pub use entry::*;
 pub use category::*;

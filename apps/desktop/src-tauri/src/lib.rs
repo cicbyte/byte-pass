@@ -60,6 +60,10 @@ pub fn run() {
             // 配置
             commands::config::get_config,
             commands::config::update_config,
+            // 数据导入导出
+            commands::data::export_entries,
+            commands::data::preview_import,
+            commands::data::import_entries,
             // 壁纸
             commands::wallpaper::upload_wallpaper,
             commands::wallpaper::list_wallpapers,

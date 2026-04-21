@@ -424,3 +424,36 @@ export async function getArchived(): Promise<{ entries: Entry[] }> {
   const res: ApiResponse<Entry[]> = await invoke("get_archived");
   return { entries: res.data ?? [] };
 }
+
+// ==================== 数据导入导出 ====================
+
+/** 导出条目到文件 */
+export async function exportEntries(
+  format: "json" | "csv",
+  path: string
+): Promise<{ success: boolean; count?: number; error?: string }> {
+  const res: ApiResponse<number> = await invoke("export_entries", { format, path });
+  return { success: res.success, count: res.data, error: res.error };
+}
+
+/** 预览导入文件 */
+export interface ImportPreviewItem {
+  title: string;
+  username: string;
+  status: "Imported" | "Skipped";
+}
+
+export async function previewImport(
+  path: string
+): Promise<{ success: boolean; items?: ImportPreviewItem[]; error?: string }> {
+  const res: ApiResponse<ImportPreviewItem[]> = await invoke("preview_import", { path });
+  return { success: res.success, items: res.data, error: res.error };
+}
+
+/** 执行导入 */
+export async function importEntries(
+  path: string
+): Promise<{ success: boolean; count?: number; error?: string }> {
+  const res: ApiResponse<number> = await invoke("import_entries", { path });
+  return { success: res.success, count: res.data, error: res.error };
+}
