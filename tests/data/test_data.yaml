@@ -1,0 +1,265 @@
+# byte-pass 测试数据集
+# 覆盖所有字段类型、边界情况、分类/标签组合
+
+vault:
+  name: "test-vault"
+  password: "Test@12345678"
+  hint: "测试保险库提示"
+
+categories:
+  - "开发"
+  - "社交"
+  - "邮箱"
+  - "金融"
+  - "购物"
+
+tags:
+  - "重要"
+  - "工作"
+  - "个人"
+  - "2FA"
+  - "共享"
+
+entries:
+  # === 开发类 ===
+  - title: "GitHub"
+    username: "dev@example.com"
+    password: "Gh!tHub#2026$xK9"
+    url: "https://github.com"
+    note: "主 GitHub 账号，已开启 2FA"
+    totp_secret: "JBSWY3DPEHPK3PXP"
+    category: "开发"
+    tags: ["工作", "重要"]
+    favorite: true
+
+  - title: "GitLab"
+    username: "dev@example.com"
+    password: "G!tLab$2026#mP2"
+    url: "https://gitlab.com"
+    note: "公司 GitLab"
+    totp_secret: ""
+    category: "开发"
+    tags: ["工作"]
+
+  - title: "npm"
+    username: "npmuser"
+    password: "npm_P@ss2026!"
+    url: "https://www.npmjs.com"
+    note: ""
+    totp_secret: ""
+    category: "开发"
+    tags: []
+
+  - title: "Docker Hub"
+    username: "dockerdev"
+    password: "D0ck3r!Hub#2026"
+    url: "https://hub.docker.com"
+    note: "个人镜像仓库"
+    totp_secret: ""
+    category: "开发"
+    tags: ["工作"]
+
+  - title: "AWS Console"
+    username: "admin@company.com"
+    password: "Aws!C0ns0le#2026"
+    url: "https://console.aws.amazon.com"
+    note: "生产环境 AWS，MFA 已启用"
+    totp_secret: "HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ"
+    category: "开发"
+    tags: ["工作", "重要", "2FA"]
+    favorite: true
+
+  # === 社交类 ===
+  - title: "Twitter / X"
+    username: "@myhandle"
+    password: "Tw!tt3r#2026$x"
+    url: "https://x.com"
+    note: ""
+    totp_secret: ""
+    category: "社交"
+    tags: ["个人"]
+
+  - title: "Telegram"
+    username: "+8613800138000"
+    password: "T3l3gr@m#2026"
+    url: "https://web.telegram.org"
+    note: "已启用两步验证"
+    totp_secret: ""
+    category: "社交"
+    tags: ["个人", "2FA"]
+
+  - title: "Discord"
+    username: "myuser#1234"
+    password: "D!sc0rd#2026$x"
+    url: "https://discord.com"
+    note: "开发社区"
+    totp_secret: ""
+    category: "社交"
+    tags: ["工作"]
+
+  # === 邮箱类 ===
+  - title: "Gmail"
+    username: "user@gmail.com"
+    password: "Gm@il#2026$xK9"
+    url: "https://mail.google.com"
+    note: "主力邮箱"
+    totp_secret: "JBSWY3DPEHPK3PXP"
+    category: "邮箱"
+    tags: ["个人", "重要", "2FA"]
+    favorite: true
+
+  - title: "Outlook"
+    username: "user@outlook.com"
+    password: "Outl00k#2026!"
+    url: "https://outlook.live.com"
+    note: ""
+    totp_secret: ""
+    category: "邮箱"
+    tags: ["个人"]
+
+  - title: "公司邮箱"
+    username: "user@company.com"
+    password: "C0rp!Email#2026"
+    url: "https://mail.company.com"
+    note: "公司 Exchange 邮箱"
+    totp_secret: ""
+    category: "邮箱"
+    tags: ["工作", "重要"]
+
+  # === 金融类 ===
+  - title: "支付宝"
+    username: "13800138000"
+    password: "Al!pay#2026$xK9"
+    url: "https://www.alipay.com"
+    note: "主支付宝账号"
+    totp_secret: ""
+    category: "金融"
+    tags: ["个人", "重要"]
+    favorite: true
+
+  - title: "招商银行"
+    username: "6225880123456789"
+    password: "CMB@Bank#2026!"
+    url: "https://www.cmbchina.com"
+    note: "储蓄卡网银"
+    totp_secret: ""
+    category: "金融"
+    tags: ["个人", "重要"]
+
+  # === 购物类 ===
+  - title: "淘宝"
+    username: "mytaobao"
+    password: "T@0ba0#2026$xK"
+    url: "https://www.taobao.com"
+    note: ""
+    totp_secret: ""
+    category: "购物"
+    tags: ["个人"]
+
+  - title: "Amazon"
+    username: "user@example.com"
+    password: "Am@z0n#2026$xK"
+    url: "https://www.amazon.com"
+    note: "Prime 会员"
+    totp_secret: ""
+    category: "购物"
+    tags: ["个人"]
+
+  - title: "京东"
+    username: "13800138000"
+    password: "JD!c0m#2026$xK9"
+    url: "https://www.jd.com"
+    note: ""
+    totp_secret: ""
+    category: "购物"
+    tags: []
+
+  # === 特殊字符边界测试 ===
+  - title: '特殊字符 "test" <html>'
+    username: "user+tag@example.com"
+    password: 'P@$$w0rd!#%^&*()_+-=[]{}|;:,.<>?/'
+    url: "https://example.com"
+    note: "测试特殊字符转义\n换行\t制表符"
+    totp_secret: ""
+    category: "开发"
+    tags: ["个人"]
+
+  # === 空字段测试 ===
+  - title: "空字段测试"
+    username: ""
+    password: "Min!mum#8chr"
+    url: ""
+    note: ""
+    totp_secret: ""
+    category: ""
+    tags: []
+
+# 导入测试数据（模拟从外部导入）
+import_data:
+  json_entries:
+    - title: "导入-GitHub"
+      username: "import@example.com"
+      password: "Imp0rt#GitHub!"
+      url: "https://github.com"
+      note: "从 JSON 导入"
+      totp_secret: ""
+      category: "开发"
+      tags: ["导入"]
+
+    - title: "导入-Gmail"
+      username: "import@gmail.com"
+      password: "Imp0rt#Gmail!"
+      url: "https://gmail.com"
+      note: "从 JSON 导入"
+      totp_secret: ""
+      category: "邮箱"
+      tags: ["导入"]
+
+  csv_entries:
+    - title: "CSV-Twitter"
+      username: "csv@example.com"
+      password: "Csv#Twitter!"
+      url: "https://x.com"
+      note: "从 CSV 导入"
+      totp_secret: ""
+      category: "社交"
+      tags: ["导入"]
+
+# 密码生成测试参数
+password_gen:
+  valid_options:
+    - { length: 8,  use_lowercase: true,  use_uppercase: false, use_digits: false, use_symbols: false, exclude_ambiguous: false }
+    - { length: 16, use_lowercase: true,  use_uppercase: true,  use_digits: true,  use_symbols: false, exclude_ambiguous: false }
+    - { length: 32, use_lowercase: true,  use_uppercase: true,  use_digits: true,  use_symbols: true,  exclude_ambiguous: false }
+    - { length: 64, use_lowercase: true,  use_uppercase: true,  use_digits: true,  use_symbols: true,  exclude_ambiguous: true }
+    - { length: 128, use_lowercase: true, use_uppercase: true,  use_digits: true,  use_symbols: true,  exclude_ambiguous: false }
+
+# TOTP 测试数据
+totp:
+  secrets:
+    - { secret: "JBSWY3DPEHPK3PXP", description: "标准 Base32" }
+    - { secret: "HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ", description: "长 secret" }
+  invalid_secrets:
+    - "INVALID1"    # 包含 1
+    - "ABCDEFGH8"   # 包含 8
+    - "abc@#$"      # 特殊字符
+
+# 边界测试数据
+edge_cases:
+  long_title: "这是一个非常非常非常非常非常非常非常非常非常非常非常长的标题用于测试截断和显示"
+  long_note: |
+    这是一段很长的备注。
+    包含多行文本。
+    用于测试换行和显示。
+    Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+    Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.
+  unicode:
+    title: "测试中文标题 🎉"
+    username: "用户名@example.com"
+    password: "密码P@ss123!"
+    note: "日文: こんにちは / 韩文: 안녕하세요 / 阿拉伯文: مرحبا"
+  max_tags:
+    title: "多标签测试"
+    username: "multi@example.com"
+    password: "Multy#Tags!123"
+    tags: ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6", "tag7", "tag8", "tag9", "tag10"]

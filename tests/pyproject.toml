@@ -1,0 +1,27 @@
+[project]
+name = "byte-pass-tests"
+version = "0.1.0"
+description = "byte-pass 密码管理器集成测试"
+requires-python = ">=3.10"
+dependencies = [
+    "pytest>=8.0",
+    "pytest-yaml>=0.2",
+    "pyyaml>=6.0",
+    "psutil>=5.9",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = "-v --tb=short"
+markers = [
+    "slow: 慢速测试（如 HIBP 网络请求）",
+    "vault: 保险库相关测试",
+    "entry: 条目相关测试",
+    "category: 分类相关测试",
+    "tag: 标签相关测试",
+    "collection: 收藏/归档测试",
+    "export: 导入导出测试",
+]

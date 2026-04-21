@@ -110,8 +110,97 @@ enum VaultAction {
     },
 }
 
+use std::io::IsTerminal;
+use std::sync::Mutex;
+
+/// 全局输入队列（测试模式：从 BP_INPUT 环境变量读取）
+static INPUT_QUEUE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn init_input_queue() {
+    if let Ok(val) = std::env::var("BP_INPUT") {
+        let lines: Vec<String> = val.split('\n').map(|s| s.to_string()).collect();
+        if let Ok(mut q) = INPUT_QUEUE.lock() {
+            *q = lines;
+        }
+    }
+}
+
+fn read_line(prompt: &str) -> String {
+    // 优先从队列读取（测试模式）
+    if let Ok(mut q) = INPUT_QUEUE.lock() {
+        if !q.is_empty() {
+            return q.remove(0);
+        }
+    }
+    // 交互模式
+    if std::io::stdin().is_terminal() {
+        let mut line = String::new();
+        eprint!("{}", prompt);
+        std::io::stdin().read_line(&mut line).unwrap_or(0);
+        line.trim_end_matches(['\r', '\n']).to_string()
+    } else {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap_or(0);
+        line.trim_end_matches(['\r', '\n']).to_string()
+    }
+}
+
+fn read_input(prompt: &str, default: Option<&str>) -> String {
+    // 优先从队列读取（测试模式）
+    if let Ok(mut q) = INPUT_QUEUE.lock() {
+        if !q.is_empty() {
+            let val = q.remove(0);
+            if val.is_empty() {
+                return default.unwrap_or("").to_string();
+            }
+            return val;
+        }
+    }
+    if std::io::stdin().is_terminal() {
+        let mut input = dialoguer::Input::new().with_prompt(prompt);
+        if let Some(d) = default {
+            input = input.default(d.to_string());
+        }
+        input.interact_text().unwrap_or_default()
+    } else {
+        read_line(prompt)
+    }
+}
+
+fn read_confirm(prompt: &str) -> bool {
+    // 优先从队列读取（测试模式）
+    if let Ok(mut q) = INPUT_QUEUE.lock() {
+        if !q.is_empty() {
+            let val = q.remove(0);
+            return val.trim().to_lowercase() == "y" || val.trim().to_lowercase() == "yes";
+        }
+    }
+    if std::io::stdin().is_terminal() {
+        dialoguer::Confirm::new()
+            .with_prompt(prompt)
+            .default(false)
+            .interact()
+            .unwrap_or(false)
+    } else {
+        let line = read_line(prompt);
+        line.trim().to_lowercase() == "y" || line.trim().to_lowercase() == "yes"
+    }
+}
+
 fn read_password(prompt: &str) -> std::io::Result<String> {
-    rpassword::prompt_password(prompt)
+    // 优先从队列读取（测试模式）
+    if let Ok(mut q) = INPUT_QUEUE.lock() {
+        if !q.is_empty() {
+            return Ok(q.remove(0));
+        }
+    }
+    if std::io::stdin().is_terminal() {
+        rpassword::prompt_password(prompt)
+    } else {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_string())
+    }
 }
 
 fn read_password_with_confirm() -> std::io::Result<String> {
@@ -148,10 +237,8 @@ fn find_entry<'a>(entries: &'a [model::Entry], query: &str) -> &'a model::Entry 
             for (i, e) in matches.iter().enumerate() {
                 println!("  [{}] {} ({})", i + 1, e.title, e.username);
             }
-            let idx: usize = dialoguer::Input::new()
-                .with_prompt("选择编号")
-                .interact_text()
-                .unwrap_or(0);
+            let idx_str = read_input("选择编号", Some("1"));
+            let idx: usize = idx_str.parse().unwrap_or(0);
             if idx == 0 || idx > matches.len() {
                 eprintln!("错误: 无效选择");
                 std::process::exit(1);
@@ -207,6 +294,7 @@ fn truncate(s: &str, max: usize) -> String {
 }
 
 fn main() {
+    init_input_queue();
     let cli = Cli::parse();
 
     let vault_name = cli.vault.clone();
@@ -310,8 +398,8 @@ fn cmd_add(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>
     let (mut data, key, vname) = unlock(&name);
 
     println!("--- 新增条目 ---");
-    let title: String = dialoguer::Input::new().with_prompt("标题").interact_text()?;
-    let username: String = dialoguer::Input::new().with_prompt("用户名").allow_empty(true).interact_text()?;
+    let title = read_input("标题", None);
+    let username = read_input("用户名", Some(""));
     let password = read_password("密码 (留空自动生成): ")?;
     let password = if password.is_empty() {
         let gen = commands::generate_password(&model::PasswordOptions::default());
@@ -320,9 +408,9 @@ fn cmd_add(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>
     } else {
         password
     };
-    let url: String = dialoguer::Input::new().with_prompt("URL").allow_empty(true).interact_text()?;
-    let category: String = dialoguer::Input::new().with_prompt("分类").allow_empty(true).interact_text()?;
-    let note: String = dialoguer::Input::new().with_prompt("备注").allow_empty(true).interact_text()?;
+    let url = read_input("URL", Some(""));
+    let category = read_input("分类", Some(""));
+    let note = read_input("备注", Some(""));
 
     let input = model::EntryInput {
         title, username, password, url, note,
@@ -345,13 +433,13 @@ fn cmd_edit(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std:
     println!("--- 编辑: {} ---", entry.title);
     println!("(留空保持原值)");
 
-    let title: String = dialoguer::Input::new().with_prompt("标题").default(entry.title.clone()).interact_text()?;
-    let username: String = dialoguer::Input::new().with_prompt("用户名").default(entry.username.clone()).interact_text()?;
+    let title = read_input("标题", Some(&entry.title));
+    let username = read_input("用户名", Some(&entry.username));
     let password = read_password(&format!("密码 [{}]: ", if entry.password.len() > 2 { format!("{}***", &entry.password[..2]) } else { "***".to_string() }))?;
     let password = if password.is_empty() { entry.password.clone() } else { password };
-    let url: String = dialoguer::Input::new().with_prompt("URL").default(entry.url.clone()).interact_text()?;
-    let category: String = dialoguer::Input::new().with_prompt("分类").default(entry.category.clone()).interact_text()?;
-    let note: String = dialoguer::Input::new().with_prompt("备注").default(entry.note.clone()).interact_text()?;
+    let url = read_input("URL", Some(&entry.url));
+    let category = read_input("分类", Some(&entry.category));
+    let note = read_input("备注", Some(&entry.note));
 
     let input = model::EntryInput {
         title, username, password, url, note,
@@ -371,10 +459,7 @@ fn cmd_rm(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::e
     let (mut data, key, vname) = unlock(&name);
     let entry = find_entry(&data.entries, query);
 
-    let confirm: bool = dialoguer::Confirm::new()
-        .with_prompt(format!("确定删除「{}」?", entry.title))
-        .default(false)
-        .interact()?;
+    let confirm = read_confirm(&format!("确定删除「{}」? (y/n)", entry.title));
     if !confirm {
         println!("已取消");
         return Ok(());
@@ -471,10 +556,7 @@ fn cmd_vault(action: VaultAction) -> Result<(), Box<dyn std::error::Error>> {
         }
         VaultAction::Add { name, hint } => cmd_init(&name, hint.as_deref()),
         VaultAction::Rm { name } => {
-            let confirm: bool = dialoguer::Confirm::new()
-                .with_prompt(format!("确定删除保险库「{}」? 不可恢复!", name))
-                .default(false)
-                .interact()?;
+            let confirm = read_confirm(&format!("确定删除保险库「{}」? 不可恢复! (y/n)", name));
             if !confirm {
                 println!("已取消");
                 return Ok(());
