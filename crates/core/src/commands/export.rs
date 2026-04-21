@@ -168,6 +168,7 @@ fn import_json(content: &str) -> Result<Vec<ImportResult>> {
 
 /// CSV 导入用结构（tags 为逗号分隔字符串）
 #[derive(Deserialize)]
+#[allow(dead_code)] // favorite/created_at/updated_at 用于 CSV 反序列化但不转入 EntryInput
 struct CsvImportEntry {
     title: String,
     username: String,
