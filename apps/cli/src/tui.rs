@@ -32,6 +32,7 @@ struct App {
     show_detail: bool,
     show_sidebar: bool,
     status_msg: String,
+    status_time: std::time::Instant,
     should_quit: bool,
 }
 
@@ -56,6 +57,7 @@ impl App {
             show_detail: false,
             show_sidebar: true,
             status_msg: String::new(),
+            status_time: std::time::Instant::now(),
             should_quit: false,
         }
     }
@@ -134,11 +136,22 @@ impl App {
         }
     }
 
+    fn set_status(&mut self, msg: String) {
+        self.status_msg = msg;
+        self.status_time = std::time::Instant::now();
+    }
+
+    fn clear_expired_status(&mut self) {
+        if !self.status_msg.is_empty() && self.status_time.elapsed() > std::time::Duration::from_secs(3) {
+            self.status_msg.clear();
+        }
+    }
+
     fn copy_password(&mut self) {
         if let Some(entry) = self.selected_entry() {
             match commands::copy_to_clipboard(&entry.password) {
-                Ok(_) => self.status_msg = format!("✓ 密码已复制: {}", entry.title),
-                Err(e) => self.status_msg = format!("✗ 复制失败: {}", e),
+                Ok(_) => self.set_status(format!("✓ 密码已复制: {}", entry.title)),
+                Err(e) => self.set_status(format!("✗ 复制失败: {}", e)),
             }
         }
     }
@@ -146,8 +159,8 @@ impl App {
     fn copy_username(&mut self) {
         if let Some(entry) = self.selected_entry() {
             match commands::copy_to_clipboard(&entry.username) {
-                Ok(_) => self.status_msg = format!("✓ 用户名已复制: {}", entry.title),
-                Err(e) => self.status_msg = format!("✗ 复制失败: {}", e),
+                Ok(_) => self.set_status(format!("✓ 用户名已复制: {}", entry.title)),
+                Err(e) => self.set_status(format!("✗ 复制失败: {}", e)),
             }
         }
     }
@@ -158,10 +171,10 @@ impl App {
             let title = entry.title.clone();
             match commands::toggle_favorite(&mut self.entries, &id) {
                 Ok(fav) => {
-                    self.status_msg = if fav { format!("★ 已收藏: {}", title) } else { format!("☆ 已取消收藏: {}", title) };
+                    self.set_status(if fav { format!("★ 已收藏: {}", title) } else { format!("☆ 已取消收藏: {}", title) });
                     self.save();
                 }
-                Err(e) => self.status_msg = format!("✗ 操作失败: {}", e),
+                Err(e) => self.set_status(format!("✗ 操作失败: {}", e)),
             }
         }
     }
@@ -172,15 +185,14 @@ impl App {
             let title = entry.title.clone();
             match commands::toggle_archive(&mut self.entries, &id) {
                 Ok(archived) => {
-                    self.status_msg = if archived { format!("✓ 已归档: {}", title) } else { format!("✓ 已取消归档: {}", title) };
+                    self.set_status(if archived { format!("✓ 已归档: {}", title) } else { format!("✓ 已取消归档: {}", title) });
                     self.save();
-                    // 归档后调整选中索引
                     let len = self.filtered_indices().len();
                     if self.selected_index >= len && len > 0 {
                         self.selected_index = len - 1;
                     }
                 }
-                Err(e) => self.status_msg = format!("✗ 操作失败: {}", e),
+                Err(e) => self.set_status(format!("✗ 操作失败: {}", e)),
             }
         }
     }
@@ -212,6 +224,7 @@ pub fn run(
     let mut app = App::new(data, master_key, vault_name);
 
     loop {
+        app.clear_expired_status();
         terminal.draw(|f| ui(f, &mut app))?;
 
         if let Event::Key(key) = event::read()? {

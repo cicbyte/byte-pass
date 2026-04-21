@@ -123,3 +123,4 @@ venv.bak/
 .agents/
 dev-docs/
 .scratch/
+.trae/
