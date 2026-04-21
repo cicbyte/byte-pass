@@ -40,16 +40,21 @@ pub fn config_path() -> PathBuf {
 
 // ==================== 保险库注册表 ====================
 
-/// 读取保险库注册表
+/// 读取保险库注册表（过滤掉 .bps 文件不存在的条目）
 pub fn list_vaults() -> Vec<VaultEntry> {
     let path = registry_path();
     if !path.exists() {
         return Vec::new();
     }
-    fs::read_to_string(&path)
+    let vaults: Vec<VaultEntry> = fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // 过滤掉实际文件不存在的条目
+    vaults
+        .into_iter()
+        .filter(|v| vault_path(&v.file).exists())
+        .collect()
 }
 
 /// 保存保险库注册表

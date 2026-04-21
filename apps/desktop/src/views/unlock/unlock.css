@@ -222,6 +222,19 @@
   flex-direction: column;
   gap: 8px;
   margin-bottom: 16px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.vault-list::-webkit-scrollbar {
+  width: 6px;
+}
+.vault-list::-webkit-scrollbar-thumb {
+  background: var(--border-base);
+  border-radius: 3px;
+}
+.vault-list::-webkit-scrollbar-thumb:hover {
+  background: var(--text-tertiary);
 }
 .vault-item {
   display: flex;

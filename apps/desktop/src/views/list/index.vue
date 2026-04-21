@@ -91,6 +91,16 @@ const categories = computed(() => {
   return Array.from(all).sort();
 });
 
+const categoryCountMap = computed(() => {
+  const map = new Map<string, number>();
+  for (const e of entries.value) {
+    if (!e.archived && e.category) {
+      map.set(e.category, (map.get(e.category) ?? 0) + 1);
+    }
+  }
+  return map;
+});
+
 const filteredEntries = computed(() => {
   let result = entries.value.filter((e) => !e.archived);
 
@@ -275,6 +285,7 @@ async function handleContextMenu(event: MouseEvent, entry: Entry) {
             >
               <FolderOutlined />
               <span>{{ cat }}</span>
+              <span class="menu-count">{{ categoryCountMap.get(cat) ?? 0 }}</span>
             </a>
           </li>
         </ul>
