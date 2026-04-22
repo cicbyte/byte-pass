@@ -17,6 +17,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // 系统
             commands::system::ping,
+            commands::system::open_devtools,
             commands::system::data_dir,
             commands::system::open_in_folder,
             commands::system::open_url,

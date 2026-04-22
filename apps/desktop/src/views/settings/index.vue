@@ -15,12 +15,14 @@ import {
   InfoCircleOutlined,
   SettingOutlined,
   SafetyOutlined,
+  CodeOutlined,
 } from "@ant-design/icons-vue";
 import StorageSection from "./components/StorageSection.vue";
 import PreferencesSection from "./components/PreferencesSection.vue";
 import AppearanceSection from "./components/AppearanceSection.vue";
 import AboutSection from "./components/AboutSection.vue";
 import VaultSection from "./components/VaultSection.vue";
+import DevSection from "./components/DevSection.vue";
 import { useLayoutStore } from "@/stores/layout";
 
 const layout = useLayoutStore();
@@ -31,6 +33,7 @@ const tabs = [
   { key: "preferences", icon: SettingOutlined, label: "偏好" },
   { key: "appearance", icon: BgColorsOutlined, label: "外观" },
   { key: "about", icon: InfoCircleOutlined, label: "关于" },
+  { key: "dev", icon: CodeOutlined, label: "开发" },
 ];
 const activeTab = ref("storage");
 
@@ -74,6 +77,9 @@ onMounted(() => {
 
       <!-- 关于 -->
       <AboutSection v-else-if="activeTab === 'about'" />
+
+      <!-- 开发 -->
+      <DevSection v-else-if="activeTab === 'dev'" />
     </div>
   </div>
 </template>

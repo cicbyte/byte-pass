@@ -8,6 +8,19 @@ pub fn ping() -> String {
     "pong".into()
 }
 
+/// 打开开发者控制台
+#[tauri::command]
+pub fn open_devtools(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let windows = app.webview_windows();
+    if let Some((_, window)) = windows.into_iter().next() {
+        window.open_devtools();
+        Ok(())
+    } else {
+        Err("无法获取主窗口".to_string())
+    }
+}
+
 /// 本地数据目录（~/.cicbyte/byte-pass）
 #[tauri::command]
 pub fn data_dir() -> Result<String, String> {
