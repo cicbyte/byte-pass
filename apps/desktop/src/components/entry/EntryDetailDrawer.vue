@@ -333,15 +333,16 @@ function removeTag(tag: string) {
         </a-form-item>
 
         <a-form-item label="密码">
-          <div class="pw-field-row">
-            <PasswordInput v-model="form.password" placeholder="密码" />
-            <a-button type="text" size="small" @click="handleCopy('password')" title="复制密码">
-              <CopyOutlined />
-            </a-button>
-            <a-button type="text" size="small" @click="qrVisible = true" title="显示二维码">
-              <QrcodeOutlined />
-            </a-button>
-          </div>
+          <PasswordInput v-model="form.password" placeholder="密码">
+            <template #extra-buttons>
+              <a-button type="text" size="small" @click="handleCopy('password')" title="复制密码">
+                <CopyOutlined />
+              </a-button>
+              <a-button type="text" size="small" @click="qrVisible = true" title="显示二维码">
+                <QrcodeOutlined />
+              </a-button>
+            </template>
+          </PasswordInput>
         </a-form-item>
 
         <a-form-item label="URL">

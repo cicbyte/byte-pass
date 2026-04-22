@@ -70,9 +70,3 @@
   text-align: center;
 }
 
-.pw-field-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-}
-.pw-field-row > :first-child { flex: 1; }

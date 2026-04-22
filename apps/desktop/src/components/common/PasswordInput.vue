@@ -142,6 +142,7 @@ watch(() => options.value.use_symbols, () => { if (modalOpen.value) doGenerate()
       :size="size"
     >
       <template #addonAfter>
+        <slot name="extra-buttons" />
         <a-button type="text" size="small" @click="openModal" title="密码生成器">
           <template #icon><ThunderboltOutlined /></template>
         </a-button>
