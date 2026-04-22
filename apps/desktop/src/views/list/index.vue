@@ -20,6 +20,7 @@ import {
   InboxOutlined,
   UndoOutlined,
   UserOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons-vue";
 import { getEntries, createEntry, copyToClipboard, toggleFavorite, toggleArchive, deleteEntry, getCategories } from "@/api/vault";
 import type { Entry, EntryInput } from "@/api/vault";
@@ -206,6 +207,7 @@ async function handleContextMenu(event: MouseEvent, entry: Entry) {
     { key: "copy-pass", label: "复制密码", icon: KeyOutlined },
     { key: "divider2", label: "", divider: true },
     { key: "favorite", label: entry.favorite ? "取消收藏" : "收藏", icon: entry.favorite ? StarFilled : StarOutlined },
+    { key: "totp", label: entry.totp_secret ? "查看 TOTP" : "设置 TOTP", icon: ThunderboltOutlined },
     { key: "archive", label: "归档", icon: InboxOutlined },
     { key: "divider3", label: "", divider: true },
     { key: "delete", label: "删除", icon: DeleteOutlined, danger: true },
@@ -226,6 +228,9 @@ async function handleContextMenu(event: MouseEvent, entry: Entry) {
       break;
     case "favorite":
       handleToggleFavorite(entry);
+      break;
+    case "totp":
+      selectedEntryId.value = entry.id;
       break;
     case "archive":
       try {

@@ -47,6 +47,12 @@ const routes = [
   },
   // ===== 工具 =====
   {
+    path: "/totp",
+    name: "totp",
+    component: () => import("@/views/totp/index.vue"),
+    meta: { title: "TOTP", group: "工具", fullsize: true },
+  },
+  {
     path: "/generator",
     name: "generator",
     component: () => import("@/views/generator/index.vue"),
