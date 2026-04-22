@@ -29,8 +29,7 @@ struct App {
     selected_category: Option<usize>, // None = 全部
     search_query: String,
     input_mode: InputMode,
-    show_detail: bool,
-    show_sidebar: bool,
+    focus_panel: u8, // 0=分类, 1=列表, 2=详情
     status_msg: String,
     status_time: std::time::Instant,
     should_quit: bool,
@@ -54,8 +53,7 @@ impl App {
             selected_category: None,
             search_query: String::new(),
             input_mode: InputMode::Normal,
-            show_detail: false,
-            show_sidebar: true,
+            focus_panel: 1,
             status_msg: String::new(),
             status_time: std::time::Instant::now(),
             should_quit: false,
@@ -142,7 +140,7 @@ impl App {
     }
 
     fn clear_expired_status(&mut self) {
-        if !self.status_msg.is_empty() && self.status_time.elapsed() > std::time::Duration::from_secs(3) {
+        if !self.status_msg.is_empty() && self.status_time.elapsed() > std::time::Duration::from_millis(1500) {
             self.status_msg.clear();
         }
     }
@@ -236,33 +234,46 @@ pub fn run(
                             app.input_mode = InputMode::Search;
                             app.search_query.clear();
                         }
-                        KeyCode::Down | KeyCode::Char('j') => app.next(),
-                        KeyCode::Up | KeyCode::Char('k') => app.prev(),
-                        KeyCode::Enter | KeyCode::Char(' ') => app.show_detail = !app.show_detail,
+                        // 左右切换焦点面板
+                        KeyCode::Left | KeyCode::Char('h') => {
+                            if app.focus_panel > 0 { app.focus_panel -= 1; }
+                        }
+                        KeyCode::Right | KeyCode::Char('l') => {
+                            if app.focus_panel < 2 { app.focus_panel += 1; }
+                        }
+                        // 上下导航（列表/分类面板）
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            if app.focus_panel == 0 {
+                                // 分类面板：切换分类
+                                let cats = app.category_list();
+                                if !cats.is_empty() {
+                                    let current = app.selected_category.unwrap_or(0);
+                                    app.selected_category = Some((current + 1) % cats.len());
+                                    app.selected_index = 0;
+                                }
+                            } else {
+                                app.next();
+                            }
+                        }
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            if app.focus_panel == 0 {
+                                let cats = app.category_list();
+                                if !cats.is_empty() {
+                                    let current = app.selected_category.unwrap_or(0);
+                                    app.selected_category = Some(if current > 0 { current - 1 } else { cats.len() - 1 });
+                                    app.selected_index = 0;
+                                }
+                            } else {
+                                app.prev();
+                            }
+                        }
+                        KeyCode::Enter | KeyCode::Char(' ') => {
+                            if app.focus_panel == 1 { app.focus_panel = 2; }
+                        }
                         KeyCode::Char('c') => app.copy_password(),
                         KeyCode::Char('u') => app.copy_username(),
                         KeyCode::Char('f') => app.toggle_favorite(),
                         KeyCode::Char('a') => app.toggle_archive(),
-                        KeyCode::Char('h') => app.show_detail = false,
-                        KeyCode::Char('l') => app.show_detail = true,
-                        KeyCode::Char('s') => app.show_sidebar = !app.show_sidebar,
-                        KeyCode::Tab => {
-                            // Tab 切换分类
-                            let cats = app.category_list();
-                            if !cats.is_empty() {
-                                let current = app.selected_category.unwrap_or(0);
-                                app.selected_category = Some((current + 1) % cats.len());
-                                app.selected_index = 0;
-                            }
-                        }
-                        KeyCode::BackTab => {
-                            let cats = app.category_list();
-                            if !cats.is_empty() {
-                                let current = app.selected_category.unwrap_or(0);
-                                app.selected_category = Some(if current > 0 { current - 1 } else { cats.len() - 1 });
-                                app.selected_index = 0;
-                            }
-                        }
                         _ => {}
                     },
                     InputMode::Search => match key.code {
@@ -306,30 +317,19 @@ fn ui(f: &mut Frame, app: &App) {
 
     render_search(f, app, chunks[0]);
 
-    // 主内容：侧边栏 + 列表 + 详情
-    let mut constraints = vec![];
-    if app.show_sidebar { constraints.push(Constraint::Length(18)); }
-    if app.show_detail {
-        constraints.push(Constraint::Percentage(40));
-        constraints.push(Constraint::Percentage(60));
-    } else {
-        constraints.push(Constraint::Percentage(100));
-    }
-
+    // 始终三栏：分类 | 列表 | 详情
     let main_chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints(constraints)
+        .constraints([
+            Constraint::Length(18),
+            Constraint::Percentage(40),
+            Constraint::Percentage(60),
+        ])
         .split(chunks[1]);
 
-    let mut idx = 0;
-    if app.show_sidebar {
-        render_sidebar(f, app, main_chunks[idx]);
-        idx += 1;
-    }
-    render_list(f, app, main_chunks[idx]);
-    if app.show_detail {
-        render_detail(f, app, main_chunks[idx + 1]);
-    }
+    render_sidebar(f, app, main_chunks[0], app.focus_panel == 0);
+    render_list(f, app, main_chunks[1], app.focus_panel == 1);
+    render_detail(f, app, main_chunks[2], app.focus_panel == 2);
 
     render_status(f, app, chunks[2]);
 }
@@ -352,7 +352,7 @@ fn render_search(f: &mut Frame, app: &App, area: Rect) {
     f.render_widget(Paragraph::new(text).block(block), area);
 }
 
-fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
+fn render_sidebar(f: &mut Frame, app: &App, area: Rect, focused: bool) {
     let cats = app.category_list();
     let items: Vec<ListItem> = cats
         .iter()
@@ -372,12 +372,16 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect) {
         })
         .collect();
 
-    let block = Block::default().borders(Borders::ALL).title("分类 [s]");
+    let border = if focused { Color::Cyan } else { Color::DarkGray };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title("分类")
+        .border_style(Style::default().fg(border));
     let list = List::new(items).block(block);
     f.render_widget(list, area);
 }
 
-fn render_list(f: &mut Frame, app: &App, area: Rect) {
+fn render_list(f: &mut Frame, app: &App, area: Rect, focused: bool) {
     let indices = app.filtered_indices();
     let items: Vec<ListItem> = indices
         .iter()
@@ -417,17 +421,23 @@ fn render_list(f: &mut Frame, app: &App, area: Rect) {
         format!("搜索 ({}/{})", indices.len(), app.entries.len())
     };
 
-    let block = Block::default().borders(Borders::ALL).title(title);
+    let border = if focused { Color::Cyan } else { Color::DarkGray };
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(title)
+        .border_style(Style::default().fg(border));
     let list = List::new(items).block(block).highlight_style(
         Style::default().fg(Color::Black).bg(Color::White).add_modifier(Modifier::BOLD),
     );
     f.render_widget(list, area);
 }
 
-fn render_detail(f: &mut Frame, app: &App, area: Rect) {
+fn render_detail(f: &mut Frame, app: &App, area: Rect, focused: bool) {
+    let border = if focused { Color::Cyan } else { Color::DarkGray };
     let block = Block::default()
         .borders(Borders::ALL)
         .title("详情")
+        .border_style(Style::default().fg(border))
         .padding(Padding::new(2, 2, 1, 1));
 
     if let Some(entry) = app.selected_entry() {
@@ -521,7 +531,7 @@ fn render_status(f: &mut Frame, app: &App, area: Rect) {
     } else {
         match app.input_mode {
             InputMode::Normal => {
-                "q 退出 | / 搜索 | j/k 导航 | Enter 详情 | c/u 复制 | f 收藏 | a 归档 | Tab 分类 | s 侧栏".to_string()
+                "←→ 切换面板 | j/k 导航 | c/u 复制 | f 收藏 | a 归档 | / 搜索 | q 退出".to_string()
             }
             InputMode::Search => "Esc 取消 | Enter 确认".to_string(),
         }
