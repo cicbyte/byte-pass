@@ -32,7 +32,7 @@ function navigate(key: string) {
 <template>
   <div class="sidebar" :class="{ collapsed: layout.sidebarCollapsed }">
     <!-- logo header：仅 logo + 文字（收缩按钮在 Navbar 左侧） -->
-    <SidebarLogo :collapsed="layout.sidebarCollapsed" @home="navigate('/')" />
+    <SidebarLogo :collapsed="layout.sidebarCollapsed" @home="navigate('/list')" />
 
     <!-- 导航 -->
     <SidebarNav
