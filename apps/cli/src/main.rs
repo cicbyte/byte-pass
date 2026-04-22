@@ -327,11 +327,36 @@ pub(crate) fn save(vault_name: &str, data: &model::VaultData, key: &[u8]) {
     }
 }
 
-pub(crate) fn truncate(s: &str, max: usize) -> String {
-    if s.len() <= max {
+/// 计算字符串显示宽度（中文/全角 = 2，ASCII = 1）
+fn display_width(s: &str) -> usize {
+    s.chars().map(|c| {
+        if c.is_ascii() { 1 } else { 2 }
+    }).sum()
+}
+
+/// 按显示宽度截断字符串
+pub(crate) fn truncate(s: &str, max_width: usize) -> String {
+    let mut w = 0;
+    let mut result = String::new();
+    for c in s.chars() {
+        let cw = if c.is_ascii() { 1 } else { 2 };
+        if w + cw > max_width - 3 {
+            result.push_str("...");
+            return result;
+        }
+        result.push(c);
+        w += cw;
+    }
+    result
+}
+
+/// 按显示宽度左对齐填充
+fn pad_right(s: &str, width: usize) -> String {
+    let w = display_width(s);
+    if w >= width {
         s.to_string()
     } else {
-        format!("{}...", &s[..max - 3])
+        format!("{}{}", s, " ".repeat(width - w))
     }
 }
 
@@ -407,14 +432,14 @@ fn cmd_list(vault_name: &Option<String>, category: Option<&str>, search: Option<
         return Ok(());
     }
 
-    println!("{:<8} {:<20} {:<25} {}", "ID", "标题", "用户名", "分类");
+    println!("{} {} {} {}", pad_right("ID", 8), pad_right("标题", 20), pad_right("用户名", 25), "分类");
     println!("{}", "-".repeat(70));
     for e in &results {
         println!(
-            "{:<8} {:<20} {:<25} {}",
-            &e.id[..8.min(e.id.len())],
-            truncate(&e.title, 18),
-            truncate(&e.username, 23),
+            "{} {} {} {}",
+            pad_right(&e.id[..8.min(e.id.len())], 8),
+            pad_right(&truncate(&e.title, 18), 20),
+            pad_right(&truncate(&e.username, 23), 25),
             e.category
         );
     }

@@ -25,6 +25,17 @@ use std::io::Write;
 
 use super::{read_input, read_confirm, resolve_vault_name, save, truncate};
 
+/// 计算字符串显示宽度（中文/全角 = 2，ASCII = 1）
+fn display_width(s: &str) -> usize {
+    s.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
+}
+
+/// 按显示宽度左对齐填充
+fn pad_right(s: &str, width: usize) -> String {
+    let w = display_width(s);
+    if w >= width { s.to_string() } else { format!("{}{}", s, " ".repeat(width - w)) }
+}
+
 pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
 
@@ -206,16 +217,16 @@ fn cmd_list(data: &model::VaultData, category: Option<&str>) {
         return;
     }
 
-    println!("{:<8} {:<20} {:<25} {:<12} {}", "ID", "标题", "用户名", "分类", "");
+    println!("{} {} {} {} {}", pad_right("ID", 8), pad_right("标题", 20), pad_right("用户名", 25), pad_right("分类", 12), "");
     println!("{}", "-".repeat(75));
     for e in &entries {
         let fav = if e.favorite { "★" } else { "" };
         println!(
-            "{:<8} {:<20} {:<25} {:<12} {}",
-            &e.id[..8.min(e.id.len())],
-            truncate(&e.title, 18),
-            truncate(&e.username, 23),
-            truncate(&e.category, 10),
+            "{} {} {} {} {}",
+            pad_right(&e.id[..8.min(e.id.len())], 8),
+            pad_right(&truncate(&e.title, 18), 20),
+            pad_right(&truncate(&e.username, 23), 25),
+            pad_right(&truncate(&e.category, 10), 12),
             fav
         );
     }
@@ -417,14 +428,14 @@ fn cmd_search(data: &model::VaultData, keyword: &str) {
         println!("没有匹配的条目");
         return;
     }
-    println!("{:<6} {:<20} {:<25} {}", "ID", "标题", "用户名", "分类");
-    println!("{}", "-".repeat(65));
+    println!("{} {} {} {}", pad_right("ID", 8), pad_right("标题", 20), pad_right("用户名", 25), "分类");
+    println!("{}", "-".repeat(70));
     for e in &results {
         println!(
-            "{:<6} {:<20} {:<25} {}",
-            &e.id[..6.min(e.id.len())],
-            truncate(&e.title, 18),
-            truncate(&e.username, 23),
+            "{} {} {} {}",
+            pad_right(&e.id[..8.min(e.id.len())], 8),
+            pad_right(&truncate(&e.title, 18), 20),
+            pad_right(&truncate(&e.username, 23), 25),
             e.category
         );
     }
