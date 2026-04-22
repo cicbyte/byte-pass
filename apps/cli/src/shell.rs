@@ -41,6 +41,7 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
         std::process::exit(1);
     });
 
+
     let result = vault::unlock_vault(&name, &password);
     let (mut data, key, vname) = match result {
         Ok(r) => (r.data, r.master_key, name.clone()),
@@ -50,16 +51,20 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
         }
     };
 
-    println!("✓ 已解锁「{}」，输入 help 查看命令\n", vname);
+    println!("✓ 已解锁「{}」，输入 help 查看命令", vname);
+    println!(); // 空行分隔
 
-    // REPL
+    // REPL — 使用 BufRead 确保行缓冲
     let stdin = std::io::stdin();
+    let mut reader = std::io::BufReader::new(stdin);
     loop {
         print!("{}> ", vname);
         std::io::stdout().flush().ok();
         let mut line = String::new();
-        if stdin.read_line(&mut line).is_err() {
-            break;
+        match std::io::BufRead::read_line(&mut reader, &mut line) {
+            Ok(0) => break, // EOF
+            Ok(_) => {}
+            Err(_) => break,
         }
         let input = line.trim();
         if input.is_empty() {
