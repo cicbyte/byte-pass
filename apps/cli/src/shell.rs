@@ -21,8 +21,9 @@
 //!   exit / quit        退出
 
 use byte_pass_core::{commands, model, vault};
+use std::io::Write;
 
-use super::{read_input, read_line, resolve_vault_name, save, truncate};
+use super::{read_input, read_confirm, resolve_vault_name, save, truncate};
 
 pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let name = resolve_vault_name(vault_name);
@@ -34,10 +35,10 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
         }
     }
 
-    let password = rpassword::prompt_password("主密码: ").unwrap_or_else(|_| {
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line).unwrap_or(0);
-        line.trim_end_matches(['\r', '\n']).to_string()
+    // 使用 read_password（终端用 rpassword，管道用 stdin）
+    let password = super::read_password("主密码: ").unwrap_or_else(|_| {
+        eprintln!("错误: 读取密码失败");
+        std::process::exit(1);
     });
 
     let result = vault::unlock_vault(&name, &password);
@@ -52,9 +53,15 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
     println!("✓ 已解锁「{}」，输入 help 查看命令\n", vname);
 
     // REPL
+    let stdin = std::io::stdin();
     loop {
-        let input = read_line(&format!("{}> ", vname));
-        let input = input.trim();
+        print!("{}> ", vname);
+        std::io::stdout().flush().ok();
+        let mut line = String::new();
+        if stdin.read_line(&mut line).is_err() {
+            break;
+        }
+        let input = line.trim();
         if input.is_empty() {
             continue;
         }
@@ -257,7 +264,11 @@ fn cmd_add(data: &mut model::VaultData, key: &[u8], vname: &str) {
         return;
     }
     let username = read_input("用户名", Some(""));
-    let password = rpassword::prompt_password("密码 (留空自动生成): ").unwrap_or_default();
+    print!("密码 (留空自动生成): ");
+    std::io::stdout().flush().ok();
+    let mut pw_input = String::new();
+    std::io::stdin().read_line(&mut pw_input).unwrap_or(0);
+    let password = pw_input.trim_end_matches(['\r', '\n']).to_string();
     let password = if password.is_empty() {
         let gen = commands::generate_password(&model::PasswordOptions::default());
         println!("已生成: {}", gen);
@@ -291,7 +302,7 @@ fn cmd_rm(data: &mut model::VaultData, key: &[u8], vname: &str, query: &str) {
     if let Some(entry) = find_entry(&data.entries, query) {
         let title = entry.title.clone();
         let id = entry.id.clone();
-        let confirm = super::read_confirm(&format!("确定删除「{}」?", title));
+        let confirm = read_confirm(&format!("确定删除「{}」?", title));
         if !confirm {
             println!("已取消");
             return;
@@ -312,25 +323,28 @@ fn cmd_edit(data: &mut model::VaultData, key: &[u8], vname: &str, query: &str) {
         println!("--- 编辑: {} ---", entry.title);
         println!("(留空保持原值)");
 
-        let title = super::read_input("标题", Some(&entry.title));
-        let username = super::read_input("用户名", Some(&entry.username));
-        let password = rpassword::prompt_password(&format!(
+        let title = read_input("标题", Some(&entry.title));
+        let username = read_input("用户名", Some(&entry.username));
+        print!(
             "密码 [{}]: ",
             if entry.password.len() > 2 {
                 format!("{}***", &entry.password[..2])
             } else {
                 "***".to_string()
             }
-        ))
-        .unwrap_or_default();
+        );
+        std::io::stdout().flush().ok();
+        let mut pw_input = String::new();
+        std::io::stdin().read_line(&mut pw_input).unwrap_or(0);
+        let password = pw_input.trim_end_matches(['\r', '\n']).to_string();
         let password = if password.is_empty() {
             entry.password.clone()
         } else {
             password
         };
-        let url = super::read_input("URL", Some(&entry.url));
-        let category = super::read_input("分类", Some(&entry.category));
-        let note = super::read_input("备注", Some(&entry.note));
+        let url = read_input("URL", Some(&entry.url));
+        let category = read_input("分类", Some(&entry.category));
+        let note = read_input("备注", Some(&entry.note));
 
         let input = model::EntryInput {
             title, username, password, url, note,
@@ -484,7 +498,7 @@ fn find_entry<'a>(entries: &'a [model::Entry], query: &str) -> Option<&'a model:
             for (i, e) in matches.iter().enumerate() {
                 println!("  [{}] {} ({})", i + 1, e.title, e.username);
             }
-            let idx_str = super::read_input("选择编号", Some("1"));
+            let idx_str = read_input("选择编号", Some("1"));
             let idx: usize = idx_str.parse().unwrap_or(0);
             if idx == 0 || idx > matches.len() {
                 println!("无效选择");
