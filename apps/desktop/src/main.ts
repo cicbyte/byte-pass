@@ -13,6 +13,9 @@ import "@/monaco/setup";
 import { vReveal, vRevealGroup } from "@/composables/useMotion";
 import { useThemeStore } from "@/stores/theme";
 
+// 禁用浏览器原生右键菜单
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
 const app = createApp(App);
 app.use(createPinia());
 app.use(router);
