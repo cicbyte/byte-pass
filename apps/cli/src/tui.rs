@@ -19,6 +19,17 @@ use ratatui::{
 };
 use std::io;
 
+/// 计算字符串显示宽度（中文 = 2，ASCII = 1）
+fn display_width(s: &str) -> usize {
+    s.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum()
+}
+
+/// 按显示宽度左对齐填充
+fn pad_right(s: &str, width: usize) -> String {
+    let w = display_width(s);
+    if w >= width { s.to_string() } else { format!("{}{}", s, " ".repeat(width - w)) }
+}
+
 struct App {
     entries: Vec<model::Entry>,
     categories: Vec<String>,
@@ -365,7 +376,7 @@ fn render_sidebar(f: &mut Frame, app: &App, area: Rect, focused: bool) {
                 Style::default()
             };
             let line = Line::from(vec![
-                Span::styled(format!("{:<12}", name), style),
+                Span::styled(pad_right(name, 12), style),
                 Span::styled(format!("{}", count), Style::default().fg(Color::DarkGray)),
             ]);
             ListItem::new(line)
