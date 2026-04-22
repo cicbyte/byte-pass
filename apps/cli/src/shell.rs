@@ -165,22 +165,22 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
 
 fn print_help() {
     println!(
-        r#"可用命令:
-  list [分类]          列出条目（可选按分类筛选）
-  get <标题>           查看条目详情
-  copy <标题> [user|pass]  复制用户名或密码（默认密码）
-  add                  新增条目（交互式）
-  rm <标题>            删除条目（需确认）
-  edit <标题>          编辑条目
-  fav <标题>           切换收藏状态
-  archive <标题>       切换归档状态
-  search <关键词>      搜索条目
-  categories           列出所有分类
-  tags                 列出所有标签
-  gen [长度]           生成随机密码（默认 20 位）
-  totp <标题>          生成 TOTP 验证码
-  help                 显示此帮助
-  exit                 退出"#
+        r#"可用命令（<名称或ID> 支持条目标题或 ID）:
+  list [分类]             列出条目
+  get <名称或ID>          查看条目详情
+  copy <名称或ID> [user|pass]  复制用户名或密码
+  add                     新增条目（交互式）
+  rm <名称或ID>           删除条目（需确认）
+  edit <名称或ID>         编辑条目
+  fav <名称或ID>          切换收藏状态
+  archive <名称或ID>      切换归档状态
+  search <关键词>         搜索条目
+  categories              列出所有分类
+  tags                    列出所有标签
+  gen [长度]              生成随机密码
+  totp <名称或ID>         生成 TOTP 验证码
+  help                    显示此帮助
+  exit                    退出"#
     );
 }
 
@@ -206,13 +206,13 @@ fn cmd_list(data: &model::VaultData, category: Option<&str>) {
         return;
     }
 
-    println!("{:<6} {:<20} {:<25} {:<12} {}", "ID", "标题", "用户名", "分类", "");
+    println!("{:<8} {:<20} {:<25} {:<12} {}", "ID", "标题", "用户名", "分类", "");
     println!("{}", "-".repeat(75));
     for e in &entries {
         let fav = if e.favorite { "★" } else { "" };
         println!(
-            "{:<6} {:<20} {:<25} {:<12} {}",
-            &e.id[..6.min(e.id.len())],
+            "{:<8} {:<20} {:<25} {:<12} {}",
+            &e.id[..8.min(e.id.len())],
             truncate(&e.title, 18),
             truncate(&e.username, 23),
             truncate(&e.category, 10),
