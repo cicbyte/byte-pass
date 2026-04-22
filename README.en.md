@@ -29,6 +29,8 @@ Your passwords **never leave your device**. byte-pass uses Argon2id key derivati
 
 ## Screenshots
 
+### Desktop
+
 <div align="center">
   <img src="images/多保险库支持.png" width="45%" alt="Multi-vault" />
   <img src="images/详情.png" width="45%" alt="Entry detail" />
@@ -39,6 +41,12 @@ Your passwords **never leave your device**. byte-pass uses Argon2id key derivati
 </div>
 <div align="center">
   <img src="images/主题系统.png" width="45%" alt="Theme system" />
+</div>
+
+### Terminal
+
+<div align="center">
+  <img src="images/tui.png" width="70%" alt="TUI terminal interface" />
 </div>
 
 ---
@@ -56,10 +64,30 @@ cd byte-pass/apps/desktop && pnpm install && pnpm tauri dev
 
 ```bash
 cargo build -p byte-pass-cli --release
-./target/release/bp init --name personal
-./target/release/bp add --vault personal
-./target/release/bp tui --vault personal
+bp init --name personal
+bp add --vault personal
+bp list --vault personal
+bp vault default personal  # set default, no --vault needed after
 ```
+
+### Shell (Interactive)
+
+```bash
+bp shell
+
+personal> list
+personal> get GitHub
+personal> copy GitHub pass
+personal> exit
+```
+
+### TUI (Terminal UI)
+
+```bash
+bp tui --vault personal
+```
+
+Keys: `←→` switch panels · `j/k` navigate · `c` copy password · `f` favorite · `/` search · `q` quit
 
 ---
 

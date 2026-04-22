@@ -29,6 +29,8 @@
 
 ## 截图
 
+### 桌面端
+
 <div align="center">
   <img src="images/多保险库支持.png" width="45%" alt="多保险库" />
   <img src="images/详情.png" width="45%" alt="条目详情" />
@@ -41,6 +43,12 @@
   <img src="images/主题系统.png" width="45%" alt="主题系统" />
 </div>
 
+### 终端
+
+<div align="center">
+  <img src="images/tui.png" width="70%" alt="TUI 终端界面" />
+</div>
+
 ---
 
 ## 快速开始
@@ -48,38 +56,48 @@
 ### 桌面端
 
 ```bash
-# 克隆项目
 git clone https://github.com/cicbyte/byte-pass.git
-cd byte-pass
-
-# 安装前端依赖
-cd apps/desktop && pnpm install
-
-# 开发模式运行
-pnpm tauri dev
-
-# 构建生产版本
-pnpm tauri build
+cd byte-pass/apps/desktop && pnpm install && pnpm tauri dev
 ```
 
 ### CLI
 
 ```bash
-# 构建 CLI
 cargo build -p byte-pass-cli --release
 
 # 创建保险库
-./target/release/bp init --name personal
+bp init --name personal
 
 # 添加条目
-./target/release/bp add --vault personal
+bp add --vault personal
 
 # 列出条目
-./target/release/bp list --vault personal
+bp list --vault personal
 
-# 启动 TUI
-./target/release/bp tui --vault personal
+# 设置默认保险库（之后无需 --vault）
+bp vault default personal
 ```
+
+### Shell（交互模式）
+
+```bash
+# 进入交互式 Shell，输入一次密码后免密操作
+bp shell
+
+personal> list
+personal> get GitHub
+personal> copy GitHub pass
+personal> exit
+```
+
+### TUI（终端界面）
+
+```bash
+# 启动终端 TUI 界面
+bp tui --vault personal
+```
+
+快捷键：`←→` 切换面板 · `j/k` 导航 · `c` 复制密码 · `f` 收藏 · `/` 搜索 · `q` 退出
 
 ---
 
