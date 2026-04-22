@@ -173,7 +173,7 @@ fn print_help() {
   categories           列出所有分类
   tags                 列出所有标签
   gen [长度]           生成随机密码（默认 20 位）
-  totp <标题>          获取 TOTP 验证码
+  totp <标题>          生成 TOTP 验证码
   help                 显示此帮助
   exit                 退出"#
     );
