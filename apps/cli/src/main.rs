@@ -1,5 +1,6 @@
 //! byte-pass CLI (`bp`) — 本地优先的密码管理器命令行工具
 
+mod shell;
 mod tui;
 
 use byte_pass_core::{commands, model, vault};
@@ -81,6 +82,8 @@ enum Commands {
     },
     /// 启动 TUI 界面
     Tui,
+    /// 启动交互式 Shell
+    Shell,
     /// 保险库管理
     Vault {
         #[command(subcommand)]
@@ -130,7 +133,7 @@ fn init_input_queue() {
     }
 }
 
-fn read_line(prompt: &str) -> String {
+pub(crate) fn read_line(prompt: &str) -> String {
     // 优先从队列读取（测试模式）
     if let Ok(mut q) = INPUT_QUEUE.lock() {
         if !q.is_empty() {
@@ -150,7 +153,7 @@ fn read_line(prompt: &str) -> String {
     }
 }
 
-fn read_input(prompt: &str, default: Option<&str>) -> String {
+pub(crate) fn read_input(prompt: &str, default: Option<&str>) -> String {
     // 优先从队列读取（测试模式）
     if let Ok(mut q) = INPUT_QUEUE.lock() {
         if !q.is_empty() {
@@ -172,7 +175,7 @@ fn read_input(prompt: &str, default: Option<&str>) -> String {
     }
 }
 
-fn read_confirm(prompt: &str) -> bool {
+pub(crate) fn read_confirm(prompt: &str) -> bool {
     // 优先从队列读取（测试模式）
     if let Ok(mut q) = INPUT_QUEUE.lock() {
         if !q.is_empty() {
@@ -279,7 +282,7 @@ fn set_default_vault(name: &str) -> std::io::Result<()> {
     std::fs::write(&path, name)
 }
 
-fn resolve_vault_name(cli_vault: &Option<String>) -> String {
+pub(crate) fn resolve_vault_name(cli_vault: &Option<String>) -> String {
     // 1. CLI --vault 参数优先
     if let Some(name) = cli_vault {
         return name.clone();
@@ -318,13 +321,13 @@ fn unlock(vault_name: &str) -> (model::VaultData, zeroize::Zeroizing<Vec<u8>>, S
     }
 }
 
-fn save(vault_name: &str, data: &model::VaultData, key: &[u8]) {
+pub(crate) fn save(vault_name: &str, data: &model::VaultData, key: &[u8]) {
     if let Err(e) = vault::save_vault(vault_name, data, key) {
         eprintln!("警告: 保存失败 - {}", e);
     }
 }
 
-fn truncate(s: &str, max: usize) -> String {
+pub(crate) fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
         s.to_string()
     } else {
@@ -365,6 +368,7 @@ fn main() {
         Commands::Totp { query } => cmd_totp(&vault_name, &query),
         Commands::Check { query } => cmd_check(&vault_name, query.as_deref().unwrap_or("")),
         Commands::Tui => cmd_tui(&vault_name),
+        Commands::Shell => shell::cmd_shell(&vault_name),
         Commands::Vault { action } => cmd_vault(action),
     };
 
