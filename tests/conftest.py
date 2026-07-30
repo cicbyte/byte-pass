@@ -84,7 +84,7 @@ def vault_env(bp_binary, test_data):
         except Exception:
             pass
     # 从注册表移除
-    registry = data_dir / "vaults.json"
+    registry = vaults_dir / "vaults.json"
     if registry.exists():
         try:
             import json

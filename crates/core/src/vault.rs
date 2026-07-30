@@ -24,14 +24,14 @@ pub fn data_dir() -> PathBuf {
         .join("byte-pass")
 }
 
-/// 获取 vault 注册表路径
-fn registry_path() -> PathBuf {
-    data_dir().join("vaults.json")
-}
-
 /// 获取保险库存储目录 ~/.cicbyte/apps/byte-pass/vaults
 pub fn vaults_dir() -> PathBuf {
     data_dir().join("vaults")
+}
+
+/// 获取 vault 注册表路径
+fn registry_path() -> PathBuf {
+    vaults_dir().join("vaults.json")
 }
 
 /// 获取指定保险库的文件路径
@@ -39,9 +39,14 @@ pub fn vault_path(file_name: &str) -> PathBuf {
     vaults_dir().join(file_name)
 }
 
+/// 获取配置目录 ~/.cicbyte/apps/byte-pass/config
+pub fn config_dir() -> PathBuf {
+    data_dir().join("config")
+}
+
 /// 获取配置文件路径
 pub fn config_path() -> PathBuf {
-    data_dir().join("config.json")
+    config_dir().join("config.json")
 }
 
 // ==================== 保险库注册表 ====================

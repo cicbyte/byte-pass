@@ -258,7 +258,7 @@ fn find_entry<'a>(entries: &'a [model::Entry], query: &str) -> &'a model::Entry 
 
 /// 默认保险库配置文件路径
 fn default_vault_path() -> std::path::PathBuf {
-    byte_pass_core::vault::data_dir().join("default_vault")
+    byte_pass_core::vault::vaults_dir().join("default_vault")
 }
 
 /// 读取默认保险库名
