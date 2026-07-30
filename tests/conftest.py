@@ -76,8 +76,9 @@ def vault_env(bp_binary, test_data):
 
     # 清理
     import pathlib
-    data_dir = pathlib.Path.home() / ".cicbyte" / "byte-pass"
-    for f in data_dir.glob(f"{name}*.bps*"):
+    data_dir = pathlib.Path.home() / ".cicbyte" / "apps" / "byte-pass"
+    vaults_dir = data_dir / "vaults"
+    for f in vaults_dir.glob(f"{name}*.bps*"):
         try:
             f.unlink()
         except Exception:

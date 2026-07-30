@@ -15,11 +15,12 @@ use crate::model::*;
 /// Vault 文件版本
 const VAULT_VERSION: u8 = 1;
 
-/// 获取数据根目录 ~/.cicbyte/byte-pass
+/// 获取数据根目录 ~/.cicbyte/apps/byte-pass
 pub fn data_dir() -> PathBuf {
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".cicbyte")
+        .join("apps")
         .join("byte-pass")
 }
 
@@ -28,9 +29,14 @@ fn registry_path() -> PathBuf {
     data_dir().join("vaults.json")
 }
 
+/// 获取保险库存储目录 ~/.cicbyte/apps/byte-pass/vaults
+pub fn vaults_dir() -> PathBuf {
+    data_dir().join("vaults")
+}
+
 /// 获取指定保险库的文件路径
 pub fn vault_path(file_name: &str) -> PathBuf {
-    data_dir().join(file_name)
+    vaults_dir().join(file_name)
 }
 
 /// 获取配置文件路径
@@ -362,7 +368,7 @@ pub fn import_vault(source_path: &str, name: &str) -> Result<()> {
 
     // 生成目标文件名
     let file_name = format!("{}.bps", sanitize_filename(name));
-    let dest = data_dir().join(&file_name);
+    let dest = vault_path(&file_name);
 
     if dest.exists() {
         return Err(Error::Vault(format!("保险库文件已存在: {}", file_name)));

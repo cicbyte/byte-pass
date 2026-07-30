@@ -2,7 +2,7 @@
  * 壁纸 store（对齐 ax 面板级毛玻璃机制）
  *
  * 分工：
- * - 壁纸【文件】由后端管（data/wallpapers/，见 lib.rs 的 upload/list/delete_wallpaper）
+ * - 壁纸【文件】由后端管（~/.cicbyte/apps/byte-pass/wallpapers/，见 lib.rs 的 upload/list/delete_wallpaper）
  * - 壁纸【设置】（开关/选中/模糊/遮罩/面板透明度）持久化在 localStorage `bs-wallpaper`，
  *   纯 UI 偏好，不走 config.toml——避免死字段。
  *

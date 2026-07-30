@@ -21,7 +21,7 @@ pub fn open_devtools(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-/// 本地数据目录（~/.cicbyte/byte-pass）
+/// 本地数据目录（~/.cicbyte/apps/byte-pass）
 #[tauri::command]
 pub fn data_dir() -> Result<String, String> {
     let path = byte_pass_core::vault::data_dir();

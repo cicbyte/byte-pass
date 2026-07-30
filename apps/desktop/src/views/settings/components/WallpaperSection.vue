@@ -2,7 +2,7 @@
 /**
  * 壁纸设置分区（外观页内，对齐 ax 面板级毛玻璃）
  *
- * - 上传图片（复制到 data/wallpapers/）→ 自动设为当前
+ * - 上传图片（复制到 ~/.cicbyte/apps/byte-pass/wallpapers/）→ 自动设为当前
  * - 壁纸库缩略图网格：点选切换、hover 删除
  * - 模糊 / 遮罩 / 面板透明度 三档滑块（store apply 注入 --wp-blur / --wp-panel-alpha）
  * - 清除壁纸（恢复纯色面板）

@@ -1,12 +1,12 @@
-//! 壁纸管理命令：上传 / 列表 / 删除（~/.cicbyte/byte-pass/wallpapers/）
+//! 壁纸管理命令：上传 / 列表 / 删除（~/.cicbyte/apps/byte-pass/wallpapers/）
 //!
-//! 壁纸文件存于 byte-pass 数据目录，与保险库同级。
+//! 壁纸文件存于 byte-pass 数据目录下。
 //! 前端 wallpaper store 经 asset 协议（convertFileSrc）渲染缩略图。
 
 use std::fs;
 use std::path::PathBuf;
 
-/// 壁纸存放目录：~/.cicbyte/byte-pass/wallpapers/
+/// 壁纸存放目录：~/.cicbyte/apps/byte-pass/wallpapers/
 fn wallpapers_dir() -> Result<PathBuf, String> {
     let dir = byte_pass_core::vault::data_dir().join("wallpapers");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
