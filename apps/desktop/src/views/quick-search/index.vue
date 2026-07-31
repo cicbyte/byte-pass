@@ -95,12 +95,15 @@ async function performSearch() {
       search: searchQuery.value.trim(),
       category: null,
     });
-    if (res.code === "LOCKED") {
+    // 修复：使用 success 字段判断，检查 error 是否包含锁定信息
+    if (!res.success && res.error?.includes("锁定")) {
       isLocked.value = true;
       searchResults.value = [];
-    } else {
+    } else if (res.success) {
       isLocked.value = false;
       searchResults.value = res.data || [];
+    } else {
+      searchResults.value = [];
     }
     selectedIndex.value = 0;
   } catch (e: any) {
@@ -189,16 +192,24 @@ async function copyPassword() {
   if (!entry) return;
 
   try {
-    // 需要先解锁保险库才能获取密码
-    // 这里简化处理，实际需要调用解锁API
-    await invoke("copy_to_clipboard", {
-      text: `{{PASSWORD:${entry.id}}}`, // 占位符，实际需要获取真实密码
-      clearAfter: 20,
-    });
-    message.success("密码已复制，20秒后自动清空");
-    hideWindow();
-  } catch (e) {
-    message.error("复制失败");
+    const res: any = await invoke("get_entry", { id: entry.id });
+    if (res.success && res.data?.password) {
+      await invoke("copy_to_clipboard", {
+        text: res.data.password,
+        clearAfter: 20,
+      });
+      message.success("密码已复制，20秒后自动清空");
+      hideWindow();
+    } else {
+      message.error(res.error || "获取密码失败");
+    }
+  } catch (e: any) {
+    if (e.toString().includes("locked") || e.toString().includes("锁定")) {
+      isLocked.value = true;
+      message.error("保险库已锁定");
+    } else {
+      message.error("复制失败");
+    }
   }
 }
 
@@ -231,13 +242,19 @@ async function copyTotp() {
   }
 
   try {
-    const code: any = await invoke("get_totp", { secret: entry.totp_secret });
-    await invoke("copy_to_clipboard", {
-      text: code.data || code,
-      clearAfter: 30,
-    });
-    message.success("验证码已复制，30秒后自动清空");
-    hideWindow();
+    const res: any = await invoke("get_totp", { secret: entry.totp_secret });
+    // get_totp 返回 ApiResponse<(String, u64)>，data 是元组 [验证码, 剩余秒数]
+    const code = res.data?.[0] || res[0];
+    if (code) {
+      await invoke("copy_to_clipboard", {
+        text: code,
+        clearAfter: 30,
+      });
+      message.success("验证码已复制，30秒后自动清空");
+      hideWindow();
+    } else {
+      message.error("获取验证码失败");
+    }
   } catch (e) {
     message.error("获取验证码失败");
   }

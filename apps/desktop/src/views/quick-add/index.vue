@@ -68,8 +68,8 @@ const isValid = computed(() => {
 async function generatePassword() {
   try {
     const result: any = await invoke("generate_password", {
-      length: 16,
       options: {
+        length: 16,  // 修复：length 应在 options 内
         use_lowercase: true,
         use_uppercase: true,
         use_digits: true,
@@ -104,13 +104,13 @@ async function handleSave() {
     await invoke("create_entry", {
       entry: {
         title: title.value.trim(),
-        username: username.value.trim() || null,
+        username: username.value.trim() || "",
         password: password.value,
-        url: url.value.trim() || null,
-        notes: null,
-        category: null,
+        url: url.value.trim() || "",
+        note: "",  // 修复：notes → note
+        category: "",
         tags: [],
-        totp_secret: null,
+        totp_secret: "",
       },
     });
     message.success("创建成功");
