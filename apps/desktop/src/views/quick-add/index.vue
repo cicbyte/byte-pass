@@ -18,6 +18,7 @@ import {
   LinkOutlined,
   SafetyOutlined,
   CloseOutlined,
+  LockOutlined,
 } from "@ant-design/icons-vue";
 import { message } from "ant-design-vue";
 
@@ -28,14 +29,27 @@ const username = ref("");
 const password = ref("");
 const url = ref("");
 const loading = ref(false);
+const isLocked = ref(false);
 const titleInput = ref<HTMLInputElement | null>(null);
 
-// 监听窗口显示事件，重置状态
+// 检查保险库是否已锁定
+async function checkLockStatus() {
+  try {
+    const locked: boolean = await invoke("is_vault_locked");
+    isLocked.value = locked;
+  } catch {
+    isLocked.value = true;
+  }
+}
+
+// 监听窗口显示事件，重置状态并检查锁定状态
 const unlisten = listen("quick-add:show", () => {
   title.value = "";
   username.value = "";
   password.value = "";
   url.value = "";
+  isLocked.value = false;
+  checkLockStatus();
   nextTick(() => {
     titleInput.value?.focus();
   });
@@ -71,6 +85,11 @@ async function generatePassword() {
 
 // 保存条目
 async function handleSave() {
+  if (isLocked.value) {
+    message.warning("请先在主窗口中解锁保险库");
+    return;
+  }
+
   if (!isValid.value) {
     if (!title.value.trim()) {
       message.warning("请输入名称");
@@ -97,7 +116,13 @@ async function handleSave() {
     message.success("创建成功");
     hideWindow();
   } catch (e: any) {
-    message.error(e.toString() || "创建失败");
+    const errStr = e.toString();
+    if (errStr.includes("locked") || errStr.includes("锁定")) {
+      isLocked.value = true;
+      message.error("保险库已锁定，请先解锁");
+    } else {
+      message.error(errStr || "创建失败");
+    }
   } finally {
     loading.value = false;
   }
@@ -133,8 +158,18 @@ function hideWindow() {
       </button>
     </div>
 
+    <!-- 锁定提示 -->
+    <div v-if="isLocked" class="add-locked">
+      <LockOutlined class="locked-icon" />
+      <div class="locked-title">保险库已锁定</div>
+      <div class="locked-desc">请先在主窗口中解锁保险库</div>
+      <button class="locked-btn" @click="hideWindow">
+        关闭并解锁
+      </button>
+    </div>
+
     <!-- 表单 -->
-    <div class="add-form">
+    <div v-else class="add-form">
       <div class="form-item">
         <div class="form-label">
           <span class="label-text">名称</span>
@@ -267,6 +302,52 @@ function hideWindow() {
 .close-btn:hover {
   background: var(--bg-elevated, rgba(255, 255, 255, 0.1));
   color: var(--text-primary, #e2e8f0);
+}
+
+/* 锁定提示 */
+.add-locked {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 20px;
+  color: var(--text-tertiary, #64748b);
+}
+
+.locked-icon {
+  font-size: 48px;
+  color: var(--color-primary, #6366f1);
+  opacity: 0.8;
+}
+
+.locked-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary, #e2e8f0);
+  margin-top: 8px;
+}
+
+.locked-desc {
+  font-size: 14px;
+  color: var(--text-secondary, #94a3b8);
+}
+
+.locked-btn {
+  margin-top: 16px;
+  padding: 8px 24px;
+  background: var(--color-primary, #6366f1);
+  border: none;
+  border-radius: 8px;
+  color: white;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.locked-btn:hover {
+  background: var(--color-primary-hover, #4f46e5);
 }
 
 /* 表单 */

@@ -73,6 +73,16 @@ pub fn has_vaults() -> bool {
     vault::has_vaults()
 }
 
+/// 检查保险库是否已锁定
+#[tauri::command]
+pub fn is_vault_locked(state: tauri::State<'_, crate::state::AppState>) -> bool {
+    if let Ok(vault) = state.vault.lock() {
+        vault.is_locked
+    } else {
+        true
+    }
+}
+
 /// 获取保险库提示信息
 #[tauri::command]
 pub fn get_hint(name: String) -> ApiResponse<String> {

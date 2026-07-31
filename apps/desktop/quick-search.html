@@ -5,30 +5,47 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>快速搜索 - byte-pass</title>
     <script>
-      // 主题预热（简化版）
+      // 主题预热：同步、在 CSS 解析前执行，消除首帧 FOUC。
       (function () {
         try {
           var BLUE = {
-            dark: { primary:"#60a5fa", primaryBg:"rgba(96,165,250,0.15)", bgBase:"#0f172a", bgSurface:"#1e293b", bgElevated:"#273449", textPrimary:"#f1f5f9", textSecondary:"#94a3b8", textTertiary:"#64748b", borderBase:"#334155", borderLight:"#243049" },
-            light:{ primary:"#2563eb", primaryBg:"rgba(37,99,235,0.15)", bgBase:"#f8fafc", bgSurface:"#ffffff", bgElevated:"#f1f5f9", textPrimary:"#0f172a", textSecondary:"#475569", textTertiary:"#94a3b8", borderBase:"#cbd5e1", borderLight:"#e2e8f0" }
+            dark: { primary:"#60a5fa", primaryBg:"rgba(96,165,250,0.15)", colorHover:"rgba(255,255,255,0.05)", primaryBorder:"rgba(96,165,250,0.4)", bgBase:"#0f172a", bgSurface:"#1e293b", bgInput:"#334155", bgElevated:"#273449", textPrimary:"#f1f5f9", textSecondary:"#94a3b8", textTertiary:"#64748b", borderBase:"#334155", borderLight:"#243049" },
+            light:{ primary:"#2563eb", primaryBg:"rgba(37,99,235,0.15)", colorHover:"rgba(15,23,42,0.04)", primaryBorder:"rgba(37,99,235,0.4)", bgBase:"#f8fafc", bgSurface:"#ffffff", bgInput:"#f1f5f9", bgElevated:"#f1f5f9", textPrimary:"#0f172a", textSecondary:"#475569", textTertiary:"#94a3b8", borderBase:"#cbd5e1", borderLight:"#e2e8f0" }
           };
           var raw = localStorage.getItem("cicbyte-theme");
           var s = raw ? JSON.parse(raw) : null;
-          if (!s || !s.preset) s = { preset: "blue", mode: "dark" };
-          var mode = s.mode === "light" ? "light" : "dark";
-          var p = BLUE[mode];
+          if (!s || typeof s !== "object" || !s.preset) s = { preset: "blue", mode: "auto", custom: null, regions: { light:{}, dark:{} } };
+
+          var prefMode = s.mode;
+          var mode = prefMode === "light" || prefMode === "dark"
+            ? prefMode
+            : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+
+          var p = (s.preset === "custom" && s.custom && s.custom[mode]) ? s.custom[mode] : BLUE[mode];
           var root = document.documentElement;
           root.setAttribute("data-theme", mode);
-          root.style.setProperty("--color-primary", p.primary);
-          root.style.setProperty("--color-primary-bg", p.primaryBg);
-          root.style.setProperty("--bg-base", p.bgBase);
-          root.style.setProperty("--bg-surface", p.bgSurface);
-          root.style.setProperty("--bg-elevated", p.bgElevated);
-          root.style.setProperty("--text-primary", p.textPrimary);
-          root.style.setProperty("--text-secondary", p.textSecondary);
-          root.style.setProperty("--text-tertiary", p.textTertiary);
-          root.style.setProperty("--border-base", p.borderBase);
-          root.style.setProperty("--border-light", p.borderLight);
+          var map = {
+            primary:"--color-primary", primaryBg:"--color-primary-bg", colorHover:"--color-hover", primaryBorder:"--color-primary-border",
+            bgBase:"--bg-base-orig", bgSurface:"--bg-surface-orig", bgInput:"--bg-input-orig", bgElevated:"--bg-elevated-orig",
+            textPrimary:"--text-primary", textSecondary:"--text-secondary", textTertiary:"--text-tertiary",
+            borderBase:"--border-base", borderLight:"--border-light"
+          };
+          Object.keys(map).forEach(function (k) { root.style.setProperty(map[k], p[k]); });
+          root.style.setProperty("--accent", p.primary);
+
+          // 区域语义层
+          var rmap = {
+            "header.bg":"--bg-header-orig", "header.text":"--text-header", "header.textSub":"--text-header-sub",
+            "sider.bg":"--bg-sider-orig", "sider.text":"--text-sider", "sider.textSub":"--text-sider-sub",
+            "footer.bg":"--bg-footer-orig", "footer.text":"--text-footer", "footer.textSub":"--text-footer-sub",
+            "content.bg":"--bg-content-orig", "content.text":"--text-content", "content.textSub":"--text-content-sub",
+            "card.bg":"--bg-card-orig", "card.text":"--text-card", "card.textSub":"--text-card-sub"
+          };
+          if (s.regions && s.regions[mode]) {
+            Object.keys(s.regions[mode]).forEach(function (k) {
+              if (rmap[k]) root.style.setProperty(rmap[k], s.regions[mode][k]);
+            });
+          }
         } catch (e) { /* 静默 */ }
       })();
     </script>

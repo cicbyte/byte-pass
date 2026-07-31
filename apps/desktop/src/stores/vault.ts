@@ -3,9 +3,11 @@
  *
  * 管理 vault 的解锁状态和当前保险库信息
  * 支持自动锁定：监听用户活动，超时后自动锁定
+ * 支持快捷键锁定：监听后端 vault:locked 事件
  */
 import { defineStore } from "pinia";
-import { ref } from "vue";
+import { ref, onUnmounted } from "vue";
+import { listen } from "@tauri-apps/api/event";
 import { lockVault, getConfig } from "@/api/vault";
 
 export const useVaultStore = defineStore("vault", () => {
@@ -16,6 +18,16 @@ export const useVaultStore = defineStore("vault", () => {
   let lastActivity = Date.now();
   let idleCheckTimer: ReturnType<typeof setInterval> | null = null;
   const IDLE_CHECK_INTERVAL = 30_000;
+
+  // 监听后端锁定事件（快捷键触发）
+  const unlistenPromise = listen("vault:locked", () => {
+    lock();
+  });
+
+  // 组件卸载时清理监听器
+  onUnmounted(() => {
+    unlistenPromise.then((unlisten) => unlisten());
+  });
 
   function unlock(name: string) {
     vaultName.value = name;

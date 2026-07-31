@@ -19,6 +19,7 @@ import {
   ClockCircleOutlined,
   CopyOutlined,
   GlobalOutlined,
+  LockOutlined,
 } from "@ant-design/icons-vue";
 import { message } from "ant-design-vue";
 
@@ -37,16 +38,29 @@ const searchQuery = ref("");
 const searchResults = ref<Entry[]>([]);
 const selectedIndex = ref(0);
 const loading = ref(false);
+const isLocked = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 const resultList = ref<HTMLElement | null>(null);
 
 const appWindow = getCurrentWindow();
 
-// 监听窗口显示事件，重置状态
+// 检查保险库是否已锁定
+async function checkLockStatus() {
+  try {
+    const locked: boolean = await invoke("is_vault_locked");
+    isLocked.value = locked;
+  } catch {
+    isLocked.value = true;
+  }
+}
+
+// 监听窗口显示事件，重置状态并检查锁定状态
 const unlisten = listen("quick-search:show", () => {
   searchQuery.value = "";
   searchResults.value = [];
   selectedIndex.value = 0;
+  isLocked.value = false;
+  checkLockStatus();
   nextTick(() => {
     searchInput.value?.focus();
   });
@@ -77,10 +91,19 @@ async function performSearch() {
       search: searchQuery.value.trim(),
       category: null,
     });
-    searchResults.value = res.data || [];
+    if (res.code === "LOCKED") {
+      isLocked.value = true;
+      searchResults.value = [];
+    } else {
+      isLocked.value = false;
+      searchResults.value = res.data || [];
+    }
     selectedIndex.value = 0;
-  } catch (e) {
+  } catch (e: any) {
     console.error("搜索失败:", e);
+    if (e.toString().includes("locked") || e.toString().includes("锁定")) {
+      isLocked.value = true;
+    }
     searchResults.value = [];
   } finally {
     loading.value = false;
@@ -269,7 +292,7 @@ onMounted(() => {
 <template>
   <div class="quick-search-root" @keydown="handleKeydown">
     <!-- 搜索框 -->
-    <div class="search-header">
+    <div class="search-header" :class="{ disabled: isLocked }">
       <div class="search-input-wrap">
         <SearchOutlined class="search-icon" />
         <input
@@ -277,6 +300,7 @@ onMounted(() => {
           v-model="searchQuery"
           class="search-input"
           placeholder="搜索密码、用户名、URL..."
+          :disabled="isLocked"
           autofocus
           @blur="handleBlur"
         />
@@ -288,7 +312,17 @@ onMounted(() => {
 
     <!-- 搜索结果 -->
     <div class="search-results" ref="resultList">
-      <div v-if="loading" class="result-loading">
+      <!-- 锁定提示 -->
+      <div v-if="isLocked" class="result-locked">
+        <LockOutlined class="locked-icon" />
+        <div class="locked-title">保险库已锁定</div>
+        <div class="locked-desc">请先在主窗口中解锁保险库</div>
+        <button class="locked-btn" @click="hideWindow">
+          关闭并解锁
+        </button>
+      </div>
+
+      <div v-else-if="loading" class="result-loading">
         <div class="loading-spinner" />
         <span>搜索中...</span>
       </div>
@@ -391,6 +425,11 @@ onMounted(() => {
   border-bottom: 1px solid var(--border-light, rgba(255, 255, 255, 0.1));
 }
 
+.search-header.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
 .search-input-wrap {
   display: flex;
   align-items: center;
@@ -437,7 +476,8 @@ onMounted(() => {
 
 .result-loading,
 .result-empty,
-.result-hint {
+.result-hint,
+.result-locked {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -450,6 +490,41 @@ onMounted(() => {
 .empty-icon {
   font-size: 32px;
   opacity: 0.5;
+}
+
+/* 锁定提示 */
+.locked-icon {
+  font-size: 48px;
+  color: var(--color-primary, #6366f1);
+  opacity: 0.8;
+}
+
+.locked-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary, #e2e8f0);
+  margin-top: 8px;
+}
+
+.locked-desc {
+  font-size: 14px;
+  color: var(--text-secondary, #94a3b8);
+}
+
+.locked-btn {
+  margin-top: 16px;
+  padding: 8px 24px;
+  background: var(--color-primary, #6366f1);
+  border: none;
+  border-radius: 8px;
+  color: white;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.locked-btn:hover {
+  background: var(--color-primary-hover, #4f46e5);
 }
 
 .hint-title {
