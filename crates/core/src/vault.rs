@@ -18,7 +18,7 @@ const VAULT_VERSION: u8 = 1;
 /// 获取数据根目录 ~/.cicbyte/apps/byte-pass
 pub fn data_dir() -> PathBuf {
     dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
+        .expect("无法获取用户主目录，请检查系统配置")
         .join(".cicbyte")
         .join("apps")
         .join("byte-pass")
@@ -461,12 +461,45 @@ pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Re
 
 /// 清理文件名（移除不安全字符）
 fn sanitize_filename(name: &str) -> String {
-    name.chars()
+    // 处理空字符串
+    if name.is_empty() {
+        return "unnamed".to_string();
+    }
+
+    let sanitized: String = name
+        .chars()
         .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            // 移除控制字符和不安全字符
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0'..='\x1f' => '_',
             c => c,
         })
-        .collect()
+        .collect();
+
+    // 移除首尾空格和点
+    let trimmed = sanitized.trim_matches(|c| c == ' ' || c == '.');
+
+    // 处理 Windows 保留名称
+    let reserved = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5",
+        "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4",
+        "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    let upper = trimmed.to_uppercase();
+    if reserved.contains(&upper.as_str()) {
+        return format!("_{}", trimmed);
+    }
+
+    // 处理以点开头的隐藏文件
+    if trimmed.starts_with('.') {
+        return format!("_{}", trimmed);
+    }
+
+    // 如果结果为空，返回默认名称
+    if trimmed.is_empty() {
+        return "unnamed".to_string();
+    }
+
+    trimmed.to_string()
 }
 
 #[cfg(test)]

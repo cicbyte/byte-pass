@@ -80,8 +80,10 @@ pub fn normalize_shortcut(shortcut: &str) -> String {
                 "arrowdown" | "down" => "down".to_string(),
                 "arrowleft" | "left" => "left".to_string(),
                 "arrowright" | "right" => "right".to_string(),
-                // 处理 Tauri 返回的 "keyx" 格式
-                _ if lower.starts_with("key") => lower.strip_prefix("key").unwrap_or(&lower).to_string(),
+                // 处理 Tauri 返回的 "keyx" 格式（仅当长度为 4 且以 "key" 开头时）
+                _ if lower.starts_with("key") && lower.len() == 4 => {
+                    lower[3..].to_string()
+                }
                 _ => lower,
             }
         })
