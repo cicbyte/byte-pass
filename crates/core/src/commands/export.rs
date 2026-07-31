@@ -11,6 +11,7 @@ use std::path::Path;
 pub enum ExportFormat {
     Json,
     Csv,
+    EncryptedJson, // 加密 JSON 格式
 }
 
 /// 导出数据结构（JSON 格式）
@@ -90,7 +91,7 @@ impl From<&Entry> for ExportEntry {
 }
 
 /// 导出条目到文件
-pub fn export_entries(entries: &[Entry], format: ExportFormat, path: &Path) -> Result<usize> {
+pub fn export_entries(entries: &[Entry], format: ExportFormat, path: &Path, password: Option<&str>) -> Result<usize> {
     let export_entries: Vec<ExportEntry> = entries.iter().map(ExportEntry::from).collect();
     let count = export_entries.len();
 
@@ -114,6 +115,38 @@ pub fn export_entries(entries: &[Entry], format: ExportFormat, path: &Path) -> R
             }
             wtr.flush()
                 .map_err(|e| Error::Vault(format!("CSV 刷新失败: {}", e)))?;
+        }
+        ExportFormat::EncryptedJson => {
+            let password = password.ok_or_else(|| Error::Vault("加密导出需要提供密码".to_string()))?;
+            let data = ExportData {
+                version: 1,
+                exported_at: chrono::Utc::now().to_rfc3339(),
+                entries: export_entries,
+            };
+            let json = serde_json::to_string(&data)?;
+
+            // 使用 Argon2id 派生密钥
+            let kdf_params = crate::crypto::default_kdf_params();
+            let key = crate::crypto::derive_key(password.as_bytes(), &kdf_params)?;
+            let nonce = crate::crypto::generate_nonce();
+
+            // 加密数据
+            let ciphertext = crate::crypto::encrypt(&key, &nonce, json.as_bytes())?;
+
+            // 构建加密导出文件
+            use base64::Engine;
+            let encrypted_data = serde_json::json!({
+                "version": 1,
+                "format": "encrypted-json",
+                "exported_at": chrono::Utc::now().to_rfc3339(),
+                "kdf": kdf_params,
+                "cipher": "xchacha20poly1305",
+                "nonce": base64::engine::general_purpose::STANDARD.encode(&nonce),
+                "ciphertext": base64::engine::general_purpose::STANDARD.encode(&ciphertext),
+            });
+
+            let output = serde_json::to_string_pretty(&encrypted_data)?;
+            fs::write(path, output)?;
         }
     }
 

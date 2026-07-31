@@ -11,6 +11,7 @@ pub fn export_entries(
     state: tauri::State<'_, crate::state::AppState>,
     format: String,
     path: String,
+    password: Option<String>,
 ) -> ApiResponse<usize> {
     let vault = lock_vault!(state);
     if vault.is_locked {
@@ -20,10 +21,11 @@ pub fn export_entries(
     let fmt = match format.as_str() {
         "json" => commands::export::ExportFormat::Json,
         "csv" => commands::export::ExportFormat::Csv,
-        _ => return ApiResponse::err(format!("不支持的格式: {}，可选 json / csv", format)),
+        "encrypted-json" => commands::export::ExportFormat::EncryptedJson,
+        _ => return ApiResponse::err(format!("不支持的格式: {}，可选 json / csv / encrypted-json", format)),
     };
 
-    match commands::export::export_entries(&vault.entries, fmt, Path::new(&path)) {
+    match commands::export::export_entries(&vault.entries, fmt, Path::new(&path), password.as_deref()) {
         Ok(count) => ApiResponse::ok(count),
         Err(e) => ApiResponse::err(e.to_string()),
     }
