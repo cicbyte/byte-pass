@@ -5,6 +5,7 @@
  * 允许用户自定义全局快捷键
  */
 import { ref, onMounted } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { getConfig, updateConfig } from "@/api/vault";
 import type { Shortcuts } from "@/api/vault";
 import { message } from "ant-design-vue";
@@ -55,7 +56,9 @@ async function handleSave() {
     const config = { ...configResult.config, shortcuts: shortcuts.value };
     const result = await updateConfig(config);
     if (result.success) {
-      message.success("快捷键设置已保存，重启应用后生效");
+      // 通知后端重新加载快捷键
+      await invoke("reload_shortcuts");
+      message.success("快捷键设置已保存");
     } else {
       message.error("保存失败");
     }

@@ -24,7 +24,7 @@ fn update_tray_menu(app: &tauri::AppHandle, toggle_item: &MenuItem<tauri::Wry>) 
 }
 
 /// 显示快速搜索窗口
-fn show_quick_search(app: &tauri::AppHandle) {
+pub fn show_quick_search(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("quick-search") {
         let _ = window.show();
         let _ = window.set_focus();
@@ -34,14 +34,14 @@ fn show_quick_search(app: &tauri::AppHandle) {
 }
 
 /// 隐藏快速搜索窗口
-fn hide_quick_search(app: &tauri::AppHandle) {
+pub fn hide_quick_search(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("quick-search") {
         let _ = window.hide();
     }
 }
 
 /// 显示快速添加窗口
-fn show_quick_add(app: &tauri::AppHandle) {
+pub fn show_quick_add(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("quick-add") {
         let _ = window.show();
         let _ = window.set_focus();
@@ -51,14 +51,14 @@ fn show_quick_add(app: &tauri::AppHandle) {
 }
 
 /// 隐藏快速添加窗口
-fn hide_quick_add(app: &tauri::AppHandle) {
+pub fn hide_quick_add(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("quick-add") {
         let _ = window.hide();
     }
 }
 
 /// 将快捷键配置转换为 Tauri 全局快捷键格式
-fn normalize_shortcut(shortcut: &str) -> String {
+pub fn normalize_shortcut(shortcut: &str) -> String {
     // 将 "Ctrl+Alt+Space" 转换为 "ctrl+alt+space"
     shortcut
         .split('+')
@@ -222,6 +222,8 @@ pub fn run() {
             commands::tool::check_password_leaked,
             // 配置
             commands::config::get_config,
+            commands::config::update_config,
+            commands::config::reload_shortcuts,
             commands::config::update_config,
             // 数据导入导出
             commands::data::export_entries,

@@ -60,9 +60,13 @@ const unlisten = listen("quick-search:show", () => {
   searchResults.value = [];
   selectedIndex.value = 0;
   isLocked.value = false;
-  checkLockStatus();
-  nextTick(() => {
-    searchInput.value?.focus();
+  checkLockStatus().then(() => {
+    // 锁定状态下不自动聚焦输入框
+    if (!isLocked.value) {
+      nextTick(() => {
+        searchInput.value?.focus();
+      });
+    }
   });
 });
 
@@ -271,6 +275,9 @@ function getHostname(url: string): string {
 
 // 点击窗口外部关闭
 function handleBlur(e: FocusEvent) {
+  // 锁定状态下不自动关闭
+  if (isLocked.value) return;
+
   // 检查焦点是否移到了窗口外部
   if (!e.relatedTarget || !(appWindow as any).contains?.(e.relatedTarget)) {
     // 延迟关闭，避免点击结果项时立即关闭
