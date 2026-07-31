@@ -19,10 +19,10 @@ const loading = ref(false);
 const recording = ref<string | null>(null);
 
 const shortcuts = ref<Shortcuts>({
-  quick_search: "Alt+Space",
-  quick_add: "Alt+N",
-  lock: "Ctrl+Shift+L",
-  toggle_window: "Ctrl+Shift+Space",
+  quick_search: "Ctrl+Alt+Space",
+  quick_add: "Ctrl+Alt+N",
+  lock: "Ctrl+Alt+L",
+  toggle_window: "Ctrl+Alt+M",
 });
 
 // 快捷键显示名称映射
@@ -107,10 +107,10 @@ function handleKeydown(e: KeyboardEvent, key: keyof Shortcuts) {
 // 重置为默认值
 function resetToDefault() {
   shortcuts.value = {
-    quick_search: "Alt+Space",
-    quick_add: "Alt+N",
-    lock: "Ctrl+Shift+L",
-    toggle_window: "Ctrl+Shift+Space",
+    quick_search: "Ctrl+Alt+Space",
+    quick_add: "Ctrl+Alt+N",
+    lock: "Ctrl+Alt+L",
+    toggle_window: "Ctrl+Alt+M",
   };
 }
 

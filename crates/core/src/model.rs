@@ -130,10 +130,10 @@ pub struct Shortcuts {
 impl Default for Shortcuts {
     fn default() -> Self {
         Self {
-            quick_search: "Alt+Space".to_string(),
-            quick_add: "Alt+N".to_string(),
-            lock: "Ctrl+Shift+L".to_string(),
-            toggle_window: "Ctrl+Shift+Space".to_string(),
+            quick_search: "Ctrl+Alt+Space".to_string(),
+            quick_add: "Ctrl+Alt+N".to_string(),
+            lock: "Ctrl+Alt+L".to_string(),
+            toggle_window: "Ctrl+Alt+M".to_string(),
         }
     }
 }

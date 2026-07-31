@@ -294,10 +294,10 @@ export async function getTotp(
  */
 export async function getConfig(): Promise<{ config: Config }> {
   const defaultShortcuts: Shortcuts = {
-    quick_search: "Alt+Space",
-    quick_add: "Alt+N",
-    lock: "Ctrl+Shift+L",
-    toggle_window: "Ctrl+Shift+Space",
+    quick_search: "Ctrl+Alt+Space",
+    quick_add: "Ctrl+Alt+N",
+    lock: "Ctrl+Alt+L",
+    toggle_window: "Ctrl+Alt+M",
   };
   const res: ApiResponse<Config> = await invoke("get_config");
   return { config: res.data ?? { auto_lock_minutes: 5, clipboard_clear_seconds: 20, theme: "dark", language: "zh", hide_to_tray: true, shortcuts: defaultShortcuts } };

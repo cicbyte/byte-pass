@@ -59,13 +59,32 @@ fn hide_quick_add(app: &tauri::AppHandle) {
 
 /// 将快捷键配置转换为 Tauri 全局快捷键格式
 fn normalize_shortcut(shortcut: &str) -> String {
+    // 将 "Alt+Space" 转换为 "alt+space"
     shortcut
-        .replace("Ctrl+", "ctrl+")
-        .replace("Alt+", "alt+")
-        .replace("Shift+", "shift+")
-        .replace("Meta+", "meta+")
-        .replace("Super+", "super+")
-        .to_lowercase()
+        .split('+')
+        .map(|part| {
+            let lower = part.to_lowercase();
+            match lower.as_str() {
+                "ctrl" | "control" => "ctrl".to_string(),
+                "alt" => "alt".to_string(),
+                "shift" => "shift".to_string(),
+                "meta" | "super" | "win" => "super".to_string(),
+                "space" => "space".to_string(),
+                "enter" | "return" => "enter".to_string(),
+                "escape" | "esc" => "escape".to_string(),
+                "tab" => "tab".to_string(),
+                "backspace" => "backspace".to_string(),
+                "delete" | "del" => "delete".to_string(),
+                "insert" | "ins" => "insert".to_string(),
+                "arrowup" | "up" => "up".to_string(),
+                "arrowdown" | "down" => "down".to_string(),
+                "arrowleft" | "left" => "left".to_string(),
+                "arrowright" | "right" => "right".to_string(),
+                _ => lower,
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("+")
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -77,6 +96,8 @@ pub fn run() {
     let quick_search_shortcut = normalize_shortcut(&shortcuts.quick_search);
     let quick_add_shortcut = normalize_shortcut(&shortcuts.quick_add);
 
+    println!("注册全局快捷键: 搜索={}, 添加={}", quick_search_shortcut, quick_add_shortcut);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -85,8 +106,10 @@ pub fn run() {
                 .expect("注册快捷键失败")
                 .with_handler(move |app, shortcut, event| {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                        let shortcut_str = shortcut.to_string().to_lowercase();
+                        let shortcut_str = normalize_shortcut(&shortcut.to_string());
+                        println!("快捷键按下: {}", shortcut_str);
                         if shortcut_str == quick_search_shortcut {
+                            println!("触发快速搜索");
                             // 切换快速搜索窗口
                             if let Some(window) = app.get_webview_window("quick-search") {
                                 let is_visible = window.is_visible().unwrap_or(false);
@@ -97,6 +120,7 @@ pub fn run() {
                                 }
                             }
                         } else if shortcut_str == quick_add_shortcut {
+                            println!("触发快速添加");
                             // 切换快速添加窗口
                             if let Some(window) = app.get_webview_window("quick-add") {
                                 let is_visible = window.is_visible().unwrap_or(false);
