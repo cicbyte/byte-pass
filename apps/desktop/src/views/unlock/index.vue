@@ -46,6 +46,9 @@ const hasVaults = ref(false);
 const vaultList = ref<VaultEntry[]>([]);
 const selectedVault = ref("");
 const viewMode = ref<"select" | "unlock" | "create">("select");
+
+// 自动锁定状态：vaultName 有值说明是自动锁定
+const isAutoLocked = computed(() => !!vaultStore.vaultName);
 const createModalVisible = ref(false);
 const newVaultName = ref("");
 const newVaultPassword = ref("");
@@ -62,7 +65,14 @@ onMounted(async () => {
     hasVaults.value = await checkHasVaults();
     const queryVault = route.query.vault as string;
     const queryAction = route.query.action as string;
-    if (queryAction === "create") {
+
+    // 自动锁定：直接进入解锁模式，选择上次的保险库
+    if (vaultStore.vaultName && hasVaults.value) {
+      vaultList.value = await listVaults();
+      selectedVault.value = vaultStore.vaultName;
+      hint.value = vaultList.value.find((v) => v.name === vaultStore.vaultName)?.hint ?? "";
+      viewMode.value = "unlock";
+    } else if (queryAction === "create") {
       if (hasVaults.value) vaultList.value = await listVaults();
       viewMode.value = hasVaults.value ? "select" : "create";
       if (hasVaults.value) openCreateModal();
@@ -329,7 +339,7 @@ async function handleImport() {
                 <LockOutlined class="unlock-icon" />
               </div>
               <h2 class="form-title">{{ selectedVault }}</h2>
-              <p class="form-subtitle">输入主密码解锁</p>
+              <p class="form-subtitle">{{ isAutoLocked ? '已自动锁定，请输入密码继续' : '输入主密码解锁' }}</p>
             </div>
 
             <a-form layout="vertical" class="form-body">

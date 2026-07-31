@@ -11,7 +11,6 @@ import { lockVault, getConfig } from "@/api/vault";
 export const useVaultStore = defineStore("vault", () => {
   const isUnlocked = ref(false);
   const vaultName = ref("");
-  const isAutoLocked = ref(false); // 自动锁定 → 显示快速解锁页
 
   // 自动锁定相关
   let lastActivity = Date.now();
@@ -21,23 +20,20 @@ export const useVaultStore = defineStore("vault", () => {
   function unlock(name: string) {
     vaultName.value = name;
     isUnlocked.value = true;
-    isAutoLocked.value = false;
     lastActivity = Date.now();
     startIdleMonitor();
   }
 
-  /** 自动锁定：保留 vaultName，显示快速解锁页 */
+  /** 自动锁定：保留 vaultName，回到解锁页 */
   function autoLock() {
     isUnlocked.value = false;
-    isAutoLocked.value = true;
     stopIdleMonitor();
   }
 
-  /** 手动锁定：清除所有状态，回到完整解锁页 */
+  /** 手动锁定：清除所有状态，回到解锁页 */
   function lock() {
     vaultName.value = "";
     isUnlocked.value = false;
-    isAutoLocked.value = false;
     stopIdleMonitor();
   }
 
@@ -83,7 +79,6 @@ export const useVaultStore = defineStore("vault", () => {
   return {
     isUnlocked,
     vaultName,
-    isAutoLocked,
     unlock,
     autoLock,
     lock,
