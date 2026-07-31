@@ -15,10 +15,21 @@ use byte_pass_core::model;
 use serde::{Deserialize, Serialize};
 
 /// 安全获取 vault 锁（mutex 中毒时返回错误而非 panic）
+/// 同时检查自动锁定状态
 macro_rules! lock_vault {
     ($state:expr) => {
         match $state.vault.lock() {
-            Ok(v) => v,
+            Ok(mut v) => {
+                // 检查自动锁定
+                let config = byte_pass_core::vault::load_config();
+                if v.should_auto_lock(config.auto_lock_minutes) {
+                    eprintln!("[byte-pass] 自动锁定：闲置超过 {} 分钟", config.auto_lock_minutes);
+                    v.lock();
+                }
+                // 记录活动
+                v.record_activity();
+                v
+            }
             Err(e) => return ApiResponse::err(format!("内部错误: {}", e)),
         }
     };

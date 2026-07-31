@@ -89,6 +89,59 @@ pub fn normalize_shortcut(shortcut: &str) -> String {
         .join("+")
 }
 
+/// 快捷键处理函数（共享逻辑，避免重复）
+pub fn handle_shortcut(app: &tauri::AppHandle, shortcut_str: &str, shortcuts: &ShortcutKeys) {
+    use tauri::Manager;
+
+    if shortcut_str == shortcuts.search {
+        eprintln!("[byte-pass] -> 触发快速搜索");
+        if let Some(window) = app.get_webview_window("quick-search") {
+            let is_visible = window.is_visible().unwrap_or(false);
+            if is_visible {
+                hide_quick_search(app);
+            } else {
+                show_quick_search(app);
+            }
+        }
+    } else if shortcut_str == shortcuts.add {
+        eprintln!("[byte-pass] -> 触发快速添加");
+        if let Some(window) = app.get_webview_window("quick-add") {
+            let is_visible = window.is_visible().unwrap_or(false);
+            if is_visible {
+                hide_quick_add(app);
+            } else {
+                show_quick_add(app);
+            }
+        }
+    } else if shortcut_str == shortcuts.lock {
+        eprintln!("[byte-pass] -> 触发锁定");
+        let state = app.state::<crate::state::AppState>();
+        state.lock();
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.emit("vault:locked", ());
+        }
+    } else if shortcut_str == shortcuts.toggle {
+        eprintln!("[byte-pass] -> 触发切换窗口");
+        if let Some(window) = app.get_webview_window("main") {
+            let is_visible = window.is_visible().unwrap_or(false);
+            if is_visible {
+                let _ = window.hide();
+            } else {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+    }
+}
+
+/// 快捷键配置
+pub struct ShortcutKeys {
+    pub search: String,
+    pub add: String,
+    pub lock: String,
+    pub toggle: String,
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 加载配置获取快捷键
@@ -100,11 +153,13 @@ pub fn run() {
     let lock_shortcut = normalize_shortcut(&shortcuts.lock);
     let toggle_shortcut = normalize_shortcut(&shortcuts.toggle_window);
 
-    // 克隆字符串以便在闭包中使用
-    let search_sc = quick_search_shortcut.clone();
-    let add_sc = quick_add_shortcut.clone();
-    let lock_sc = lock_shortcut.clone();
-    let toggle_sc = toggle_shortcut.clone();
+    // 创建快捷键配置
+    let shortcut_keys = ShortcutKeys {
+        search: quick_search_shortcut.clone(),
+        add: quick_add_shortcut.clone(),
+        lock: lock_shortcut.clone(),
+        toggle: toggle_shortcut.clone(),
+    };
 
     eprintln!("[byte-pass] 注册全局快捷键:");
     eprintln!("  搜索: {}", quick_search_shortcut);
@@ -127,48 +182,7 @@ pub fn run() {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
                         let shortcut_str = normalize_shortcut(&shortcut.to_string());
                         eprintln!("[byte-pass] 快捷键按下: {}", shortcut_str);
-
-                        if shortcut_str == search_sc {
-                            eprintln!("[byte-pass] -> 触发快速搜索");
-                            if let Some(window) = app.get_webview_window("quick-search") {
-                                let is_visible = window.is_visible().unwrap_or(false);
-                                if is_visible {
-                                    hide_quick_search(app);
-                                } else {
-                                    show_quick_search(app);
-                                }
-                            }
-                        } else if shortcut_str == add_sc {
-                            eprintln!("[byte-pass] -> 触发快速添加");
-                            if let Some(window) = app.get_webview_window("quick-add") {
-                                let is_visible = window.is_visible().unwrap_or(false);
-                                if is_visible {
-                                    hide_quick_add(app);
-                                } else {
-                                    show_quick_add(app);
-                                }
-                            }
-                        } else if shortcut_str == lock_sc {
-                            eprintln!("[byte-pass] -> 触发锁定");
-                            // 直接锁定保险库状态
-                            let state = app.state::<crate::state::AppState>();
-                            state.lock();
-                            // 通知前端更新状态
-                            if let Some(window) = app.get_webview_window("main") {
-                                let _ = window.emit("vault:locked", ());
-                            }
-                        } else if shortcut_str == toggle_sc {
-                            eprintln!("[byte-pass] -> 触发切换窗口");
-                            if let Some(window) = app.get_webview_window("main") {
-                                let is_visible = window.is_visible().unwrap_or(false);
-                                if is_visible {
-                                    let _ = window.hide();
-                                } else {
-                                    let _ = window.show();
-                                    let _ = window.set_focus();
-                                }
-                            }
-                        }
+                        handle_shortcut(app, &shortcut_str, &shortcut_keys);
                     }
                 })
                 .build(),
@@ -224,7 +238,6 @@ pub fn run() {
             commands::config::get_config,
             commands::config::update_config,
             commands::config::reload_shortcuts,
-            commands::config::update_config,
             // 数据导入导出
             commands::data::export_entries,
             commands::data::preview_import,

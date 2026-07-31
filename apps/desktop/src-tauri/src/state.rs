@@ -2,6 +2,7 @@
 
 use byte_pass_core::model::Entry;
 use std::sync::Mutex;
+use std::time::Instant;
 use zeroize::Zeroizing;
 
 /// 内存中的 Vault 状态
@@ -12,6 +13,7 @@ pub struct VaultState {
     pub tags: Vec<String>,
     pub master_key: Option<Zeroizing<Vec<u8>>>,
     pub is_locked: bool,
+    pub last_activity: Instant,
 }
 
 impl VaultState {
@@ -23,7 +25,21 @@ impl VaultState {
             tags: Vec::new(),
             master_key: None,
             is_locked: true,
+            last_activity: Instant::now(),
         }
+    }
+
+    /// 更新最后活动时间
+    pub fn record_activity(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    /// 检查是否应该自动锁定（基于配置的超时时间）
+    pub fn should_auto_lock(&self, timeout_minutes: u32) -> bool {
+        if timeout_minutes == 0 || self.is_locked {
+            return false;
+        }
+        self.last_activity.elapsed().as_secs() > (timeout_minutes as u64 * 60)
     }
 
     /// 锁定 vault，清除敏感数据（Zeroizing 密钥 drop 时自动清零）
