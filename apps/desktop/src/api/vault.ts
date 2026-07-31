@@ -45,12 +45,20 @@ export interface PasswordOptions {
   exclude_ambiguous: boolean;
 }
 
+export interface Shortcuts {
+  quick_search: string;
+  quick_add: string;
+  lock: string;
+  toggle_window: string;
+}
+
 export interface Config {
   auto_lock_minutes: number;
   clipboard_clear_seconds: number;
   theme: string;
   language: string;
   hide_to_tray: boolean;
+  shortcuts: Shortcuts;
 }
 
 export interface CreateVaultParams {
@@ -285,8 +293,14 @@ export async function getTotp(
  * 获取配置
  */
 export async function getConfig(): Promise<{ config: Config }> {
+  const defaultShortcuts: Shortcuts = {
+    quick_search: "Alt+Space",
+    quick_add: "Alt+N",
+    lock: "Ctrl+Shift+L",
+    toggle_window: "Ctrl+Shift+Space",
+  };
   const res: ApiResponse<Config> = await invoke("get_config");
-  return { config: res.data ?? { auto_lock_minutes: 5, clipboard_clear_seconds: 20, theme: "dark", language: "zh", hide_to_tray: true } };
+  return { config: res.data ?? { auto_lock_minutes: 5, clipboard_clear_seconds: 20, theme: "dark", language: "zh", hide_to_tray: true, shortcuts: defaultShortcuts } };
 }
 
 /**

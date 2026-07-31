@@ -98,6 +98,7 @@ pub struct Config {
     pub theme: String,
     pub language: String,
     pub hide_to_tray: bool,
+    pub shortcuts: Shortcuts,
 }
 
 impl Default for Config {
@@ -108,6 +109,31 @@ impl Default for Config {
             theme: "dark".to_string(),
             language: "zh".to_string(),
             hide_to_tray: true,
+            shortcuts: Shortcuts::default(),
+        }
+    }
+}
+
+/// 快捷键配置
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Shortcuts {
+    /// 快速搜索窗口
+    pub quick_search: String,
+    /// 快速添加窗口
+    pub quick_add: String,
+    /// 锁定保险库
+    pub lock: String,
+    /// 显示/隐藏主窗口
+    pub toggle_window: String,
+}
+
+impl Default for Shortcuts {
+    fn default() -> Self {
+        Self {
+            quick_search: "Alt+Space".to_string(),
+            quick_add: "Alt+N".to_string(),
+            lock: "Ctrl+Shift+L".to_string(),
+            toggle_window: "Ctrl+Shift+Space".to_string(),
         }
     }
 }

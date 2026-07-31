@@ -10,7 +10,7 @@ mod state;
 use crate::state::AppState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 const TRAY_TOGGLE: &str = "tray_toggle";
 const TRAY_QUIT: &str = "tray_quit";
@@ -23,10 +23,94 @@ fn update_tray_menu(app: &tauri::AppHandle, toggle_item: &MenuItem<tauri::Wry>) 
     }
 }
 
+/// 显示快速搜索窗口
+fn show_quick_search(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("quick-search") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        // 通知前端重置状态
+        let _ = window.emit("quick-search:show", ());
+    }
+}
+
+/// 隐藏快速搜索窗口
+fn hide_quick_search(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("quick-search") {
+        let _ = window.hide();
+    }
+}
+
+/// 显示快速添加窗口
+fn show_quick_add(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("quick-add") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        // 通知前端重置状态
+        let _ = window.emit("quick-add:show", ());
+    }
+}
+
+/// 隐藏快速添加窗口
+fn hide_quick_add(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("quick-add") {
+        let _ = window.hide();
+    }
+}
+
+/// 将快捷键配置转换为 Tauri 全局快捷键格式
+fn normalize_shortcut(shortcut: &str) -> String {
+    shortcut
+        .replace("Ctrl+", "ctrl+")
+        .replace("Alt+", "alt+")
+        .replace("Shift+", "shift+")
+        .replace("Meta+", "meta+")
+        .replace("Super+", "super+")
+        .to_lowercase()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 加载配置获取快捷键
+    let config = byte_pass_core::vault::load_config();
+    let shortcuts = &config.shortcuts;
+
+    let quick_search_shortcut = normalize_shortcut(&shortcuts.quick_search);
+    let quick_add_shortcut = normalize_shortcut(&shortcuts.quick_add);
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_shortcuts([quick_search_shortcut.as_str(), quick_add_shortcut.as_str()])
+                .expect("注册快捷键失败")
+                .with_handler(move |app, shortcut, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        let shortcut_str = shortcut.to_string().to_lowercase();
+                        if shortcut_str == quick_search_shortcut {
+                            // 切换快速搜索窗口
+                            if let Some(window) = app.get_webview_window("quick-search") {
+                                let is_visible = window.is_visible().unwrap_or(false);
+                                if is_visible {
+                                    hide_quick_search(app);
+                                } else {
+                                    show_quick_search(app);
+                                }
+                            }
+                        } else if shortcut_str == quick_add_shortcut {
+                            // 切换快速添加窗口
+                            if let Some(window) = app.get_webview_window("quick-add") {
+                                let is_visible = window.is_visible().unwrap_or(false);
+                                if is_visible {
+                                    hide_quick_add(app);
+                                } else {
+                                    show_quick_add(app);
+                                }
+                            }
+                        }
+                    }
+                })
+                .build(),
+        )
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             // 系统

@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "CICBYTE",
         "width": 1280,
         "height": 800,
@@ -21,6 +22,34 @@
         "center": true,
         "backgroundColor": "#0F172A",
         "dragDropEnabled": false
+      },
+      {
+        "label": "quick-search",
+        "title": "快速搜索",
+        "url": "quick-search.html",
+        "width": 680,
+        "height": 480,
+        "decorations": false,
+        "center": true,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "backgroundColor": "#0F172A"
+      },
+      {
+        "label": "quick-add",
+        "title": "快速添加",
+        "url": "quick-add.html",
+        "width": 480,
+        "height": 360,
+        "decorations": false,
+        "center": true,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "backgroundColor": "#0F172A"
       }
     ],
     "security": {

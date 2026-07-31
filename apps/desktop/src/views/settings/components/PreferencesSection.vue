@@ -17,6 +17,12 @@ const config = ref<Config>({
   theme: "dark",
   language: "zh",
   hide_to_tray: true,
+  shortcuts: {
+    quick_search: "Alt+Space",
+    quick_add: "Alt+N",
+    lock: "Ctrl+Shift+L",
+    toggle_window: "Ctrl+Shift+Space",
+  },
 });
 
 onMounted(async () => {
