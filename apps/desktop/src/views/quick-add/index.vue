@@ -37,7 +37,8 @@ async function checkLockStatus() {
   try {
     const locked: boolean = await invoke("is_vault_locked");
     isLocked.value = locked;
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     isLocked.value = true;
   }
 }

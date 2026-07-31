@@ -55,7 +55,8 @@ const switchingVault = ref("");
 async function loadVaultList() {
   try {
     vaultList.value = await listVaults();
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     // ignore
   }
 }
@@ -77,7 +78,8 @@ async function switchToVault(entry: VaultEntry) {
     popoverVisible.value = false;
     // 跳转到解锁页，自动选中目标保险库
     router.push({ path: "/unlock", query: { vault: entry.name } });
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     vaultStore.lock();
     popoverVisible.value = false;
     router.push({ path: "/unlock", query: { vault: entry.name } });
@@ -100,7 +102,8 @@ async function handleLock() {
     await lockVault();
     vaultStore.lock();
     message.success("已锁定");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("锁定失败");
   }
 }
@@ -123,7 +126,8 @@ async function handleQuit() {
     } else {
       await appWindow.close();
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     await appWindow.close();
   }
 }

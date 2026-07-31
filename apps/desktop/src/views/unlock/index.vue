@@ -92,7 +92,8 @@ onMounted(async () => {
     } else {
       viewMode.value = "create";
     }
-  } catch { /* ignore */ }
+  } catch (e) {
+    console.error("操作失败:", e); /* ignore */ }
 });
 
 async function selectVault(entry: VaultEntry) {
@@ -111,7 +112,8 @@ function backToList() {
 
 watch(selectedVault, async (name) => {
   if (name) {
-    try { hint.value = await getHint(name); } catch { hint.value = ""; }
+    try { hint.value = await getHint(name); } catch (e) {
+    console.error("操作失败:", e); hint.value = ""; }
   }
 });
 
@@ -199,7 +201,8 @@ async function openImportDialog() {
     const fileName = (selected as string).split(/[\\/]/).pop() ?? "";
     importVaultName.value = fileName.replace(/\.bps$/i, "");
     importModalVisible.value = true;
-  } catch { /* ignore */ }
+  } catch (e) {
+    console.error("操作失败:", e); /* ignore */ }
 }
 
 async function handleImport() {

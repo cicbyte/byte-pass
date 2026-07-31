@@ -173,7 +173,8 @@ async function handleToggleFavorite(entry: Entry) {
       entry.favorite = res.favorite ?? !entry.favorite;
       message.success(entry.favorite ? "已收藏" : "已取消收藏");
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("操作失败");
   }
 }
@@ -239,7 +240,8 @@ async function handleContextMenu(event: MouseEvent, entry: Entry) {
           message.success("已归档");
           await loadEntries();
         }
-      } catch { message.error("操作失败"); }
+      } catch (e) {
+    console.error("操作失败:", e); message.error("操作失败"); }
       break;
     case "delete":
       Modal.confirm({

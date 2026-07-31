@@ -109,7 +109,8 @@ export const useWallpaperStore = defineStore("wallpaper", () => {
         mask.value = clamp(Number(s.mask ?? 0.3), 0, 0.8);
         panelAlpha.value = clamp(Number(s.panelAlpha ?? 0.4), 0, 0.7);
         return;
-      } catch {
+      } catch (e) {
+    console.error("操作失败:", e);
         /* 损坏则走迁移 */
       }
     }
@@ -130,7 +131,8 @@ export const useWallpaperStore = defineStore("wallpaper", () => {
   async function refreshList() {
     try {
       list.value = await api.wallpaperList();
-    } catch {
+    } catch (e) {
+    console.error("操作失败:", e);
       list.value = [];
     }
   }
@@ -140,7 +142,8 @@ export const useWallpaperStore = defineStore("wallpaper", () => {
     load();
     try {
       dataDir.value = await api.dataDir();
-    } catch {
+    } catch (e) {
+    console.error("操作失败:", e);
       /* 后端不可用时降级：无壁纸 */
     }
     await refreshList();

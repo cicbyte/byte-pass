@@ -57,7 +57,8 @@ async function loadData() {
     const [result, cats] = await Promise.all([getEntries(), getCategories()]);
     entries.value = result.entries;
     categoryNames.value = cats;
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     // ignore
   } finally {
     loading.value = false;

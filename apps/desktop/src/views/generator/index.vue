@@ -97,7 +97,8 @@ async function handleCopy() {
     message.success("已复制，20 秒后自动清空");
     if (copyTimer) clearTimeout(copyTimer);
     copyTimer = setTimeout(() => { copied.value = false; }, 2000);
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }

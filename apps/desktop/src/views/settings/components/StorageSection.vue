@@ -30,7 +30,8 @@ const importConfirmLoading = ref(false);
 onMounted(async () => {
   try {
     dataDir.value = await api.dataDir();
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     dataDir.value = "(未知)";
   }
 });

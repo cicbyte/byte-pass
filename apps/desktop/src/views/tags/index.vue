@@ -53,7 +53,8 @@ async function loadData() {
     const [result, tags] = await Promise.all([getEntries(), getTags()]);
     entries.value = result.entries;
     tagNames.value = tags;
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     // ignore
   } finally {
     loading.value = false;

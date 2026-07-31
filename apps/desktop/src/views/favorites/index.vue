@@ -33,7 +33,8 @@ async function loadEntries() {
   try {
     const result = await getFavorites();
     entries.value = result.entries.filter((e) => !e.archived);
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     // ignore
   } finally {
     loading.value = false;
@@ -62,7 +63,8 @@ async function handleToggleFavorite(entry: Entry) {
       entries.value = entries.value.filter((e) => e.id !== entry.id);
       message.success(res.favorite ? "已收藏" : "已取消收藏");
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("操作失败");
   }
 }
@@ -71,7 +73,8 @@ async function handleCopyUsername(entry: Entry) {
   try {
     await copyToClipboard(entry.username, 20);
     message.success("用户名已复制");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }
@@ -80,7 +83,8 @@ async function handleCopyPassword(entry: Entry) {
   try {
     await copyToClipboard(entry.password, 20);
     message.success("密码已复制，将在 20 秒后自动清空");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }

@@ -69,7 +69,8 @@ async function doGenerate() {
     const res = await generatePassword(options.value);
     generated.value = res.password;
     emit("update:modelValue", res.password);
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     let cs = "";
     if (options.value.use_lowercase) cs += "abcdefghijklmnopqrstuvwxyz";
     if (options.value.use_uppercase) cs += "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -102,7 +103,8 @@ async function handleCopy() {
     copied.value = true;
     if (copyTimer) clearTimeout(copyTimer);
     copyTimer = setTimeout(() => { copied.value = false; }, 2000);
-  } catch { /* ignore */ }
+  } catch (e) {
+    console.error("操作失败:", e); /* ignore */ }
 }
 
 function handleApply() {

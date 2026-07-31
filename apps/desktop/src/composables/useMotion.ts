@@ -58,7 +58,8 @@ const DEFAULT_PREFS: MotionPrefs = {
 function loadPrefs(): MotionPrefs {
   try {
     return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(MOTION_KEY) || "{}") };
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     return { ...DEFAULT_PREFS };
   }
 }

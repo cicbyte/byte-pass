@@ -231,7 +231,8 @@ export const useThemeStore = defineStore("theme", () => {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
-    } catch {
+    } catch (e) {
+    console.error("操作失败:", e);
       parsed = raw;
     }
     return normalizeState(parsed);

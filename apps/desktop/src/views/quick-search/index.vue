@@ -22,17 +22,7 @@ import {
   LockOutlined,
 } from "@ant-design/icons-vue";
 import { message } from "ant-design-vue";
-
-interface Entry {
-  id: string;
-  title: string;
-  username: string;
-  url: string;
-  category: string;
-  tags: string[];
-  is_favorite: boolean;
-  totp_secret?: string;
-}
+import type { Entry } from "@/api/vault";
 
 const searchQuery = ref("");
 const searchResults = ref<Entry[]>([]);
@@ -49,7 +39,8 @@ async function checkLockStatus() {
   try {
     const locked: boolean = await invoke("is_vault_locked");
     isLocked.value = locked;
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     isLocked.value = true;
   }
 }
@@ -285,7 +276,8 @@ function hideWindow() {
 function getHostname(url: string): string {
   try {
     return new URL(url).hostname;
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     return url;
   }
 }

@@ -43,7 +43,8 @@ async function loadEntries() {
     entries.value = result.entries.filter(
       (e) => !e.archived && e.totp_secret
     );
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     // ignore
   } finally {
     loading.value = false;
@@ -57,7 +58,8 @@ async function refreshCodes() {
       if (res.code) {
         codes.value.set(entry.id, { code: res.code, remaining: res.remaining });
       }
-    } catch {
+    } catch (e) {
+    console.error("操作失败:", e);
       // ignore individual failures
     }
   }
@@ -72,7 +74,8 @@ async function handleCopy(entry: Entry) {
     message.success(`${entry.title} 验证码已复制`);
     if (copyTimer) clearTimeout(copyTimer);
     copyTimer = setTimeout(() => { copiedId.value = null; }, 2000);
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }

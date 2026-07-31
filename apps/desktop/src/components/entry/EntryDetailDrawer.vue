@@ -102,7 +102,8 @@ async function loadEntry(id: string) {
     if (entry.totp_secret) {
       startTotpTimer();
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("加载条目失败");
   } finally {
     loading.value = false;
@@ -131,7 +132,8 @@ async function updateTotp() {
     const result = await getTotp(form.value.totp_secret);
     totpCode.value = result.code;
     totpRemaining.value = result.remaining;
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     totpCode.value = "错误";
   }
 }
@@ -197,7 +199,8 @@ async function handleToggleFavorite() {
       message.success(isFavorite.value ? "已收藏" : "已取消收藏");
       emit("saved");
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("操作失败");
   }
 }
@@ -212,7 +215,8 @@ async function handleToggleArchive() {
       message.success(isArchived.value ? "已归档" : "已取消归档");
       emit("saved");
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("操作失败");
   }
 }
@@ -222,7 +226,8 @@ async function handleCopy(field: "username" | "password") {
   try {
     await copyToClipboard(form.value[field], 20);
     message.success(`${field === "username" ? "用户名" : "密码"}已复制`);
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }
@@ -232,7 +237,8 @@ async function handleCopyTotp() {
   try {
     await copyToClipboard(totpCode.value, 20);
     message.success("TOTP 已复制");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }
@@ -250,7 +256,8 @@ async function handleGenerate() {
     });
     form.value.password = result.password;
     message.success("密码已生成");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("生成密码失败");
   }
 }

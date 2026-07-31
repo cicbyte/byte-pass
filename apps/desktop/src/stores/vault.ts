@@ -71,7 +71,8 @@ export const useVaultStore = defineStore("vault", () => {
             autoLock();
           }
         }
-      } catch {
+      } catch (e) {
+    console.error("操作失败:", e);
         // ignore config fetch errors
       }
     }, IDLE_CHECK_INTERVAL);

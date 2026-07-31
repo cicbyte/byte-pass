@@ -31,8 +31,8 @@ async function loadEntries() {
   try {
     const result = await getArchived();
     entries.value = result.entries;
-  } catch {
-    // ignore
+  } catch (e) {
+    console.error("加载归档条目失败:", e);
   } finally {
     loading.value = false;
   }
@@ -60,7 +60,8 @@ async function handleToggleArchive(entry: Entry) {
       entries.value = entries.value.filter((e) => e.id !== entry.id);
       message.success(res.archived ? "已归档" : "已取消归档");
     }
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("操作失败");
   }
 }
@@ -69,7 +70,8 @@ async function handleCopyUsername(entry: Entry) {
   try {
     await copyToClipboard(entry.username, 20);
     message.success("用户名已复制");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }
@@ -78,7 +80,8 @@ async function handleCopyPassword(entry: Entry) {
   try {
     await copyToClipboard(entry.password, 20);
     message.success("密码已复制，将在 20 秒后自动清空");
-  } catch {
+  } catch (e) {
+    console.error("操作失败:", e);
     message.error("复制失败");
   }
 }
