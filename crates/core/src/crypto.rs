@@ -90,7 +90,7 @@ pub fn check_password_strength(password: &str) -> (String, bool) {
     let has_digit = password.chars().any(|c| c.is_ascii_digit());
     let has_symbol = password.chars().any(|c| !c.is_alphanumeric());
 
-    let mut score = 0;
+    let mut score: i32 = 0;
 
     // 长度分数
     if len >= 8 { score += 1; }
@@ -102,6 +102,47 @@ pub fn check_password_strength(password: &str) -> (String, bool) {
     if has_upper { score += 1; }
     if has_digit { score += 1; }
     if has_symbol { score += 1; }
+
+    // 常见密码模式扣分
+    let lower_password = password.to_lowercase();
+
+    // 常见弱密码
+    let common_passwords = [
+        "password", "12345678", "qwerty", "abc123", "monkey", "master",
+        "dragon", "login", "princess", "football", "shadow", "sunshine",
+        "trustno1", "iloveyou", "batman", "access", "hello", "charlie",
+    ];
+    if common_passwords.iter().any(|&p| lower_password.contains(p)) {
+        score = score.saturating_sub(3);
+    }
+
+    // 连续字符检测（如 123, abc, qwe）
+    let has_sequence = password.as_bytes().windows(3).any(|w| {
+        (w[1] == w[0] + 1 && w[2] == w[1] + 1) || // 递增
+        (w[1] == w[0] - 1 && w[2] == w[1] - 1)    // 递减
+    });
+    if has_sequence {
+        score = score.saturating_sub(1);
+    }
+
+    // 重复字符检测（如 aaa, 111）
+    let has_repeated = password.as_bytes().windows(3).any(|w| {
+        w[0] == w[1] && w[1] == w[2]
+    });
+    if has_repeated {
+        score = score.saturating_sub(1);
+    }
+
+    // 键盘模式检测（如 qwe, asd, zxc）
+    let keyboard_patterns = ["qwe", "asd", "zxc", "qaz", "wsx", "edc"];
+    if keyboard_patterns.iter().any(|&p| lower_password.contains(p)) {
+        score = score.saturating_sub(1);
+    }
+
+    // 纯数字或纯字母扣分
+    if password.chars().all(|c| c.is_ascii_digit()) || password.chars().all(|c| c.is_alphabetic()) {
+        score = score.saturating_sub(2);
+    }
 
     let (strength, is_valid) = match score {
         0..=3 => ("弱".to_string(), false),

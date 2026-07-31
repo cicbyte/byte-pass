@@ -22,11 +22,11 @@ import {
   deleteEntry,
   copyToClipboard,
   generatePassword,
-  getTotp,
   toggleFavorite,
   toggleArchive,
   getCategories,
 } from "@/api/vault";
+import { generateTotp } from "@/utils/totp";
 import PasswordInput from "@/components/common/PasswordInput.vue";
 import type { EntryInput } from "@/api/vault";
 import { message, Modal } from "ant-design-vue";
@@ -126,14 +126,15 @@ function stopTotpTimer() {
   totpRemaining.value = 0;
 }
 
-async function updateTotp() {
+function updateTotp() {
   if (!form.value.totp_secret) return;
   try {
-    const result = await getTotp(form.value.totp_secret);
+    // 使用前端 TOTP 实现，避免每秒调用后端 IPC
+    const result = generateTotp(form.value.totp_secret);
     totpCode.value = result.code;
     totpRemaining.value = result.remaining;
   } catch (e) {
-    console.error("操作失败:", e);
+    console.error("生成 TOTP 失败:", e);
     totpCode.value = "错误";
   }
 }
@@ -424,6 +425,13 @@ function removeTag(tag: string) {
     width="320px"
   >
     <div class="qr-wrap">
+      <a-alert
+        message="安全警告"
+        description="二维码包含明文密码，请确保周围无人窥屏，使用后请及时关闭。"
+        type="warning"
+        show-icon
+        style="margin-bottom: 16px"
+      />
       <QrcodeVue
         v-if="form.password"
         :value="form.password"

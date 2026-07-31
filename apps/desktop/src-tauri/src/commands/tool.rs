@@ -7,16 +7,21 @@ use super::ApiResponse;
 /// 复制到剪贴板
 #[tauri::command]
 pub async fn copy_to_clipboard(
-    _app: tauri::AppHandle,
+    app: tauri::AppHandle,
     text: String,
     clear_after: Option<u32>,
 ) -> ApiResponse<()> {
-    match commands::copy_to_clipboard(&text) {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let clipboard = app.clipboard();
+    match clipboard.write_text(text) {
         Ok(_) => {
             if let Some(seconds) = clear_after {
+                let app_handle = app.clone();
                 tokio::spawn(async move {
                     tokio::time::sleep(tokio::time::Duration::from_secs(seconds as u64)).await;
-                    if let Err(e) = commands::copy_to_clipboard("") {
+                    let clipboard = app_handle.clipboard();
+                    if let Err(e) = clipboard.clear() {
                         eprintln!("清空剪贴板失败: {}", e);
                     }
                 });
