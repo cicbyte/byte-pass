@@ -50,6 +50,7 @@ export interface Config {
   clipboard_clear_seconds: number;
   theme: string;
   language: string;
+  hide_to_tray: boolean;
 }
 
 export interface CreateVaultParams {
@@ -285,7 +286,7 @@ export async function getTotp(
  */
 export async function getConfig(): Promise<{ config: Config }> {
   const res: ApiResponse<Config> = await invoke("get_config");
-  return { config: res.data ?? { auto_lock_minutes: 5, clipboard_clear_seconds: 20, theme: "dark", language: "zh" } };
+  return { config: res.data ?? { auto_lock_minutes: 5, clipboard_clear_seconds: 20, theme: "dark", language: "zh", hide_to_tray: true } };
 }
 
 /**

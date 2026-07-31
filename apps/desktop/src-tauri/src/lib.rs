@@ -8,6 +8,20 @@ mod commands;
 mod state;
 
 use crate::state::AppState;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::Manager;
+
+const TRAY_TOGGLE: &str = "tray_toggle";
+const TRAY_QUIT: &str = "tray_quit";
+
+/// 更新托盘菜单项状态
+fn update_tray_menu(app: &tauri::AppHandle, toggle_item: &MenuItem<tauri::Wry>) {
+    if let Some(window) = app.get_webview_window("main") {
+        let is_visible = window.is_visible().unwrap_or(false);
+        let _ = toggle_item.set_text(if is_visible { "隐藏主窗口" } else { "显示主窗口" });
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -71,10 +85,88 @@ pub fn run() {
             commands::wallpaper::list_wallpapers,
             commands::wallpaper::delete_wallpaper,
         ])
-        .setup(|_app| {
-            // 设置系统托盘
-            // 注意：Tauri 2.0 的 set_activation_policy 需要特定平台支持
-            // 这里暂时跳过，后续可以通过 tauri-plugin 实现
+        .setup(|app| {
+            // 初始窗口状态
+            let initial_text = if let Some(window) = app.get_webview_window("main") {
+                if window.is_visible().unwrap_or(false) { "隐藏主窗口" } else { "显示主窗口" }
+            } else {
+                "显示主窗口"
+            };
+
+            // 创建托盘右键菜单
+            let toggle_item = MenuItem::with_id(app, TRAY_TOGGLE, initial_text, true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, TRAY_QUIT, "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+
+            // 存储菜单项引用用于闭包
+            let toggle_item_clone = toggle_item.clone();
+
+            // 创建系统托盘
+            let toggle_item_for_tray = toggle_item.clone();
+            let _tray = TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("byte-pass")
+                .menu(&menu)
+                .on_menu_event(move |app, event| {
+                    match event.id().as_ref() {
+                        TRAY_TOGGLE => {
+                            if let Some(window) = app.get_webview_window("main") {
+                                let is_visible = window.is_visible().unwrap_or(false);
+                                if is_visible {
+                                    let _ = window.hide();
+                                } else {
+                                    let _ = window.show();
+                                    let _ = window.set_focus();
+                                }
+                                update_tray_menu(app, &toggle_item_clone);
+                            }
+                        }
+                        TRAY_QUIT => {
+                            app.exit(0);
+                        }
+                        _ => {}
+                    }
+                })
+                .on_tray_icon_event(move |tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(window) = app.get_webview_window("main") {
+                            let is_visible = window.is_visible().unwrap_or(false);
+                            if is_visible {
+                                let _ = window.hide();
+                            } else {
+                                let _ = window.show();
+                                let _ = window.set_focus();
+                            }
+                            update_tray_menu(app, &toggle_item_for_tray);
+                        }
+                    }
+                })
+                .build(app)?;
+
+            // 监听窗口关闭事件
+            let app_handle = app.handle().clone();
+            if let Some(window) = app_handle.get_webview_window("main") {
+                let window_clone = window.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        // 读取配置，判断是否隐藏到托盘
+                        let config = byte_pass_core::vault::load_config();
+                        if config.hide_to_tray {
+                            // 阻止窗口关闭，改为隐藏
+                            api.prevent_close();
+                            let _ = window_clone.hide();
+                        }
+                        // 如果 hide_to_tray 为 false，不阻止关闭，应用会正常退出
+                    }
+                });
+            }
+
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -97,6 +97,7 @@ pub struct Config {
     pub clipboard_clear_seconds: u32,
     pub theme: String,
     pub language: String,
+    pub hide_to_tray: bool,
 }
 
 impl Default for Config {
@@ -106,6 +107,7 @@ impl Default for Config {
             clipboard_clear_seconds: 20,
             theme: "dark".to_string(),
             language: "zh".to_string(),
+            hide_to_tray: true,
         }
     }
 }

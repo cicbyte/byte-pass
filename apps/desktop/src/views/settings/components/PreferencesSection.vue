@@ -2,7 +2,7 @@
 /**
  * 偏好分区（设置 → 偏好）— byte-pass 密码管理器
  *
- * 安全设置：自动锁定时间、剪贴板清空时间
+ * 安全设置：自动锁定时间、剪贴板清空时间、关闭时隐藏到托盘
  */
 import { ref, onMounted } from "vue";
 import { getConfig, updateConfig } from "@/api/vault";
@@ -16,6 +16,7 @@ const config = ref<Config>({
   clipboard_clear_seconds: 20,
   theme: "dark",
   language: "zh",
+  hide_to_tray: true,
 });
 
 onMounted(async () => {
@@ -84,6 +85,16 @@ async function handleSave() {
             <a-select-option :value="60">1 分钟</a-select-option>
             <a-select-option :value="120">2 分钟</a-select-option>
           </a-select>
+        </div>
+      </div>
+
+      <div class="pref-item">
+        <div class="pref-info">
+          <div class="pref-label">关闭时隐藏到托盘</div>
+          <div class="pref-desc">关闭窗口时应用最小化到系统托盘而不是退出</div>
+        </div>
+        <div class="pref-control">
+          <a-switch v-model:checked="config.hide_to_tray" />
         </div>
       </div>
     </div>

@@ -20,14 +20,15 @@ import {
   PlusOutlined,
   CheckOutlined,
   LoadingOutlined,
+  PoweroffOutlined,
 } from "@ant-design/icons-vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useThemeStore } from "@/stores/theme";
 import { useLayoutStore } from "@/stores/layout";
 import { useVaultStore } from "@/stores/vault";
-import { lockVault, listVaults, unlockVault } from "@/api/vault";
+import { lockVault, listVaults, unlockVault, getConfig } from "@/api/vault";
 import type { VaultEntry } from "@/api/vault";
-import { message } from "ant-design-vue";
+import { message, Modal } from "ant-design-vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -101,6 +102,29 @@ async function handleLock() {
     message.success("已锁定");
   } catch {
     message.error("锁定失败");
+  }
+}
+
+/** 退出应用（真正退出，不隐藏到托盘） */
+async function handleQuit() {
+  try {
+    const { config } = await getConfig();
+    if (config.hide_to_tray) {
+      Modal.confirm({
+        title: "退出应用",
+        content: "确定要完全退出 byte-pass 吗？",
+        okText: "退出",
+        cancelText: "取消",
+        onOk: async () => {
+          // 强制关闭，不触发 hide_to_tray 逻辑
+          await appWindow.destroy();
+        },
+      });
+    } else {
+      await appWindow.close();
+    }
+  } catch {
+    await appWindow.close();
   }
 }
 </script>
@@ -180,6 +204,9 @@ async function handleLock() {
     <div class="navbar-right" data-tauri-drag-region>
       <button class="icon-btn" title="锁定" @click="handleLock">
         <LockOutlined />
+      </button>
+      <button class="icon-btn" title="退出应用" @click="handleQuit">
+        <PoweroffOutlined />
       </button>
       <button
         class="icon-btn"
