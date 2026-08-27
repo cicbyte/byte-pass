@@ -197,6 +197,53 @@ export async function changeVaultPassword(
   return { success: res.success, error: res.error };
 }
 
+// ===== Windows Hello 快速解锁 =====
+
+export interface BiometricStatus {
+  /** Windows Hello（指纹/人脸/PIN）是否可用 */
+  available: boolean;
+  /** 是否已启用快速解锁 */
+  enabled: boolean;
+}
+
+/**
+ * 查询快速解锁状态
+ */
+export async function biometricStatus(name: string): Promise<BiometricStatus> {
+  const res: ApiResponse<BiometricStatus> = await invoke("biometric_status", { name });
+  return res.data ?? { available: false, enabled: false };
+}
+
+/**
+ * 启用快速解锁（封存当前会话主密钥，要求已解锁）
+ */
+export async function biometricEnable(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("biometric_enable", { name });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 关闭快速解锁（删除封存）
+ */
+export async function biometricDisable(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("biometric_disable", { name });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * Windows Hello 快速解锁（指纹/人脸/PIN 验证）
+ */
+export async function biometricUnlock(
+  name: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("biometric_unlock", { name });
+  return { success: res.success, error: res.error };
+}
+
 /**
  * 获取条目列表
  */

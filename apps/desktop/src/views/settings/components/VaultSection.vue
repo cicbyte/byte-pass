@@ -6,7 +6,7 @@
  */
 import { ref, computed, onMounted } from "vue";
 import { useVaultStore } from "@/stores/vault";
-import { changeVaultPassword } from "@/api/vault";
+import { changeVaultPassword, biometricStatus, biometricEnable, biometricDisable } from "@/api/vault";
 import { message } from "ant-design-vue";
 
 const vaultStore = useVaultStore();
@@ -15,6 +15,43 @@ const oldPassword = ref("");
 const newPassword = ref("");
 const confirmPassword = ref("");
 const loading = ref(false);
+
+// Windows Hello 快速解锁
+const bioAvailable = ref(false);
+const bioEnabled = ref(false);
+const bioSwitching = ref(false);
+
+onMounted(async () => {
+  if (!vaultStore.vaultName) return;
+  try {
+    const status = await biometricStatus(vaultStore.vaultName);
+    bioAvailable.value = status.available;
+    bioEnabled.value = status.enabled;
+  } catch (e) {
+    console.error("获取快速解锁状态失败:", e);
+  }
+});
+
+async function handleBioSwitch(checked: boolean | string | number) {
+  const name = vaultStore.vaultName;
+  if (!name || bioSwitching.value) return;
+  bioSwitching.value = true;
+  try {
+    const res = checked
+      ? await biometricEnable(name)
+      : await biometricDisable(name);
+    if (res.success) {
+      bioEnabled.value = !!checked;
+      message.success(checked ? "已启用快速解锁，下次解锁可直接验证指纹/PIN" : "已关闭快速解锁");
+    } else {
+      message.error(res.error || "操作失败");
+    }
+  } catch (e: any) {
+    message.error(e.toString());
+  } finally {
+    bioSwitching.value = false;
+  }
+}
 
 const passwordStrength = computed(() => {
   const pwd = newPassword.value;
@@ -92,6 +129,29 @@ async function handleChangePassword() {
           <span class="vault-info-label">名称</span>
           <span class="vault-info-value">{{ vaultStore.vaultName }}</span>
         </div>
+      </div>
+    </div>
+
+    <!-- Windows Hello 快速解锁 -->
+    <div class="vault-section">
+      <div class="section-head">快速解锁</div>
+      <div class="bio-row">
+        <div class="bio-info">
+          <div class="bio-title">Windows Hello（指纹 / 人脸 / PIN）</div>
+          <p class="hint">
+            启用后解锁保险库无需输入主密码，通过系统指纹或 PIN 验证即可。
+            主密钥经 Windows DPAPI 加密存储在本机，仅限当前 Windows 账户解密。
+          </p>
+          <p v-if="!bioAvailable" class="hint bio-warn">
+            未检测到可用的 Windows Hello，请先在系统设置中录入指纹或 PIN。
+          </p>
+        </div>
+        <a-switch
+          :checked="bioEnabled"
+          :disabled="!bioAvailable"
+          :loading="bioSwitching"
+          @change="handleBioSwitch"
+        />
       </div>
     </div>
 
@@ -211,6 +271,28 @@ export default { name: "VaultSection" };
   font-weight: 500;
   color: var(--text-primary);
   font-family: "JetBrains Mono", monospace;
+}
+
+.bio-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.bio-info {
+  flex: 1;
+}
+
+.bio-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.bio-warn {
+  color: var(--color-warning);
 }
 
 .password-form {

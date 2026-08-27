@@ -235,6 +235,21 @@ pub fn load_vault(file_name: &str) -> Result<VaultFile> {
     Ok(vault_file)
 }
 
+/// 解析保险库明文：优先 VaultData，回退到 Vec<Entry>（兼容旧格式）
+fn parse_vault_data(plaintext: &[u8]) -> Result<VaultData> {
+    match serde_json::from_slice::<VaultData>(plaintext) {
+        Ok(data) => Ok(data),
+        Err(_) => {
+            let entries: Vec<Entry> = serde_json::from_slice(plaintext)?;
+            Ok(VaultData {
+                entries,
+                categories: Vec::new(),
+                tags: Vec::new(),
+            })
+        }
+    }
+}
+
 /// 解锁 vault（返回数据 + 密钥）
 pub fn unlock_vault(name: &str, password: &str) -> Result<UnlockResult> {
     let entry = find_vault(name)?;
@@ -247,23 +262,19 @@ pub fn unlock_vault(name: &str, password: &str) -> Result<UnlockResult> {
     let plaintext = crypto::decrypt(&key, &vault_file.header.nonce, &vault_file.ciphertext)
         .map_err(|_| Error::Decrypt("密码错误，请重试".to_string()))?;
 
-    // 反序列化：优先尝试 VaultData，回退到 Vec<Entry>（兼容旧格式）
-    let data = match serde_json::from_slice::<VaultData>(&plaintext) {
-        Ok(data) => data,
-        Err(_) => {
-            let entries: Vec<Entry> = serde_json::from_slice(&plaintext)?;
-            VaultData {
-                entries,
-                categories: Vec::new(),
-                tags: Vec::new(),
-            }
-        }
-    };
-
     Ok(UnlockResult {
-        data,
+        data: parse_vault_data(&plaintext)?,
         master_key: key,
     })
+}
+
+/// 使用已派生的主密钥解锁（桌面端 Windows Hello 快速解锁用，跳过 Argon2id 派生）
+pub fn unlock_vault_with_key(name: &str, key: &[u8]) -> Result<VaultData> {
+    let entry = find_vault(name)?;
+    let vault_file = load_vault(&entry.file)?;
+    let plaintext = crypto::decrypt(key, &vault_file.header.nonce, &vault_file.ciphertext)
+        .map_err(|_| Error::Decrypt("密钥无效或保险库数据已损坏".to_string()))?;
+    parse_vault_data(&plaintext)
 }
 
 /// 保存 vault（加密后写入文件，使用原子写入防止数据损坏）
@@ -458,7 +469,7 @@ pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Re
 }
 
 /// 清理文件名（移除不安全字符）
-fn sanitize_filename(name: &str) -> String {
+pub fn sanitize_filename(name: &str) -> String {
     // 处理空字符串
     if name.is_empty() {
         return "unnamed".to_string();

@@ -22,7 +22,10 @@ pub fn create_vault(name: String, password: String, hint: Option<String>) -> Api
 /// 删除保险库
 #[tauri::command]
 pub fn delete_vault(name: String) -> ApiResponse<()> {
-    match vault::delete_vault(&name) {
+    let result = vault::delete_vault(&name);
+    // 同步清除快速解锁封存，避免残留可解密的密钥副本
+    crate::biometric::remove_sealed(&name);
+    match result {
         Ok(_) => ApiResponse::ok(()),
         Err(e) => ApiResponse::err(e.to_string()),
     }
@@ -118,6 +121,8 @@ pub fn change_vault_password(
     };
     match vault::change_password(&vault_name, &old_password, &new_password) {
         Ok(new_key) => {
+            // 密码已变，旧密钥封存失效：清除并要求重新启用快速解锁
+            crate::biometric::remove_sealed(&vault_name);
             if let Ok(mut v) = state.vault.lock() {
                 v.master_key = Some(new_key);
             }

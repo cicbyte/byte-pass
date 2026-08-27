@@ -370,3 +370,31 @@
   .brand-side { display: none; }
   .form-side { padding: 24px; }
 }
+
+/* ========== Windows Hello 快速解锁 ========== */
+.bio-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.bio-icon {
+  width: 18px;
+  height: 18px;
+}
+.bio-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.bio-divider::before,
+.bio-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-light);
+}

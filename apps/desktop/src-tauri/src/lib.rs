@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod biometric;
 mod commands;
 mod state;
 
@@ -204,6 +205,11 @@ pub fn run() {
             commands::vault::get_hint,
             commands::vault::get_vault_name,
             commands::vault::change_vault_password,
+            // Windows Hello 快速解锁
+            commands::biometric::biometric_status,
+            commands::biometric::biometric_enable,
+            commands::biometric::biometric_disable,
+            commands::biometric::biometric_unlock,
             // 条目
             commands::entry::get_entries,
             commands::entry::get_entry,

@@ -22,6 +22,8 @@ import {
   importVault,
   hasVaults as checkHasVaults,
   getHint,
+  biometricStatus,
+  biometricUnlock,
 } from "@/api/vault";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { VaultEntry } from "@/api/vault";
@@ -49,6 +51,10 @@ const viewMode = ref<"select" | "unlock" | "create">("select");
 
 // 自动锁定状态：vaultName 有值说明是自动锁定
 const isAutoLocked = computed(() => !!vaultStore.vaultName);
+
+// Windows Hello 快速解锁
+const bioEnabled = ref(false);
+const bioLoading = ref(false);
 const createModalVisible = ref(false);
 const newVaultName = ref("");
 const newVaultPassword = ref("");
@@ -111,11 +117,37 @@ function backToList() {
 }
 
 watch(selectedVault, async (name) => {
+  bioEnabled.value = false;
   if (name) {
     try { hint.value = await getHint(name); } catch (e) {
     console.error("操作失败:", e); hint.value = ""; }
+    try {
+      const status = await biometricStatus(name);
+      bioEnabled.value = status.enabled && status.available;
+    } catch (e) {
+      console.error("获取快速解锁状态失败:", e);
+    }
   }
 });
+
+async function handleBioUnlock() {
+  if (!selectedVault.value || bioLoading.value) return;
+  bioLoading.value = true;
+  try {
+    const result = await biometricUnlock(selectedVault.value);
+    if (result.success) {
+      vaultStore.unlock(selectedVault.value);
+      router.push("/list");
+      message.success("解锁成功");
+    } else {
+      message.error(result.error || "Windows Hello 解锁失败");
+    }
+  } catch (e: any) {
+    message.error(e.toString());
+  } finally {
+    bioLoading.value = false;
+  }
+}
 
 const isCreateFormValid = computed(() =>
   newVaultName.value.trim().length > 0 &&
@@ -346,6 +378,33 @@ async function handleImport() {
             </div>
 
             <a-form layout="vertical" class="form-body">
+              <!-- Windows Hello 快速解锁 -->
+              <a-button
+                v-if="bioEnabled"
+                type="primary"
+                block
+                size="large"
+                class="bio-btn"
+                :loading="bioLoading"
+                @click="handleBioUnlock"
+              >
+                <template #icon>
+                  <svg class="bio-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+                    <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+                    <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
+                    <path d="M2 12a10 10 0 0 1 18-6" />
+                    <path d="M2 16h.01" />
+                    <path d="M21.8 16c.2-2 .131-5.354 0-6" />
+                    <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" />
+                    <path d="M8.65 22c.21-.66.45-1.32.57-2" />
+                    <path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
+                  </svg>
+                </template>
+                使用 Windows Hello 解锁
+              </a-button>
+              <div v-if="bioEnabled" class="bio-divider">或输入主密码</div>
+
               <a-form-item label="主密码" name="password" class="form-item">
                 <a-input-password
                   v-model:value="password"
