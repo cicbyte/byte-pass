@@ -174,13 +174,6 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts([
-                    quick_search_shortcut.as_str(),
-                    quick_add_shortcut.as_str(),
-                    lock_shortcut.as_str(),
-                    toggle_shortcut.as_str(),
-                ])
-                .expect("注册快捷键失败")
                 .with_handler(move |app, shortcut, event| {
                     if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
                         let shortcut_str = normalize_shortcut(&shortcut.to_string());
@@ -250,7 +243,31 @@ pub fn run() {
             commands::wallpaper::list_wallpapers,
             commands::wallpaper::delete_wallpaper,
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            // 逐个注册全局快捷键：单个被其他应用占用只警告，不让应用崩溃
+            use tauri_plugin_global_shortcut::GlobalShortcutExt;
+            let shortcut_defs = [
+                ("搜索", quick_search_shortcut.clone()),
+                ("添加", quick_add_shortcut.clone()),
+                ("锁定", lock_shortcut.clone()),
+                ("切换", toggle_shortcut.clone()),
+            ];
+            for (label, keys) in shortcut_defs {
+                match keys.parse::<tauri_plugin_global_shortcut::Shortcut>() {
+                    Ok(sc) => {
+                        if let Err(e) = app.global_shortcut().register(sc) {
+                            eprintln!(
+                                "[byte-pass] 警告: {}快捷键 {} 注册失败（可能被其他应用占用）: {}",
+                                label, keys, e
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("[byte-pass] 警告: {}快捷键 {} 格式无效: {}", label, keys, e);
+                    }
+                }
+            }
+
             // 初始窗口状态
             let initial_text = if let Some(window) = app.get_webview_window("main") {
                 if window.is_visible().unwrap_or(false) { "隐藏主窗口" } else { "显示主窗口" }
