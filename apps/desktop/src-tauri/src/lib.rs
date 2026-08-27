@@ -187,6 +187,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // 系统
             commands::system::ping,
+            commands::system::get_shortcut_warnings,
             commands::system::open_devtools,
             commands::system::data_dir,
             commands::system::open_in_folder,
@@ -256,14 +257,15 @@ pub fn run() {
                 match keys.parse::<tauri_plugin_global_shortcut::Shortcut>() {
                     Ok(sc) => {
                         if let Err(e) = app.global_shortcut().register(sc) {
-                            eprintln!(
-                                "[byte-pass] 警告: {}快捷键 {} 注册失败（可能被其他应用占用）: {}",
-                                label, keys, e
-                            );
+                            let msg = format!("{}快捷键 {} 注册失败（可能被其他应用占用）", label, keys);
+                            eprintln!("[byte-pass] 警告: {}: {}", msg, e);
+                            app.state::<AppState>().push_shortcut_warning(msg);
                         }
                     }
                     Err(e) => {
-                        eprintln!("[byte-pass] 警告: {}快捷键 {} 格式无效: {}", label, keys, e);
+                        let msg = format!("{}快捷键 {} 格式无效", label, keys);
+                        eprintln!("[byte-pass] 警告: {}: {}", msg, e);
+                        app.state::<AppState>().push_shortcut_warning(msg);
                     }
                 }
             }

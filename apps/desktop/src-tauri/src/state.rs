@@ -62,13 +62,31 @@ impl Default for VaultState {
 /// 应用状态
 pub struct AppState {
     pub vault: Mutex<VaultState>,
+    /// 启动时注册失败的全局快捷键（前端启动后拉取展示，取后清空）
+    pub shortcut_warnings: Mutex<Vec<String>>,
 }
 
 impl AppState {
     pub fn new() -> Self {
         Self {
             vault: Mutex::new(VaultState::new()),
+            shortcut_warnings: Mutex::new(Vec::new()),
         }
+    }
+
+    /// 记录一条快捷键注册警告
+    pub fn push_shortcut_warning(&self, msg: String) {
+        if let Ok(mut warnings) = self.shortcut_warnings.lock() {
+            warnings.push(msg);
+        }
+    }
+
+    /// 取走全部快捷键警告（取后清空）
+    pub fn take_shortcut_warnings(&self) -> Vec<String> {
+        self.shortcut_warnings
+            .lock()
+            .map(|mut w| std::mem::take(&mut *w))
+            .unwrap_or_default()
     }
 
     /// 锁定 vault

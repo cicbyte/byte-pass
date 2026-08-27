@@ -2,10 +2,18 @@
 //!
 //! data_dir 不再依赖 cicbyte-core，改为返回 OS 标准的 app data 目录（ByteLog Desktop 本地根）。
 
+use crate::state::AppState;
+
 /// 健康检查（前端验证 invoke 链路）
 #[tauri::command]
 pub fn ping() -> String {
     "pong".into()
+}
+
+/// 启动时全局快捷键注册警告（取后清空）
+#[tauri::command]
+pub fn get_shortcut_warnings(state: tauri::State<AppState>) -> Vec<String> {
+    state.take_shortcut_warnings()
 }
 
 /// 打开开发者控制台

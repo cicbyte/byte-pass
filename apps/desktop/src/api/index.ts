@@ -8,9 +8,11 @@
 import { dialogApi } from "./dialog";
 import { wallpaperApi } from "./wallpaper";
 import { preferencesApi } from "./preferences";
+import { systemApi } from "./system";
 
 export const api = {
   ...dialogApi,
   ...wallpaperApi,
   ...preferencesApi,
+  ...systemApi,
 };
