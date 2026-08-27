@@ -144,6 +144,10 @@ pub fn check_password_strength(password: &str) -> (String, bool) {
         score = score.saturating_sub(2);
     }
 
+    // 扣分可能使分数为负，负分若落入兜底分支会被评为"非常强"，
+    // 必须钳制到 0（saturating_sub 只在 i32 边界饱和，不会截停在 0）
+    let score = score.max(0);
+
     let (strength, is_valid) = match score {
         0..=3 => ("弱".to_string(), false),
         4..=5 => ("中".to_string(), true),
@@ -154,6 +158,17 @@ pub fn check_password_strength(password: &str) -> (String, bool) {
     (strength, is_valid)
 }
 
+/// 主密码硬性策略：至少 8 位且同时包含大小写字母、数字和符号。
+/// check_password_strength 的启发式评分仅供界面展示，
+/// 不作为创建/修改保险库的硬门槛（否则含 "1234" 等序列的正常密码会被误拒）。
+pub fn meets_password_policy(password: &str) -> bool {
+    password.chars().count() >= 8
+        && password.chars().any(|c| c.is_lowercase())
+        && password.chars().any(|c| c.is_uppercase())
+        && password.chars().any(|c| c.is_ascii_digit())
+        && password.chars().any(|c| !c.is_alphanumeric())
+}
+
 /// 安全擦除内存
 pub fn secure_zero(data: &mut Vec<u8>) {
     data.zeroize();
@@ -162,6 +177,20 @@ pub fn secure_zero(data: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_meets_password_policy() {
+        // 满足策略：长度与四类字符齐备，即使含 "12345678" 序列也放行
+        assert!(meets_password_policy("Test@12345678"));
+        assert!(meets_password_policy("MyV3ryStr0ng!P@ssw0rd!1234"));
+        // 长度不足
+        assert!(!meets_password_policy("Ab1!x"));
+        // 缺符号 / 缺大写 / 缺数字 / 缺小写
+        assert!(!meets_password_policy("Abcdefg1234"));
+        assert!(!meets_password_policy("abcdefg123!"));
+        assert!(!meets_password_policy("Abcdefg hij!"));
+        assert!(!meets_password_policy("ABCDEFG123!"));
+    }
 
     #[test]
     fn test_encrypt_decrypt_roundtrip() {
@@ -179,12 +208,17 @@ mod tests {
 
     #[test]
     fn test_password_strength() {
+        // 短且纯数字：扣分后为负，必须钳制到 0 判"弱"，不得落入兜底分支判"非常强"
         assert_eq!(check_password_strength("123"), ("弱".to_string(), false));
-        assert_eq!(check_password_strength("Password1!"), ("强".to_string(), true));
-        // 25 位密码应该被评为"非常强"
+        assert_eq!(check_password_strength("abc"), ("弱".to_string(), false));
+        // 含常见弱词 "password"，扣 3 分后判"弱"
+        assert_eq!(check_password_strength("Password1!"), ("弱".to_string(), false));
+        // 11 位混合字符集无弱模式：5 分判"中"
+        assert_eq!(check_password_strength("Tr0ub4dor&3"), ("中".to_string(), true));
+        // 25 位混合字符集：7 - 1（含 "123" 序列）= 6 分判"强"
         assert_eq!(
             check_password_strength("MyV3ryStr0ng!P@ssw0rd!1234"),
-            ("非常强".to_string(), true)
+            ("强".to_string(), true)
         );
     }
 }

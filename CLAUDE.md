@@ -4,86 +4,95 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-CICBYTE（bytelog-desktop / 仓库 `byte-app`）——协议驱动的个人开发项目应用市场。用一套 YAML 协议（Registry index + manifest）描述项目，一键**同步、安装、运行**。桌面端（Tauri+Vue）/ CLI（`cic`）/ MCP 三端共用同一份 core 逻辑与数据。
+byte-pass —— 本地优先、零知识、端到端加密的密码管理器。Argon2id 密钥派生（64 MiB 内存）+ XChaCha20-Poly1305 加密，主密码仅存在于内存（Zeroizing 自动清零）。三端共用同一份 core 逻辑：桌面端（Tauri v2 + Vue 3）/ CLI（`bp`，clap）/ TUI（ratatui）。
 
 ## 常用命令
 
-### Rust（CLI + core + 桌面端后端）
+### Rust（core + CLI + 桌面端后端）
 
 ```bash
-cargo build --workspace              # 全量构建（core + cic + desktop 后端）
-cargo build --release -p cic         # 产出 target/release/cic（release 体积优先）
-cargo test -p cicbyte-core           # 跑 core 全部测试
-cargo test -p cicbyte-core registry  # 跑单个测试模块/用例（传名字片段过滤）
-cargo build -p cic --no-default-features  # 关掉 mcp feature 验证核心可独立编译
+cargo build --workspace              # 全量构建（core + bp + desktop 后端）
+cargo test --workspace               # 全部 Rust 测试
+cargo test -p byte-pass-core         # 只跑 core 测试
+cargo test -p byte-pass-core crypto  # 按模块名过滤
+cargo build -p byte-pass-cli --release  # 产出 bp（release 体积优先）
 ```
 
 ### 桌面端（apps/desktop）
 
-需前置：Rust stable、Node.js 18+、pnpm。
+前置：Rust stable、Node.js 18+、pnpm。
 
 ```bash
 cd apps/desktop
 pnpm install
-pnpm tauri dev        # 启动桌面窗口（dev，会拉起 Vite dev server @ :1420）
-pnpm tauri build      # 打包，产出 msi / nsis（仅 Windows 目标）
-pnpm dev              # 仅前端（Vite），不启动 Tauri 外壳
-pnpm typecheck        # vue-tsc --noEmit，前端类型检查
-pnpm docs:dev         # VitePress 文档站本地预览
-pnpm docs:build       # 构建文档站（含 scripts/copy-docs.mjs 拷贝到前端可访问处）
+pnpm tauri dev        # 启动桌面窗口（拉起 Vite dev server @ :1420，strictPort）
+pnpm tauri build      # 打包（Windows 产出 msi/nsis）
+pnpm build            # vue-tsc 类型检查 + vite build → dist/
+pnpm typecheck        # 仅 vue-tsc --noEmit
 ```
 
-测试主要在 Rust 侧（`crates/core/src/service/tests/`、`db/schema/tests.rs`）；前端目前无测试套件。
+**陷阱**：`src-tauri` 的 Tauri 配置 `frontendDist: "../dist"`，`cargo build --workspace` 前必须先跑过一次 `pnpm build`，否则 `tauri::generate_context!` 宏在编译期报 "frontendDist 不存在"。
+
+**陷阱**：项目是 ESM（`"type": "module"`），`vite.config.ts` 里不能用 `__dirname`，要用 `fileURLToPath(new URL("./...", import.meta.url))`。
+
+### 集成测试（tests/，pytest + uv）
+
+```bash
+cd tests
+uv sync               # 安装依赖
+uv run pytest         # 全量（约 13 分钟，见下方说明）
+uv run pytest -m vault        # 按标记
+uv run pytest test_vault.py   # 按文件
+```
+
+- 测试通过调用 `target/debug/bp.exe` 二进制走完整数据流，**先 `cargo build --workspace` 再跑 pytest**，二进制不存在会 skip。
+- 每个 `bp` 调用都要做一次 Argon2id 派生（64 MiB × 3 轮，单次 1-3 秒），37 个用例跑满约 13 分钟属正常，不是卡死。
+- 非交互输入通过 `BP_INPUT` 环境变量传行序列（见 `conftest.py` 的 `bp_run()`）。
 
 ## 架构
 
-### 单一真相源：`cicbyte-core`
+### 单一真相源：`byte-pass-core`（crates/core）
 
-这是最关键的设计。**所有业务逻辑收敛在 `crates/core` 的 `ProjectService`**，CLI（`apps/cli`）和桌面端 Rust 后端（`apps/desktop/src-tauri`）都是薄封装，仅实现各自的 transport（命令行 / Tauri command）与 UI 层。修改业务逻辑时，默认只动 core，两端的对外行为就会同步变化——这是三端一致的保证。
+所有业务逻辑收敛在 core，CLI 和桌面端只是薄封装（transport + UI）。修改业务逻辑默认只动 core，两端对外行为自动同步。
 
-`ProjectService`（`crates/core/src/service/mod.rs`）持有：
-- `db: Database` — SQLite（rusqlite bundled），表见 `db/`
-- `storage: ProjectStorage` — 文件目录句柄
-- `data_root` — app 根目录
-
-各业务域按文件拆分为 `impl ProjectService` 扩展方法：
-- `service/registry.rs` — Registry 同步（多源按 priority 合并去重、增量缓存 manifest）
-- `service/install.rs` — 应用安装/更新/卸载（git / cargo / docker）
-- `service/process.rs` — 进程启停（记 pid/port、日志 tee 到 `logs/{id}.log`）
-- `service/scan.rs` — 本地项目启发式扫描生成 manifest 草稿
-- `service/config_backup.rs` — 数据目录配置 + 备份/恢复
-
-### MCP 是 core 的 feature
-
-`cicbyte-core` 的 `mcp` 是一个 cargo feature（依赖 `rmcp`/`schemars`/`axum`/`tokio`）。CLI 和桌面端都启用它（`features = ["mcp"]`）。工具实现见 `crates/core/src/mcp/tools/`，返回 **Markdown 文本**（AI 友好）。双 transport：stdio（Claude Desktop / Cursor）+ http（`axum`，多客户端/调试，可由桌面端管理启停）。
+```
+crates/core/src/
+├── crypto.rs        # Argon2id + XChaCha20-Poly1305 + 密码强度/策略
+├── vault.rs         # .bps 保险库文件、vaults.json 注册表、文件 advisory 锁
+├── model.rs         # Entry / VaultHeader / KdfParams / PasswordOptions 等
+├── error.rs         # thiserror 错误定义
+└── commands/        # 业务域：entry / category / tag / collection /
+                     # export（JSON/CSV） / generator / totp / hibp / clipboard / validate
+```
 
 ### 数据布局
 
 ```
-app_root（~/.cicbyte/byte-app/，CICBYTE_HOME 环境变量可覆盖）
-├── config/config.toml   ← 固定锚点，data_dir / preferences 落点于此
-└── data/                ← 可由用户在设置页移动到任意路径（config.toml.data_dir）
-    ├── db/cicbyte.db          ← registries + installed_apps 表
-    ├── store/                 ← Registry 缓存（index + manifest）
-    ├── installed/{cat}/{id}/  ← git 安装的应用源码
-    └── logs/{id}.log          ← 托管进程日志
+~/.cicbyte/apps/byte-pass/       ← data_dir()（vault.rs，唯一入口）
+├── vaults/
+│   ├── vaults.json              ← 保险库注册表（名称 → .bps 文件映射 + 提示）
+│   └── *.bps                    ← 加密保险库文件
+└── config/config.json           ← 应用配置
 ```
-
-`config/` 永远在 app_root（固定锚点），`data/` 可移动。`resolve_app_root()` / `resolve_data_dir()`（`service/mod.rs`）是获取这两条路径的唯一入口。
 
 ### 桌面端三端接线
 
-- **Rust command 层**（`apps/desktop/src-tauri/src/commands/`）：每个 `#[tauri::command]` 调 `ProjectService`；在 `lib.rs` 的 `invoke_handler!` 注册。
-- **应用状态**（`state.rs`）：`AppState` 持 `Mutex<ProjectService>`（核心单例）+ MCP HTTP 服务的 `CancellationToken`。
-- **前端 API**（`apps/desktop/src/api/`）：每个 Rust command 对应一个类型安全的 `invoke` 包装，按域拆到 `store.ts`/`backup.ts`/`preferences.ts`/`dialog.ts`/`wallpaper.ts`，在 `index.ts` 展平成单一 `api` 对象（`api.installApp` …）。新增 command 时三处都要同步：Rust command → `invoke_handler!` 注册 → `api/*.ts` 包装。
-- **路由**（`src/router/index.ts`，hash 模式）：dashboard / store / store/:id / registries / installed / docs / settings。
-- **deep-link**：桌面端注册 `cicbyte://install/<id>` 协议（`tauri-plugin-deep-link`），直达应用详情页。
+新增一个桌面端功能要同步三处，缺一不可：
+
+1. **Rust command**：`apps/desktop/src-tauri/src/commands/`（按域拆文件：entry / vault / category / tag / collection / data / config / system / tool / wallpaper）
+2. **注册**：`src-tauri/src/lib.rs` 的 `invoke_handler!`
+3. **前端包装**：`apps/desktop/src/api/`（vault.ts / preferences.ts / wallpaper.ts / dialog.ts），`index.ts` 展平为单一 `api` 对象
+
+前端页面在 `src/views/`（list / favorites / archive / categories / tags / generator / totp / unlock / settings / quick-add / quick-search），状态在 `src/stores/`（Pinia）。quick-add 和 quick-search 是独立 HTML 入口（见 `vite.config.ts` rollupOptions.input）。
+
+### CLI 结构
+
+`apps/cli/src/`：`main.rs`（clap 子命令：init / add / list / get / edit / rm / gen / totp / export / shell / tui）、`shell.rs`（交互式 Shell，输入一次密码后免密操作）、`tui.rs`（ratatui 双面板界面）。
 
 ## 关键约定与陷阱
 
-- **日志必须写 stderr**。`init_tracing()`（`apps/cli/src/main.rs`）显式 `with_writer(stderr)`。MCP stdio 模式把 stdout 当作协议信道，任何打到 stdout 的内容都会破坏 JSON-RPC 流。新增打印时遵守此约定。
-- **同步类阻塞调用要用 `spawn_blocking` 隔离**。`sync` 涉及 `reqwest::blocking::Client`，其内部 tokio runtime **不能在 async 上下文里 drop（会 panic）**。CLI 和桌面端的 sync 命令都用 `async + spawn_blocking` 包裹，新增网络/重 IO 的 command 时照此办理。
-- **`ProjectService` 用 `std::sync::Mutex` 保护**（非 async 锁）。Tauri command 里通过 `state.svc()` 拿 guard，调用期间持有锁；不要在持锁时 `.await`。
-- **release 体积优先**。`[profile.release]` 设 `opt-level="z"` + `lto` + `codegen-units=1` + `strip` + `panic="abort"`，PRD 目标 <30MB。引入新依赖前留意包体影响。
-- **reqwest 用 rustls + blocking**（workspace 依赖），不依赖系统 OpenSSL，CLI 与桌面端同步调用语义一致。
-- 新增业务功能时，先在 core 写逻辑 + 单测，再让 CLI command 和桌面端 command 分别调用——不要在 transport 层堆业务。
+- **密码强度双轨制**。`crypto::meets_password_policy()` 是硬性策略（≥8 位 + 大小写 + 数字 + 符号），用于创建/修改保险库的门槛；`crypto::check_password_strength()` 是启发式评分（0-7 分 → 弱/中/强/非常强），**仅供 UI 展示，不做门槛**。两件事不要混用：评分含扣分逻辑（常见弱词 -3、序列 -1 等），正常密码也可能低分，拿它当门槛会误拒。
+- **评分不要下溢**。评分函数匹配分支的 `_ =>` 兜底是"非常强"，扣分前必须 `score.max(0)` 钳制，否则负分会被评为最高等级（历史 bug，有单测守护）。
+- **CLI 日志写 stderr**。任何打到 stdout 的内容都会破坏 CLI 的机器可读输出和 TUI 渲染。
+- **release 体积优先**。`[profile.release]` 为 `opt-level="z"` + lto + strip + `panic="abort"`。引入新依赖前评估包体影响。
+- **测试密码**。集成测试统一用 `tests/data/test_data.yaml` 里的数据（如保险库密码 `Test@12345678`），改密码策略时注意它会先过 `meets_password_policy`。

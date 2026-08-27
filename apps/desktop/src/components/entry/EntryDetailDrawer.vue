@@ -87,6 +87,10 @@ async function loadEntry(id: string) {
     const [result, cats] = await Promise.all([getEntry(id), getCategories()]);
     categories.value = cats;
     const entry = result.entry;
+    if (!entry) {
+      message.error("条目不存在或已删除");
+      return;
+    }
     form.value = {
       title: entry.title,
       username: entry.username,

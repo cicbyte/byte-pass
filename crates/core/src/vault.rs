@@ -150,9 +150,8 @@ fn find_vault(name: &str) -> Result<VaultEntry> {
 
 /// 创建新的保险库
 pub fn create_vault(name: &str, password: &str, hint: &str) -> Result<()> {
-    // 检查密码强度
-    let (_, is_valid) = crypto::check_password_strength(password);
-    if !is_valid {
+    // 检查密码强度（硬性策略，见 crypto::meets_password_policy 注释）
+    if !crypto::meets_password_policy(password) {
         return Err(Error::WeakPassword(
             "密码强度不足，请使用至少 8 位包含大小写字母、数字和符号的密码".to_string(),
         ));
@@ -396,9 +395,8 @@ pub fn import_vault(source_path: &str, name: &str) -> Result<()> {
 
 /// 修改保险库密码，返回新密钥（调用方需更新内存中的 master_key）
 pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Result<zeroize::Zeroizing<Vec<u8>>> {
-    // 验证新密码强度
-    let (_, is_valid) = crypto::check_password_strength(new_password);
-    if !is_valid {
+    // 验证新密码强度（硬性策略，见 crypto::meets_password_policy 注释）
+    if !crypto::meets_password_policy(new_password) {
         return Err(Error::WeakPassword(
             "新密码强度不足，请使用至少 8 位包含大小写字母、数字和符号的密码".to_string(),
         ));
