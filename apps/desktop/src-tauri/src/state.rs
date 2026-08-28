@@ -64,6 +64,9 @@ pub struct AppState {
     pub vault: Mutex<VaultState>,
     /// 启动时注册失败的全局快捷键（前端启动后拉取展示，取后清空）
     pub shortcut_warnings: Mutex<Vec<String>>,
+    /// AppHandle 注入点（setup 时设置一次）：auto_save 等无 handle 上下文的
+    /// 路径用它广播事件，避免给所有命令加 AppHandle 参数
+    pub app_handle: std::sync::OnceLock<tauri::AppHandle>,
 }
 
 impl AppState {
@@ -71,7 +74,13 @@ impl AppState {
         Self {
             vault: Mutex::new(VaultState::new()),
             shortcut_warnings: Mutex::new(Vec::new()),
+            app_handle: std::sync::OnceLock::new(),
         }
+    }
+
+    /// setup 时注入 AppHandle（幂等）
+    pub fn set_app_handle(&self, app: tauri::AppHandle) {
+        let _ = self.app_handle.set(app);
     }
 
     /// 记录一条快捷键注册警告

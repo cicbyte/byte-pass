@@ -271,6 +271,9 @@ pub fn run() {
             commands::wallpaper::delete_wallpaper,
         ])
         .setup(move |app| {
+            // 注入 AppHandle 供 auto_save 等路径广播事件
+            app.state::<AppState>().set_app_handle(app.handle().clone());
+
             // 系统锁屏/睡眠时自动锁定（Windows：WTS 会话通知 + 电源广播）
             crate::system_events::spawn_system_lock_watcher(app.handle().clone());
 

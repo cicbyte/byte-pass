@@ -14,7 +14,8 @@
  *   color-mix(var(--bg-xxx), transparent var(--wp-panel-alpha,0%)) + backdrop-filter
  *   自行做面板级毛玻璃半透明（变量由 wallpaper store apply 注入）。
  */
-import { onMounted } from "vue";
+import { onMounted, ref } from "vue";
+import { listen } from "@tauri-apps/api/event";
 import { useLayoutStore } from "@/stores/layout";
 import { useThemeStore } from "@/stores/theme";
 import { useWallpaperStore } from "@/stores/wallpaper";
@@ -26,8 +27,18 @@ const layout = useLayoutStore();
 const themeStore = useThemeStore();
 const wallpaper = useWallpaperStore();
 
+/** 保存失败横幅：后端 auto_save 失败广播 save:status{ok:false}，
+ *  改动仅存内存，锁定/退出即丢——必须让用户看见；下次保存成功自动消除 */
+const saveError = ref("");
 onMounted(() => {
   wallpaper.init();
+  listen<{ ok: boolean; error?: string }>("save:status", (event) => {
+    if (event.payload && event.payload.ok === false) {
+      saveError.value = event.payload.error || "未知错误";
+    } else {
+      saveError.value = "";
+    }
+  });
 });
 </script>
 
@@ -46,6 +57,9 @@ onMounted(() => {
     <Sidebar />
     <div class="app-right">
       <Navbar />
+      <div v-if="saveError" class="save-error-banner" role="alert">
+        ⚠ 保存失败：{{ saveError }} —— 改动暂存于内存，锁定或退出后将丢失。请检查磁盘/文件占用后重试（重新编辑任意条目即可触发保存）。
+      </div>
       <MainContent />
       <div class="global-footer">
         <div class="status-bar">
@@ -91,6 +105,15 @@ onMounted(() => {
 }
 .wp-mask {
   z-index: 1;
+}
+.save-error-banner {
+  flex-shrink: 0;
+  padding: 8px var(--spacing-lg);
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  user-select: text;
 }
 .app-right {
   position: relative;

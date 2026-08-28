@@ -14,6 +14,7 @@ import { getEntries, getTotp, copyToClipboard } from "@/api/vault";
 import type { Entry } from "@/api/vault";
 import { message } from "ant-design-vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import { useEntriesChanged } from "@/composables/useEntriesChanged";
 
 const entries = ref<Entry[]>([]);
 const loading = ref(false);
@@ -21,6 +22,8 @@ const codes = ref<Map<string, { code: string; remaining: number }>>(new Map());
 const copiedId = ref<string | null>(null);
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
+
+useEntriesChanged(loadEntries);
 
 onMounted(async () => {
   await loadEntries();

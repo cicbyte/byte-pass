@@ -13,6 +13,7 @@ import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 import EntryDetailDrawer from "@/components/entry/EntryDetailDrawer.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import { useEntriesChanged } from "@/composables/useEntriesChanged";
 
 const layout = useLayoutStore();
 
@@ -20,6 +21,8 @@ const entries = ref<Entry[]>([]);
 const searchQuery = ref("");
 const loading = ref(false);
 const selectedEntryId = ref<string | null>(null);
+
+useEntriesChanged(loadEntries);
 
 onMounted(async () => {
   layout.setStatusItems([{ key: "view", text: "归档" }]);

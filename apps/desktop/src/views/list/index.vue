@@ -31,6 +31,7 @@ import EmptyState from "@/components/common/EmptyState.vue";
 import ContextMenu from "@/components/common/ContextMenu.vue";
 import PasswordInput from "@/components/common/PasswordInput.vue";
 import type { ContextMenuItem } from "@/components/common/ContextMenu.vue";
+import { useEntriesChanged } from "@/composables/useEntriesChanged";
 
 const layout = useLayoutStore();
 const route = useRoute();
@@ -64,6 +65,8 @@ const newEntry = ref<EntryInput>({
   category: "",
   tags: [],
 });
+
+useEntriesChanged(loadEntries);
 
 onMounted(async () => {
   layout.setStatusItems([{ key: "view", text: "密码列表" }]);

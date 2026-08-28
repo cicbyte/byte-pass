@@ -65,9 +65,15 @@ impl<T: Serialize> ApiResponse<T> {
     }
 }
 
-/// 将当前内存中的 vault 数据保存到磁盘
+/// 将当前内存中的 vault 数据保存到磁盘。
+///
+/// 事件（广播到所有窗口）：
+/// - 成功：`entries:changed` —— 各视图重拉列表（跨窗口刷新，如 quick-add 落库后主窗口更新）
+/// - 失败：`save:status {ok:false}` —— 主窗口显示持久红色横幅，防止改动静默丢失
+/// - 成功：`save:status {ok:true}` —— 清除已有横幅（静默，不弹提示）
 pub(crate) fn auto_save(state: &crate::state::AppState) {
     use byte_pass_core::vault;
+    use tauri::Emitter;
     if let Ok(v) = state.vault.lock() {
         if !v.is_locked {
             if let Some(ref key) = v.master_key {
@@ -76,8 +82,21 @@ pub(crate) fn auto_save(state: &crate::state::AppState) {
                     categories: v.categories.clone(),
                     tags: v.tags.clone(),
                 };
-                if let Err(e) = vault::save_vault(&v.vault_name, &data, key) {
-                    eprintln!("自动保存失败: {}", e);
+                let result = vault::save_vault(&v.vault_name, &data, key);
+                if let Some(app) = state.app_handle.get() {
+                    match result {
+                        Ok(()) => {
+                            let _ = app.emit("entries:changed", ());
+                            let _ = app.emit("save:status", serde_json::json!({ "ok": true }));
+                        }
+                        Err(e) => {
+                            eprintln!("自动保存失败: {}", e);
+                            let _ = app.emit(
+                                "save:status",
+                                serde_json::json!({ "ok": false, "error": e.to_string() }),
+                            );
+                        }
+                    }
                 }
             }
         }
