@@ -22,7 +22,10 @@
 - 🔐 **零知识架构** — 没有云端，没有后门，没有数据外泄风险
 - 🖥️ **三端覆盖** — 桌面 GUI / 命令行 CLI / 终端 TUI
 - 🏦 **多保险库** — 按场景隔离密码（个人、工作、家庭）
-- 🔑 **TOTP 双因素** — 内置验证码生成，无需额外 Authenticator
+- 🔑 **TOTP 双因素** — 内置验证码生成（Base32 / otpauth:// URI），无需额外 Authenticator
+- 🫆 **Windows Hello** — 指纹 / 人脸 / PIN 快速解锁，免输主密码（Windows）
+- ♻️ **回收站** — 条目软删除，误删可恢复
+- 🔒 **自动锁定** — 闲置超时 + 系统锁屏/睡眠联动
 - 🎨 **主题系统** — 深色/浅色/自定义主题 + 壁纸 + 动画
 
 ---
@@ -87,6 +90,7 @@ bp shell
 personal> list
 personal> get GitHub
 personal> copy GitHub pass
+personal> trash
 personal> exit
 ```
 
@@ -105,12 +109,13 @@ bp tui --vault personal
 
 ### 密码管理
 - 条目 CRUD（标题、用户名、密码、URL、备注、分类、标签）
+- 回收站（软删除、恢复、彻底删除、一键清空）
 - 收藏夹 / 归档管理
 - 分类 + 标签双维度组织
 - 全文搜索（标题、用户名、URL、备注、标签）
 - 密码生成器（自定义长度、字符集、排除易混淆字符）
 - 口令短语生成（1024 词表，可配置词数和分隔符）
-- TOTP 双因素验证码生成
+- TOTP 双因素验证码生成（Base32 / otpauth:// URI，支持 SHA256/SHA512、8 位、自定义周期）
 - QR 码生成（方便手机扫码）
 - 右键上下文菜单（复制、编辑、归档、删除）
 
@@ -118,18 +123,22 @@ bp tui --vault personal
 - Argon2id 密钥派生（64 MiB 内存）
 - XChaCha20-Poly1305 端到端加密
 - 内存密钥自动清零（Zeroizing）
-- 自动锁定（可配置空闲时间）
+- 自动锁定（可配置空闲时间；CLI Shell / TUI 同样支持）
+- 系统锁屏 / 睡眠联动自动锁定（Windows）
+- Windows Hello 快速解锁（指纹 / 人脸 / PIN，主密钥经 DPAPI 封存）
 - 密码强度指示器
 - HIBP 泄露检查（Have I Been Pwned）
 - 安全删除（覆盖后删除）
 
 ### 数据
-- JSON / CSV 导出
-- JSON / CSV 导入（带预览确认）
+- JSON / CSV 导出（CSV 含公式注入转义）
+- 加密 JSON 导出（独立盐 + 新 nonce，可再次导入恢复）
+- JSON / CSV / 加密 JSON 导入（带预览确认，加密文件自动提示密码）
 - .bps 保险库文件导入
 - 保险库密码修改
 
 ### 界面
+- 工具箱（卡片式工具集合，弹框即用即走）
 - 卡片 / 列表双视图切换
 - 深色 / 浅色主题
 - 自定义壁纸系统

@@ -22,7 +22,10 @@ Your passwords **never leave your device**. byte-pass uses Argon2id key derivati
 - 🔐 **Zero-knowledge** — No cloud, no backdoors, no data leaks
 - 🖥️ **Three endpoints** — Desktop GUI / CLI / Terminal TUI
 - 🏦 **Multi-vault** — Isolate passwords by context (personal, work, family)
-- 🔑 **TOTP 2FA** — Built-in authenticator code generation
+- 🔑 **TOTP 2FA** — Built-in authenticator (Base32 / otpauth:// URI)
+- 🫆 **Windows Hello** — Unlock with fingerprint / face / PIN (Windows)
+- ♻️ **Trash** — Soft-delete with restore
+- 🔒 **Auto-lock** — Idle timeout + system lock/sleep detection
 - 🎨 **Theme system** — Dark/light themes + wallpaper + animations
 
 ---
@@ -78,6 +81,7 @@ bp shell
 personal> list
 personal> get GitHub
 personal> copy GitHub pass
+personal> trash
 personal> exit
 ```
 
@@ -95,12 +99,13 @@ Keys: `←→` switch panels · `j/k` navigate · `c` copy password · `f` favor
 
 ### Password Management
 - Entry CRUD (title, username, password, URL, notes, categories, tags)
+- Trash (soft delete, restore, purge, empty)
 - Favorites / Archive management
 - Category + tag dual-axis organization
 - Full-text search (title, username, URL, notes, tags)
 - Password generator (custom length, charset, exclude ambiguous chars)
 - Passphrase generation (1024-word dictionary, configurable word count & separator)
-- TOTP two-factor code generation
+- TOTP two-factor codes (Base32 / otpauth:// URI; SHA256/SHA512, 8-digit, custom period)
 - QR code generation
 - Right-click context menu
 
@@ -108,18 +113,22 @@ Keys: `←→` switch panels · `j/k` navigate · `c` copy password · `f` favor
 - Argon2id key derivation (64 MiB memory)
 - XChaCha20-Poly1305 encryption
 - Automatic memory key zeroing (Zeroizing)
-- Auto-lock (configurable idle timeout)
+- Auto-lock (configurable idle timeout; also in CLI shell / TUI)
+- Lock on system lock/sleep (Windows)
+- Windows Hello quick unlock (fingerprint / face / PIN, DPAPI-sealed key)
 - Password strength indicator
 - HIBP leak check (Have I Been Pwned)
 - Secure deletion (overwrite then delete)
 
 ### Data
-- JSON / CSV export
-- JSON / CSV import (with preview confirmation)
+- JSON / CSV export (CSV formula-injection escaped)
+- Encrypted JSON export (fresh salt + nonce, re-importable)
+- JSON / CSV / encrypted JSON import (with preview; password prompt for encrypted files)
 - .bps vault file import
 - Vault password change
 
 ### UI
+- Toolbox (card grid, tools open in dialogs)
 - Card / list dual view toggle
 - Dark / light theme
 - Custom wallpaper system
