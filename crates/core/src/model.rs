@@ -20,6 +20,12 @@ pub struct Entry {
     pub favorite: bool,
     #[serde(default)]
     pub archived: bool,
+    /// 回收站（软删除）标记：true 时不出现在正常列表/搜索/收藏中
+    #[serde(default)]
+    pub deleted: bool,
+    /// 进入回收站的时间（软删除标记为 true 时有值）
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: i64,
 }

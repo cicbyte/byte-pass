@@ -45,6 +45,7 @@ mod tests {
                 url: "https://github.com".to_string(), note: "".to_string(),
                 totp_secret: "".to_string(), category: "开发".to_string(),
                 tags: vec![], favorite: false, archived: false,
+                deleted: false, deleted_at: None,
                 created_at: 0, updated_at: 0,
             },
             Entry {
@@ -53,6 +54,7 @@ mod tests {
                 url: "https://gmail.com".to_string(), note: "".to_string(),
                 totp_secret: "".to_string(), category: "邮箱".to_string(),
                 tags: vec![], favorite: false, archived: false,
+                deleted: false, deleted_at: None,
                 created_at: 0, updated_at: 0,
             },
         ];

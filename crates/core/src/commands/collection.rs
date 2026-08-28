@@ -12,7 +12,7 @@ pub fn toggle_favorite(entries: &mut [Entry], id: &str) -> Result<bool> {
 }
 
 pub fn get_favorites(entries: &[Entry]) -> Vec<Entry> {
-    entries.iter().filter(|e| e.favorite).cloned().collect()
+    entries.iter().filter(|e| e.favorite && !e.deleted).cloned().collect()
 }
 
 pub fn toggle_archive(entries: &mut [Entry], id: &str) -> Result<bool> {
@@ -24,5 +24,5 @@ pub fn toggle_archive(entries: &mut [Entry], id: &str) -> Result<bool> {
 }
 
 pub fn get_archived(entries: &[Entry]) -> Vec<Entry> {
-    entries.iter().filter(|e| e.archived).cloned().collect()
+    entries.iter().filter(|e| e.archived && !e.deleted).cloned().collect()
 }
