@@ -87,7 +87,7 @@ pub fn update_entry(
     }
 }
 
-/// 删除条目
+/// 删除条目（软删除，移入回收站）
 #[tauri::command]
 pub fn delete_entry(
     state: tauri::State<'_, crate::state::AppState>,
@@ -105,4 +105,71 @@ pub fn delete_entry(
         }
         Err(e) => ApiResponse::err(e.to_string()),
     }
+}
+
+/// 回收站列表（按删除时间倒序）
+#[tauri::command]
+pub fn get_trash(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<Vec<model::Entry>> {
+    let vault = lock_vault!(state);
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    ApiResponse::ok(commands::list_trash(&vault.entries))
+}
+
+/// 从回收站恢复条目
+#[tauri::command]
+pub fn restore_entry(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+) -> ApiResponse<()> {
+    let mut vault = lock_vault!(state);
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    match commands::restore_entry(&mut vault.entries, &id) {
+        Ok(_) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(())
+        }
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 彻底删除条目（不可恢复）
+#[tauri::command]
+pub fn purge_entry(
+    state: tauri::State<'_, crate::state::AppState>,
+    id: String,
+) -> ApiResponse<()> {
+    let mut vault = lock_vault!(state);
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    match commands::purge_entry(&mut vault.entries, &id) {
+        Ok(_) => {
+            drop(vault);
+            auto_save(&state);
+            ApiResponse::ok(())
+        }
+        Err(e) => ApiResponse::err(e.to_string()),
+    }
+}
+
+/// 清空回收站（返回清除数量）
+#[tauri::command]
+pub fn empty_trash(
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<usize> {
+    let mut vault = lock_vault!(state);
+    if vault.is_locked {
+        return ApiResponse::err("vault 已锁定");
+    }
+    let removed = commands::empty_trash(&mut vault.entries);
+    drop(vault);
+    auto_save(&state);
+    ApiResponse::ok(removed)
 }

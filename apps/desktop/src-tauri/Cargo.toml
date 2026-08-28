@@ -27,6 +27,7 @@ thiserror = { workspace = true }
 zeroize = "1"
 
 # Windows Hello 快速解锁（UserConsentVerifier 弹窗 + DPAPI 封存主密钥）
+# + 系统锁屏/睡眠联动（message-only 窗口监听 WTS/电源消息）
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
     "Foundation",
@@ -34,6 +35,9 @@ windows = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",
     "Win32_System_Memory",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [features]

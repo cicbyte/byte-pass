@@ -7,6 +7,7 @@
 mod biometric;
 mod commands;
 mod state;
+mod system_events;
 
 use crate::state::AppState;
 use tauri::menu::{Menu, MenuItem};
@@ -230,6 +231,11 @@ pub fn run() {
             commands::entry::create_entry,
             commands::entry::update_entry,
             commands::entry::delete_entry,
+            // 回收站
+            commands::entry::get_trash,
+            commands::entry::restore_entry,
+            commands::entry::purge_entry,
+            commands::entry::empty_trash,
             // 分类
             commands::category::get_categories,
             commands::category::create_category,
@@ -265,6 +271,9 @@ pub fn run() {
             commands::wallpaper::delete_wallpaper,
         ])
         .setup(move |app| {
+            // 系统锁屏/睡眠时自动锁定（Windows：WTS 会话通知 + 电源广播）
+            crate::system_events::spawn_system_lock_watcher(app.handle().clone());
+
             // 逐个注册全局快捷键：单个被其他应用占用只警告，不让应用崩溃
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
             let shortcut_defs = [
