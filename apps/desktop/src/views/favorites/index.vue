@@ -156,6 +156,8 @@ async function handleCopyPassword(entry: Entry) {
   padding: var(--spacing-xl);
   height: 100%;
   overflow-y: auto;
+  /* 与设置页一致的半透明面板底：标题/卡片/空状态统一承托，壁纸隐现 */
+  background: var(--bg-surface);
 }
 
 .page-header {
