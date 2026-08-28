@@ -173,7 +173,7 @@ function handleDelete() {
   if (!props.entryId) return;
   Modal.confirm({
     title: "确认删除",
-    content: "确定要删除这个条目吗？此操作不可恢复。",
+    content: "条目将移入回收站，可随时在回收站中恢复。",
     okText: "删除",
     okType: "danger",
     cancelText: "取消",
@@ -181,7 +181,7 @@ function handleDelete() {
       try {
         const result = await deleteEntry(props.entryId!);
         if (result.success) {
-          message.success("已删除");
+          message.success("已移入回收站");
           emit("deleted");
           onClose();
         } else {
@@ -362,7 +362,7 @@ function removeTag(tag: string) {
         </a-form-item>
 
         <a-form-item label="TOTP Secret">
-          <a-input v-model:value="form.totp_secret" placeholder="Base32 格式" size="large" />
+          <a-input v-model:value="form.totp_secret" placeholder="Base32 或 otpauth:// URI" size="large" />
         </a-form-item>
 
         <!-- TOTP 显示 -->

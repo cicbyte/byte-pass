@@ -8,6 +8,7 @@ import { useVaultStore } from "@/stores/vault";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import Unlock from "@/views/unlock/index.vue";
 import { api } from "@/api";
+import { invoke } from "@tauri-apps/api/core";
 
 const themeStore = useThemeStore();
 const vaultStore = useVaultStore();
@@ -16,6 +17,18 @@ const isUnlocked = computed(() => vaultStore.isUnlocked);
 
 // 启动时检查全局快捷键注册情况，冲突时告知用户（打包版没有 stderr 可看）
 onMounted(async () => {
+  // 锁定状态以后端为准：应用被强杀后 WebView2 可能恢复出残留的"已解锁"UI，
+  // 而后端（新进程）实际处于锁定态——此处一次性纠偏，避免显示可交互的假解锁界面
+  try {
+    const locked: boolean = await invoke("is_vault_locked");
+    if (locked && vaultStore.isUnlocked) {
+      console.warn("[byte-pass] 检测到 UI 与后端锁定状态不一致（可能是异常恢复），已重置为锁定");
+      vaultStore.lock();
+    }
+  } catch (e) {
+    console.error("同步锁定状态失败:", e);
+  }
+
   try {
     const warnings = await api.shortcutWarnings();
     if (warnings.length > 0) {

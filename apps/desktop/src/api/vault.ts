@@ -21,6 +21,9 @@ export interface Entry {
   tags: string[];
   favorite: boolean;
   archived: boolean;
+  /** 回收站标记（旧数据可能缺省） */
+  deleted?: boolean;
+  deleted_at?: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -480,8 +483,7 @@ export async function getFavorites(): Promise<{ entries: Entry[] }> {
 /**
  * 切换条目归档状态
  */
-export async function toggleArchive(
-  id: string
+export async function toggleArchive(  id: string
 ): Promise<{ success: boolean; archived?: boolean; error?: string }> {
   const res: ApiResponse<boolean> = await invoke("toggle_archive", { id });
   return { success: res.success, archived: res.data, error: res.error };
@@ -528,4 +530,42 @@ export async function importEntries(
 ): Promise<{ success: boolean; count?: number; error?: string }> {
   const res: ApiResponse<number> = await invoke("import_entries", { path, password });
   return { success: res.success, count: res.data, error: res.error };
+}
+
+// ===== 回收站 =====
+
+/**
+ * 回收站列表（按删除时间倒序）
+ */
+export async function getTrash(): Promise<Entry[]> {
+  const res: ApiResponse<Entry[]> = await invoke("get_trash");
+  return res.data ?? [];
+}
+
+/**
+ * 从回收站恢复条目
+ */
+export async function restoreEntry(
+  id: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("restore_entry", { id });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 彻底删除条目（不可恢复）
+ */
+export async function purgeEntry(
+  id: string
+): Promise<{ success: boolean; error?: string }> {
+  const res: ApiResponse<null> = await invoke("purge_entry", { id });
+  return { success: res.success, error: res.error };
+}
+
+/**
+ * 清空回收站（返回清除数量）
+ */
+export async function emptyTrash(): Promise<{ count: number; success: boolean; error?: string }> {
+  const res: ApiResponse<number> = await invoke("empty_trash");
+  return { count: res.data ?? 0, success: res.success, error: res.error };
 }

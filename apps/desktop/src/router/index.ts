@@ -47,6 +47,12 @@ const routes = [
   },
   // ===== 工具箱（密码组下的单页面，工具以弹框打开） =====
   {
+    path: "/trash",
+    name: "trash",
+    component: () => import("@/views/trash/index.vue"),
+    meta: { title: "回收站", group: "密码", fullsize: true },
+  },
+  {
     path: "/tools",
     name: "tools",
     component: () => import("@/views/tools/index.vue"),

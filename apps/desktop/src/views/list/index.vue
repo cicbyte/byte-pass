@@ -246,7 +246,7 @@ async function handleContextMenu(event: MouseEvent, entry: Entry) {
     case "delete":
       Modal.confirm({
         title: "删除条目",
-        content: `确定要删除「${entry.title}」吗？`,
+        content: `「${entry.title}」将移入回收站，可随时恢复。`,
         okText: "删除", okType: "danger", cancelText: "取消",
         onOk: async () => {
           const res = await deleteEntry(entry.id);
