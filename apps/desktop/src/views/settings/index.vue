@@ -95,7 +95,8 @@ onMounted(() => {
   display: flex;
   height: 100%;
   overflow: hidden;
-  background: var(--bg-base);
+  /* 同密码页：容器透明，底色不连片，由面板承担 */
+  background: transparent;
 }
 
 /* 左侧分组菜单 */
@@ -108,6 +109,8 @@ onMounted(() => {
   padding: var(--spacing-sm);
   user-select: none;
   flex-shrink: 0;
+  /* 主导航列文字密集：用与主侧栏同密度的半透明面板（--bg-surface），
+     与右侧 .pane 的实面板形成两级层次 */
   background: var(--bg-surface);
 }
 .sider-title {
@@ -164,7 +167,8 @@ onMounted(() => {
   min-height: 0;
   overflow-y: auto;
   padding: var(--spacing-lg) var(--spacing-xl);
-  background: var(--bg-base);
+  /* 与左侧菜单列一致的面板底，分区靠边框分隔 */
+  background: var(--bg-surface);
 }
 .settings-content::-webkit-scrollbar {
   width: 8px;
@@ -175,7 +179,7 @@ onMounted(() => {
 }
 
 .pane {
-  /* 占满内容区宽度 */
+  /* 占满内容区宽度；底色由 .settings-content 统一承担 */
 }
 /* 外观面板：撑满内容区，让自定义编辑器（可视化/JSON）flex 撑满剩余空间 */
 .pane.pane-appearance {
