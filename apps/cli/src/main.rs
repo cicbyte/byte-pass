@@ -50,8 +50,15 @@ enum Commands {
         /// 条目 ID 或标题
         query: String,
     },
-    /// 删除条目
+    /// 删除条目（移入回收站）
     Rm {
+        /// 条目 ID 或标题
+        query: String,
+    },
+    /// 查看回收站
+    Trash,
+    /// 从回收站恢复条目
+    Restore {
         /// 条目 ID 或标题
         query: String,
     },
@@ -226,13 +233,19 @@ fn read_password_with_confirm() -> std::io::Result<String> {
 }
 
 fn find_entry<'a>(entries: &'a [model::Entry], query: &str) -> &'a model::Entry {
-    if let Some(e) = entries.iter().find(|e| e.id == query) {
+    find_entry_in(entries, query, false)
+}
+
+/// include_deleted: 回收站相关命令（restore）需要命中已删条目
+fn find_entry_in<'a>(entries: &'a [model::Entry], query: &str, include_deleted: bool) -> &'a model::Entry {
+    let visible = |e: &&model::Entry| include_deleted || !e.deleted;
+    if let Some(e) = entries.iter().find(|e| e.id == query && visible(e)) {
         return e;
     }
     let query_lower = query.to_lowercase();
     let matches: Vec<_> = entries
         .iter()
-        .filter(|e| e.title.to_lowercase().contains(&query_lower))
+        .filter(|e| visible(e) && e.title.to_lowercase().contains(&query_lower))
         .collect();
     match matches.len() {
         0 => {
@@ -387,6 +400,8 @@ fn main() {
         Commands::Add => cmd_add(&vault_name),
         Commands::Edit { query } => cmd_edit(&vault_name, &query),
         Commands::Rm { query } => cmd_rm(&vault_name, &query),
+        Commands::Trash => cmd_trash(&vault_name),
+        Commands::Restore { query } => cmd_restore(&vault_name, &query),
         Commands::Gen {
             len, no_symbols, no_ambig, passphrase, words, separator,
         } => cmd_gen(len, no_symbols, no_ambig, passphrase, words, &separator),
@@ -541,7 +556,7 @@ fn cmd_rm(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::e
     let (mut data, key, vname) = unlock(&name);
     let entry = find_entry(&data.entries, query);
 
-    let confirm = read_confirm(&format!("确定删除「{}」? (y/n)", entry.title));
+    let confirm = read_confirm(&format!("将「{}」移入回收站? (y/n)", entry.title));
     if !confirm {
         println!("已取消");
         return Ok(());
@@ -550,7 +565,45 @@ fn cmd_rm(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::e
     let id = entry.id.clone();
     commands::delete_entry(&mut data.entries, &id)?;
     save(&vname, &data, &key);
-    println!("✓ 条目已删除");
+    println!("✓ 已移入回收站（bp trash 查看 / bp restore 恢复）");
+    Ok(())
+}
+
+fn cmd_trash(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (data, _key, _vname) = unlock(&name);
+
+    let trashed = commands::list_trash(&data.entries);
+    if trashed.is_empty() {
+        println!("回收站为空");
+        return Ok(());
+    }
+    println!("回收站（{} 条，删除时间倒序）：", trashed.len());
+    for (i, e) in trashed.iter().enumerate() {
+        let when = e
+            .deleted_at
+            .map(|ts| chrono::DateTime::from_timestamp(ts, 0)
+                .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default())
+            .unwrap_or_else(|| "-".to_string());
+        println!("{:<4} {:<24} {:<10} {}", i + 1, truncate(&e.title, 22), &e.id[..8.min(e.id.len())], when);
+    }
+    println!("
+恢复: bp restore <标题>   （彻底删除请在桌面端回收站页面操作）");
+    Ok(())
+}
+
+fn cmd_restore(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let name = resolve_vault_name(vault_name);
+    let (mut data, key, vname) = unlock(&name);
+    let (id, title) = {
+        let entry = find_entry_in(&data.entries, query, true);
+        (entry.id.clone(), entry.title.clone())
+    };
+
+    commands::restore_entry(&mut data.entries, &id)?;
+    save(&vname, &data, &key);
+    println!("✓ 已恢复「{}」", title);
     Ok(())
 }
 

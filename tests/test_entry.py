@@ -103,7 +103,19 @@ class TestEntryDelete:
             inputs=[populated_vault["password"], "y"],
         )
         assert result.returncode == 0
-        assert "已删除" in result.stdout
+        # 软删除语义：移入回收站，常规列表不再显示
+        assert "已移入回收站" in result.stdout
+        listed = bp_run(
+            ["list", "--vault", populated_vault["vault_name"]],
+            inputs=[populated_vault["password"]],
+        )
+        assert "npm" not in listed.stdout
+        # 回收站可见且可恢复
+        trashed = bp_run(
+            ["trash", "--vault", populated_vault["vault_name"]],
+            inputs=[populated_vault["password"]],
+        )
+        assert "npm" in trashed.stdout
 
 
 @pytest.mark.entry
