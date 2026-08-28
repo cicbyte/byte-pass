@@ -408,6 +408,7 @@ mod tests {
             tags: vec!["=tag".into()],
             favorite: false,
             archived: false,
+            deleted: false, deleted_at: None,
             created_at: 0,
             updated_at: 0,
         }]
