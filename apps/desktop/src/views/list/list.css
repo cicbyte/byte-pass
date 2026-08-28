@@ -14,7 +14,8 @@
   border-right: 1px solid var(--border-light);
   user-select: none;
   flex-shrink: 0;
-  background: var(--bg-surface);
+  /* 透明融入壁纸背景，层次由菜单项/分隔线承担 */
+  background: transparent;
 }
 
 .sider-header {
@@ -103,7 +104,8 @@
 .content-header {
   padding: var(--spacing-md) var(--spacing-lg);
   border-bottom: 1px solid var(--border-light);
-  background: var(--bg-surface);
+  /* 透明融入，搜索框/切换按钮自带底色 */
+  background: transparent;
   display: flex;
   align-items: center;
   gap: 12px;

@@ -31,7 +31,9 @@ const { onEnter, onLeave } = useRouteTransition();
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-content);
+  /* 不铺底色：壁纸直达内容区，由各页面的面板（--bg-surface/elevated 半透明）
+     承载内容；铺整层底会把壁纸压得透不出来 */
+  background: transparent;
 }
 .content-wrapper {
   flex: 1;
