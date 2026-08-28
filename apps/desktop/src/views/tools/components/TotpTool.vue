@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * TOTP 验证码中心
+ * TOTP 验证码中心（工具弹框内容）
  *
  * 展示所有含 TOTP 的条目，实时刷新验证码，一键复制。
  */
-import { ref, computed, onMounted, onBeforeUnmount } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
 import {
   CopyOutlined,
   CheckOutlined,
@@ -12,11 +12,9 @@ import {
 } from "@ant-design/icons-vue";
 import { getEntries, getTotp, copyToClipboard } from "@/api/vault";
 import type { Entry } from "@/api/vault";
-import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 
-const layout = useLayoutStore();
 const entries = ref<Entry[]>([]);
 const loading = ref(false);
 const codes = ref<Map<string, { code: string; remaining: number }>>(new Map());
@@ -25,7 +23,6 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
 onMounted(async () => {
-  layout.setStatusItems([{ key: "view", text: "TOTP 验证码" }]);
   await loadEntries();
   refreshCodes();
   refreshTimer = setInterval(refreshCodes, 1000);
@@ -86,15 +83,7 @@ function formatTime(seconds: number): string {
 </script>
 
 <template>
-  <div class="totp-page">
-    <div class="page-header">
-      <h2 class="page-title">
-        <SafetyOutlined class="title-icon" />
-        TOTP 验证码
-      </h2>
-      <p class="page-desc">所有已启用两步验证的条目，验证码每 30 秒自动刷新</p>
-    </div>
-
+  <div class="totp-tool">
     <a-spin :spinning="loading">
       <div class="totp-grid" v-if="entries.length > 0">
         <div
@@ -137,41 +126,17 @@ function formatTime(seconds: number): string {
         :icon="SafetyOutlined"
         title="没有 TOTP 条目"
         description="在条目详情中设置 TOTP Secret 后，验证码会在这里显示"
-        variant="page"
+        variant="panel"
+        inline
       />
     </a-spin>
   </div>
 </template>
 
 <style scoped>
-.totp-page {
-  padding: var(--spacing-xl);
-  height: 100%;
+.totp-tool {
+  max-height: 56vh;
   overflow-y: auto;
-}
-
-.page-header {
-  margin-bottom: var(--spacing-xl);
-}
-
-.page-title {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.title-icon {
-  color: var(--color-success);
-}
-
-.page-desc {
-  font-size: 13px;
-  color: var(--text-tertiary);
-  margin: 4px 0 0 0;
 }
 
 .totp-grid {
@@ -301,5 +266,4 @@ function formatTime(seconds: number): string {
 .totp-copy.copied {
   color: var(--color-success);
 }
-
 </style>

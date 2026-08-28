@@ -101,10 +101,11 @@ textarea.ant-input:focus {
 }
 
 /* --- 下拉菜单/右键菜单 --- */
+/* 同弹窗：浮层位于页面内容之上，用不透明 orig 色防壁纸模式透底 */
 .ant-dropdown-menu,
 .ant-select-dropdown,
 .ant-cascader-menu {
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--bg-elevated-orig) !important;
 }
 .ant-dropdown-menu-item,
 .ant-select-item {
@@ -135,9 +136,11 @@ body.asset-preview-open .app-layout {
 }
 
 /* --- 弹窗 Modal --- */
+/* 弹窗悬浮在页面内容之上（而非壁纸层之上），必须用不透明的 orig 色；
+   若用派生的 --bg-card，壁纸半透明模式下底层页面内容会透进弹窗 */
 .ant-modal-content,
 .ant-modal-header {
-  background-color: var(--bg-card) !important;
+  background-color: var(--bg-card-orig) !important;
 }
 .ant-modal-title,
 .ant-modal-close-icon {
@@ -170,7 +173,7 @@ body.asset-preview-open .app-layout {
 
 /* --- 分页/表格/工具提示等 --- */
 .ant-tooltip-inner {
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--bg-elevated-orig) !important;
   color: var(--text-primary) !important;
 }
 .ant-table {

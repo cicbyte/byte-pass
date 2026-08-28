@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 密码生成器（工具页）
+ * 密码生成器（工具弹框内容）
  *
  * 支持密码 / 口令两种模式，1Password 风格布局。
  */
@@ -12,10 +12,7 @@ import {
 } from "@ant-design/icons-vue";
 import { generatePassword, generatePassphrase, copyToClipboard } from "@/api/vault";
 import type { PasswordOptions } from "@/api/vault";
-import { useLayoutStore } from "@/stores/layout";
 import { message } from "ant-design-vue";
-
-const layout = useLayoutStore();
 
 const password = ref("");
 const generating = ref(false);
@@ -44,7 +41,6 @@ const charsets = [
 ];
 
 onMounted(() => {
-  layout.setStatusItems([{ key: "view", text: "密码生成器" }]);
   doGenerate();
 });
 
@@ -110,82 +106,80 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 </script>
 
 <template>
-  <div class="gen-page">
-    <div class="gen-container">
-      <!-- 模式切换 -->
-      <div class="gen-tabs">
-        <button class="gen-tab" :class="{ active: mode === 'password' }" @click="mode = 'password'; doGenerate()">密码</button>
-        <button class="gen-tab" :class="{ active: mode === 'passphrase' }" @click="mode = 'passphrase'; doGenerate()">口令</button>
-      </div>
+  <div class="gen-container">
+    <!-- 模式切换 -->
+    <div class="gen-tabs">
+      <button class="gen-tab" :class="{ active: mode === 'password' }" @click="mode = 'password'; doGenerate()">密码</button>
+      <button class="gen-tab" :class="{ active: mode === 'passphrase' }" @click="mode = 'passphrase'; doGenerate()">口令</button>
+    </div>
 
-      <!-- 密码展示 -->
-      <div class="gen-display">
-        <div class="gen-pw" :class="{ empty: !password }">
-          <span v-if="generating" class="gen-placeholder">生成中...</span>
-          <span v-else>{{ password }}</span>
+    <!-- 密码展示 -->
+    <div class="gen-display">
+      <div class="gen-pw" :class="{ empty: !password }">
+        <span v-if="generating" class="gen-placeholder">生成中...</span>
+        <span v-else>{{ password }}</span>
+      </div>
+      <div class="gen-ops">
+        <button class="gen-btn" :class="{ copied }" @click="handleCopy" :disabled="!password" title="复制">
+          <CheckOutlined v-if="copied" /><CopyOutlined v-else />
+        </button>
+        <button class="gen-btn" @click="doGenerate" :disabled="generating" title="刷新">
+          <ReloadOutlined :spin="generating" />
+        </button>
+      </div>
+    </div>
+
+    <!-- 强度条 -->
+    <div class="gen-strength" v-if="strength">
+      <div class="gen-bar"><div class="gen-fill" :class="strength.cls" :style="{ width: strength.pct + '%' }" /></div>
+      <span class="gen-label" :class="strength.cls">{{ strength.text }}</span>
+    </div>
+
+    <!-- 选项 -->
+    <div class="gen-opts">
+      <template v-if="mode === 'password'">
+        <div class="opt-row">
+          <span class="opt-label">长度</span>
+          <a-slider v-model:value="options.length" :min="8" :max="64" class="opt-slider" />
+          <span class="opt-val">{{ options.length }}</span>
         </div>
-        <div class="gen-ops">
-          <button class="gen-btn" :class="{ copied }" @click="handleCopy" :disabled="!password" title="复制">
-            <CheckOutlined v-if="copied" /><CopyOutlined v-else />
-          </button>
-          <button class="gen-btn" @click="doGenerate" :disabled="generating" title="刷新">
-            <ReloadOutlined :spin="generating" />
-          </button>
+        <div class="opt-row">
+          <span class="opt-label">包含</span>
+          <div class="opt-chips">
+            <button
+              v-for="cs in charsets" :key="cs.key"
+              class="opt-chip" :class="{ active: options[cs.key] }"
+              @click="toggleCharset(cs.key)"
+            >
+              <span class="chip-label">{{ cs.label }}</span>
+              <span class="chip-sample">{{ cs.sample }}</span>
+            </button>
+          </div>
         </div>
-      </div>
-
-      <!-- 强度条 -->
-      <div class="gen-strength" v-if="strength">
-        <div class="gen-bar"><div class="gen-fill" :class="strength.cls" :style="{ width: strength.pct + '%' }" /></div>
-        <span class="gen-label" :class="strength.cls">{{ strength.text }}</span>
-      </div>
-
-      <!-- 选项 -->
-      <div class="gen-opts">
-        <template v-if="mode === 'password'">
-          <div class="opt-row">
-            <span class="opt-label">长度</span>
-            <a-slider v-model:value="options.length" :min="8" :max="64" class="opt-slider" />
-            <span class="opt-val">{{ options.length }}</span>
-          </div>
-          <div class="opt-row">
-            <span class="opt-label">包含</span>
-            <div class="opt-chips">
-              <button
-                v-for="cs in charsets" :key="cs.key"
-                class="opt-chip" :class="{ active: options[cs.key] }"
-                @click="toggleCharset(cs.key)"
-              >
-                <span class="chip-label">{{ cs.label }}</span>
-                <span class="chip-sample">{{ cs.sample }}</span>
-              </button>
-            </div>
-          </div>
-        </template>
-        <template v-else>
-          <div class="opt-row">
-            <span class="opt-label">词数</span>
-            <a-slider v-model:value="wordCount" :min="3" :max="8" class="opt-slider" />
-            <span class="opt-val">{{ wordCount }}</span>
-          </div>
-          <div class="opt-row">
-            <span class="opt-label">分隔符</span>
-            <a-radio-group v-model:value="separator" size="small">
-              <a-radio-button value="-">连字符 -</a-radio-button>
-              <a-radio-button value=".">句号 .</a-radio-button>
-              <a-radio-button value="_">下划线 _</a-radio-button>
-              <a-radio-button value=" ">空格</a-radio-button>
-            </a-radio-group>
-          </div>
-        </template>
-      </div>
+      </template>
+      <template v-else>
+        <div class="opt-row">
+          <span class="opt-label">词数</span>
+          <a-slider v-model:value="wordCount" :min="3" :max="8" class="opt-slider" />
+          <span class="opt-val">{{ wordCount }}</span>
+        </div>
+        <div class="opt-row">
+          <span class="opt-label">分隔符</span>
+          <a-radio-group v-model:value="separator" size="small">
+            <a-radio-button value="-">连字符 -</a-radio-button>
+            <a-radio-button value=".">句号 .</a-radio-button>
+            <a-radio-button value="_">下划线 _</a-radio-button>
+            <a-radio-button value=" ">空格</a-radio-button>
+          </a-radio-group>
+        </div>
+      </template>
     </div>
   </div>
 </template>
 
 <style scoped>
-.gen-page { height: 100%; overflow-y: auto; display: flex; justify-content: center; padding: 48px 24px; }
-.gen-container { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 0; background: var(--bg-elevated); border-radius: 12px; overflow: hidden; border: 1px solid var(--border-base); }
+/* 弹框内嵌面板：撑满弹框宽度，不再自带外层页面留白 */
+.gen-container { width: 100%; display: flex; flex-direction: column; gap: 0; background: var(--bg-elevated); border-radius: 8px; overflow: hidden; border: 1px solid var(--border-light); }
 
 /* tabs */
 .gen-tabs { display: flex; border-bottom: 1px solid var(--border-light); }
@@ -198,10 +192,10 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .gen-tab:hover:not(.active) { color: var(--text-primary); }
 
 /* 展示区 */
-.gen-display { display: flex; align-items: center; gap: 12px; padding: 28px 24px 16px; }
+.gen-display { display: flex; align-items: center; gap: 12px; padding: 24px 20px 14px; }
 .gen-pw {
   flex: 1; min-width: 0;
-  font-family: "JetBrains Mono", monospace; font-size: 20px; font-weight: 600;
+  font-family: "JetBrains Mono", monospace; font-size: 19px; font-weight: 600;
   color: var(--text-primary); word-break: break-all; line-height: 1.5;
   letter-spacing: 0.5px; user-select: all;
 }
@@ -219,7 +213,7 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .gen-btn.copied { color: var(--color-success); border-color: var(--color-success); }
 
 /* 强度条 */
-.gen-strength { display: flex; align-items: center; gap: 8px; padding: 0 24px 16px; }
+.gen-strength { display: flex; align-items: center; gap: 8px; padding: 0 20px 14px; }
 .gen-bar { flex: 1; height: 4px; background: var(--bg-input); border-radius: 2px; overflow: hidden; }
 .gen-fill { height: 100%; border-radius: 2px; transition: width 0.3s, background 0.3s; }
 .gen-fill.s-weak { background: var(--color-danger); }
@@ -233,7 +227,7 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .gen-label.s-vstrong { color: var(--color-primary); }
 
 /* 选项 */
-.gen-opts { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px; border-top: 1px solid var(--border-light); }
+.gen-opts { display: flex; flex-direction: column; gap: 16px; padding: 18px 20px; border-top: 1px solid var(--border-light); }
 .opt-row { display: flex; align-items: center; gap: 12px; }
 .opt-label { font-size: 13px; color: var(--text-secondary); width: 56px; flex-shrink: 0; }
 .opt-slider { flex: 1; }
@@ -242,10 +236,11 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .opt-chip {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 8px 14px; border: 1px solid var(--border-base); border-radius: 8px;
-  background: transparent; cursor: pointer; transition: all 120ms;
+  background: var(--bg-surface); cursor: pointer; transition: all 120ms; min-width: 72px;
 }
-.opt-chip:hover { border-color: var(--text-tertiary); }
+.opt-chip:hover { border-color: var(--color-primary-border); }
 .opt-chip.active { border-color: var(--color-primary); background: var(--color-primary-bg); }
-.chip-label { font-size: 12px; font-weight: 500; color: var(--text-primary); }
-.chip-sample { font-size: 10px; color: var(--text-tertiary); font-family: "JetBrains Mono", monospace; }
+.chip-label { font-size: 12px; color: var(--text-primary); font-weight: 500; }
+.chip-sample { font-size: 11px; color: var(--text-tertiary); font-family: "JetBrains Mono", monospace; }
+.opt-chip:not(.active) .chip-label { color: var(--text-tertiary); }
 </style>

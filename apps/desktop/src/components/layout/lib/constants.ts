@@ -5,7 +5,7 @@
  * icon 为 ant-design 图标组件。labelOf 提供 key→中文标签，
  * groupOf 由 path 反查所属分组（用于折叠态高亮）。
  *
- * 导航：密码列表 ｜ 工具（密码生成器） ｜ 系统（设置）
+ * 导航：密码（列表/收藏/归档/工具箱） ｜ 基础数据 ｜ 系统（设置）
  */
 import type { Component } from "vue";
 import {
@@ -17,6 +17,7 @@ import {
   StarOutlined,
   InboxOutlined,
   SafetyOutlined,
+  ToolOutlined,
 } from "@ant-design/icons-vue";
 
 export interface MenuItem {
@@ -45,7 +46,7 @@ export const menuGroups: MenuGroup[] = [
       { key: "/list", icon: LockOutlined },
       { key: "/favorites", icon: StarOutlined },
       { key: "/archive", icon: InboxOutlined },
-      { key: "/totp", icon: SafetyOutlined },
+      { key: "/tools", icon: ToolOutlined },
     ],
   },
   {
@@ -55,14 +56,6 @@ export const menuGroups: MenuGroup[] = [
     children: [
       { key: "/categories", icon: DatabaseOutlined },
       { key: "/tags", icon: TagsOutlined },
-    ],
-  },
-  {
-    key: "tools",
-    label: "工具",
-    icon: KeyOutlined,
-    children: [
-      { key: "/generator", icon: KeyOutlined },
     ],
   },
   {
@@ -82,8 +75,7 @@ export const labelOf: Record<string, string> = {
   "/archive": "归档",
   "/categories": "分类管理",
   "/tags": "标签管理",
-  "/totp": "TOTP 验证码",
-  "/generator": "密码生成器",
+  "/tools": "工具箱",
   "/settings": "设置",
 };
 

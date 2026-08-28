@@ -45,18 +45,12 @@ const routes = [
     component: () => import("@/views/tags/index.vue"),
     meta: { title: "标签管理", group: "基础数据", fullsize: true },
   },
-  // ===== 工具 =====
+  // ===== 工具箱（密码组下的单页面，工具以弹框打开） =====
   {
-    path: "/totp",
-    name: "totp",
-    component: () => import("@/views/totp/index.vue"),
-    meta: { title: "TOTP", group: "工具", fullsize: true },
-  },
-  {
-    path: "/generator",
-    name: "generator",
-    component: () => import("@/views/generator/index.vue"),
-    meta: { title: "密码生成器", fullsize: true },
+    path: "/tools",
+    name: "tools",
+    component: () => import("@/views/tools/index.vue"),
+    meta: { title: "工具箱", group: "密码", fullsize: true },
   },
   // ===== 设置 =====
   {
