@@ -49,7 +49,8 @@ pub async fn biometric_enable(app: tauri::AppHandle, name: String) -> ApiRespons
             return ApiResponse::err("请先用主密码解锁保险库后再启用".to_string());
         }
         match &v.master_key {
-            Some(k) => k.to_vec(),
+            // Zeroizing 包裹副本，封存后自动清零
+            Some(k) => zeroize::Zeroizing::new(k.to_vec()),
             None => {
                 eprintln!("[byte-pass] 启用快速解锁失败: master_key 不在内存中");
                 return ApiResponse::err("主密钥不在内存中，无法封存".to_string());
@@ -67,7 +68,8 @@ pub async fn biometric_enable(app: tauri::AppHandle, name: String) -> ApiRespons
         );
     }
 
-    let result = tauri::async_runtime::spawn_blocking(move || biometric::seal(&name, &key)).await;
+    let result =
+        tauri::async_runtime::spawn_blocking(move || biometric::seal(&name, key.as_slice())).await;
     match result {
         Ok(Ok(())) => ApiResponse::ok(()),
         Ok(Err(e)) => {

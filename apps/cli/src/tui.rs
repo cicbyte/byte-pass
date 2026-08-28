@@ -232,12 +232,28 @@ pub fn run(
 
     let mut app = App::new(data, master_key, vault_name);
 
+    // 自动锁定：与桌面端共用 config.auto_lock_minutes（0 = 关闭）。
+    // TUI 事件读取阻塞，同样采用"按键到达时检查"；超时直接退出
+    // （密钥随进程退出销毁），重新进入需再次解锁。
+    let lock_timeout = std::time::Duration::from_secs(
+        byte_pass_core::vault::load_config().auto_lock_minutes as u64 * 60,
+    );
+    let mut last_activity = std::time::Instant::now();
+    let mut locked_exit = false;
+
     loop {
         app.clear_expired_status();
         terminal.draw(|f| ui(f, &mut app))?;
 
         if let Event::Key(key) = event::read()? {
             if key.kind == KeyEventKind::Press {
+                // 闲置超时检查（q/Esc 退出除外）
+                let is_quit = matches!(key.code, KeyCode::Char('q') | KeyCode::Esc);
+                if !lock_timeout.is_zero() && last_activity.elapsed() > lock_timeout && !is_quit {
+                    locked_exit = true;
+                    app.should_quit = true;
+                }
+                last_activity = std::time::Instant::now();
                 match app.input_mode {
                     InputMode::Normal => match key.code {
                         KeyCode::Char('q') | KeyCode::Esc => app.should_quit = true,
@@ -317,6 +333,9 @@ pub fn run(
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
     terminal.show_cursor()?;
+    if locked_exit {
+        println!("⏱ 闲置超过 {} 分钟，已自动锁定退出；重新运行 bp tui 并解锁继续", lock_timeout.as_secs() / 60);
+    }
     Ok(())
 }
 

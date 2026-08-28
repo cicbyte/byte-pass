@@ -14,6 +14,7 @@ pub async fn copy_to_clipboard(
     use tauri_plugin_clipboard_manager::ClipboardExt;
 
     let clipboard = app.clipboard();
+    let copied_text = text.clone();
     match clipboard.write_text(text) {
         Ok(_) => {
             if let Some(seconds) = clear_after {
@@ -21,8 +22,16 @@ pub async fn copy_to_clipboard(
                 tokio::spawn(async move {
                     tokio::time::sleep(tokio::time::Duration::from_secs(seconds as u64)).await;
                     let clipboard = app_handle.clipboard();
-                    if let Err(e) = clipboard.clear() {
-                        eprintln!("清空剪贴板失败: {}", e);
+                    // 仅当剪贴板内容仍是本次复制的文本时才清空，
+                    // 避免误杀用户在这段时间里复制的其他内容
+                    let should_clear = clipboard
+                        .read_text()
+                        .map(|current| current == copied_text)
+                        .unwrap_or(false);
+                    if should_clear {
+                        if let Err(e) = clipboard.clear() {
+                            eprintln!("清空剪贴板失败: {}", e);
+                        }
                     }
                 });
             }

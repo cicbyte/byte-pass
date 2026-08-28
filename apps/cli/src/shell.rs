@@ -54,7 +54,7 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
 
 
     let result = vault::unlock_vault(&name, &password);
-    let (mut data, key, vname) = match result {
+    let (mut data, mut key, vname) = match result {
         Ok(r) => (r.data, r.master_key, name.clone()),
         Err(e) => {
             eprintln!("错误: 解锁失败 - {}", e);
@@ -64,6 +64,15 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
 
     println!("✓ 已解锁「{}」，输入 help 查看命令", vname);
     println!(); // 空行分隔
+
+    // 自动锁定：与桌面端共用 config.auto_lock_minutes（0 = 关闭）。
+    // REPL 的 stdin 读取是阻塞的，无法在等待输入时精确计时，
+    // 因此采用"命令执行前检查"：任何命令都会先过闲置检查，超时即清除
+    // 内存中的密钥与数据并要求重新解锁——离开期间无人能执行命令。
+    let lock_timeout = std::time::Duration::from_secs(
+        vault::load_config().auto_lock_minutes as u64 * 60,
+    );
+    let mut last_activity = std::time::Instant::now();
 
     // REPL — 使用 BufRead 确保行缓冲
     let stdin = std::io::stdin();
@@ -81,6 +90,40 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
         if input.is_empty() {
             continue;
         }
+
+        // 闲置超时 → 清除密钥与数据，重新解锁（exit 除外，允许直接退出）
+        if !lock_timeout.is_zero()
+            && last_activity.elapsed() > lock_timeout
+            && input != "exit" && input != "quit" && input != "q"
+        {
+            println!("⏱ 闲置超过 {} 分钟，已自动锁定", lock_timeout.as_secs() / 60);
+            data = model::VaultData {
+                entries: Vec::new(),
+                categories: Vec::new(),
+                tags: Vec::new(),
+            };
+            key = zeroize::Zeroizing::new(Vec::new());
+            match super::read_password("重新输入主密码: ") {
+                Ok(pw) => match vault::unlock_vault(&vname, &pw) {
+                    Ok(r) => {
+                        data = r.data;
+                        key = r.master_key;
+                        println!("✓ 已重新解锁");
+                    }
+                    Err(e) => {
+                        println!("错误: 解锁失败 - {}（本次输入已忽略，可再次输入命令重试）", e);
+                        last_activity = std::time::Instant::now();
+                        continue;
+                    }
+                },
+                Err(_) => {
+                    println!("错误: 读取密码失败");
+                    last_activity = std::time::Instant::now();
+                    continue;
+                }
+            }
+        }
+        last_activity = std::time::Instant::now();
 
         let parts: Vec<&str> = input.splitn(3, ' ').collect();
         let cmd = parts[0].to_lowercase();

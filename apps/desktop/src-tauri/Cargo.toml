@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 byte-pass-core = { path = "../../../crates/core" }
-tauri = { version = "2", features = ["protocol-asset", "devtools", "tray-icon"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-clipboard-manager = "2"
@@ -40,3 +40,6 @@ windows = { version = "0.61", features = [
 # 默认启用自定义协议（生产构建用）
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# 开发者工具：发布版禁用（防 webview 控制台信息泄露）。
+# 开发需要时手动构建：cargo build -p byte-pass-desktop --features devtools
+devtools = ["tauri/devtools"]

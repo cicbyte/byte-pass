@@ -514,16 +514,18 @@ export interface ImportPreviewItem {
 }
 
 export async function previewImport(
-  path: string
+  path: string,
+  password?: string
 ): Promise<{ success: boolean; items?: ImportPreviewItem[]; error?: string }> {
-  const res: ApiResponse<ImportPreviewItem[]> = await invoke("preview_import", { path });
+  const res: ApiResponse<ImportPreviewItem[]> = await invoke("preview_import", { path, password });
   return { success: res.success, items: res.data, error: res.error };
 }
 
-/** 执行导入 */
+/** 执行导入（加密导出文件需提供导出密码） */
 export async function importEntries(
-  path: string
+  path: string,
+  password?: string
 ): Promise<{ success: boolean; count?: number; error?: string }> {
-  const res: ApiResponse<number> = await invoke("import_entries", { path });
+  const res: ApiResponse<number> = await invoke("import_entries", { path, password });
   return { success: res.success, count: res.data, error: res.error };
 }

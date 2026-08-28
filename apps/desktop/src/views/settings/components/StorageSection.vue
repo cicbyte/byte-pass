@@ -26,6 +26,10 @@ const importPreview = ref<ImportPreviewItem[]>([]);
 const importPath = ref("");
 const importModalVisible = ref(false);
 const importConfirmLoading = ref(false);
+/** 加密导出文件的解密密码（随导入流程携带） */
+const importPassword = ref("");
+const passwordModalVisible = ref(false);
+const passwordModalLoading = ref(false);
 
 onMounted(async () => {
   try {
@@ -76,9 +80,14 @@ async function handleImportClick() {
     const path = await api.pickImportFile();
     if (!path) return;
     importPath.value = path;
+    importPassword.value = "";
 
-    // 预览
+    // 预览（不带密码；加密文件会返回"需要提供导出密码"）
     const preview = await previewImport(path);
+    if (!preview.success && (preview.error || "").includes("需要提供导出密码")) {
+      passwordModalVisible.value = true;
+      return;
+    }
     if (!preview.success || !preview.items) {
       message.error(preview.error || "无法读取文件");
       return;
@@ -96,10 +105,38 @@ async function handleImportClick() {
   }
 }
 
+/** 加密导出文件：输入导出密码后重试预览 */
+async function retryEncryptedPreview() {
+  if (!importPassword.value) {
+    message.warning("请输入导出密码");
+    return;
+  }
+  passwordModalLoading.value = true;
+  try {
+    const preview = await previewImport(importPath.value, importPassword.value);
+    if (!preview.success || !preview.items) {
+      message.error(preview.error || "解密失败，请检查密码");
+      return;
+    }
+    if (preview.items.length === 0) {
+      message.warning("文件中没有可导入的条目");
+      passwordModalVisible.value = false;
+      return;
+    }
+    importPreview.value = preview.items;
+    passwordModalVisible.value = false;
+    importModalVisible.value = true;
+  } catch (e: any) {
+    message.error(typeof e === "string" ? e : "解密失败");
+  } finally {
+    passwordModalLoading.value = false;
+  }
+}
+
 async function confirmImport() {
   importConfirmLoading.value = true;
   try {
-    const res = await importEntries(importPath.value);
+    const res = await importEntries(importPath.value, importPassword.value || undefined);
     if (res.success) {
       message.success(`成功导入 ${res.count} 条记录`);
       importModalVisible.value = false;
@@ -202,6 +239,26 @@ async function confirmImport() {
           <span v-else class="import-skip" :title="typeof item.status === 'object' ? (item.status as any).Skipped : ''">跳过</span>
         </div>
       </div>
+    </a-modal>
+
+    <!-- 加密导出文件：输入导出密码 -->
+    <a-modal
+      v-model:open="passwordModalVisible"
+      title="加密导出文件"
+      ok-text="解密"
+      cancel-text="取消"
+      :confirm-loading="passwordModalLoading"
+      @ok="retryEncryptedPreview"
+    >
+      <p class="hint" style="margin: 0 0 12px">
+        该文件为加密导出格式，请输入导出时设置的密码：
+      </p>
+      <a-input-password
+        v-model:value="importPassword"
+        placeholder="导出密码"
+        size="large"
+        @press-enter="retryEncryptedPreview"
+      />
     </a-modal>
   </section>
 </template>

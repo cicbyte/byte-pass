@@ -63,7 +63,29 @@ const unlisten = listen("quick-search:show", () => {
 
 onUnmounted(() => {
   unlisten.then((fn) => fn());
+  unlistenLock.then((fn) => fn());
+  if (lockPollTimer) clearInterval(lockPollTimer);
 });
+
+// 锁定联动：清除明文搜索结果并隐藏窗口
+function onLocked() {
+  searchQuery.value = "";
+  searchResults.value = [];
+  isLocked.value = true;
+  appWindow.hide();
+}
+const unlistenLock = listen("vault:locked", onLocked);
+
+// 兜底轮询：主窗口隐藏到托盘时前端定时器可能被节流，
+// 宏（lock_vault!）触发的自动锁定不会广播事件，这里定期检查
+let lockPollTimer: ReturnType<typeof setInterval> | null = setInterval(async () => {
+  try {
+    const locked: boolean = await invoke("is_vault_locked");
+    if (locked && !isLocked.value) onLocked();
+  } catch {
+    // ignore
+  }
+}, 5000);
 
 // 搜索条目
 let searchTimer: ReturnType<typeof setTimeout> | null = null;

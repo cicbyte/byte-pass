@@ -92,6 +92,22 @@ pub fn normalize_shortcut(shortcut: &str) -> String {
         .join("+")
 }
 
+/// 锁定联动：广播锁定事件并隐藏快速窗口
+/// quick 窗口可能正展示明文条目（且 alwaysOnTop），锁定时必须一并隐藏
+pub fn broadcast_lock(app: &tauri::AppHandle) {
+    use tauri::Manager;
+
+    if let Some(window) = app.get_webview_window("quick-search") {
+        let _ = window.hide();
+    }
+    if let Some(window) = app.get_webview_window("quick-add") {
+        let _ = window.hide();
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.emit("vault:locked", ());
+    }
+}
+
 /// 快捷键处理函数（共享逻辑，避免重复）
 pub fn handle_shortcut(app: &tauri::AppHandle, shortcut_str: &str, shortcuts: &ShortcutKeys) {
     use tauri::Manager;
@@ -120,9 +136,7 @@ pub fn handle_shortcut(app: &tauri::AppHandle, shortcut_str: &str, shortcuts: &S
         eprintln!("[byte-pass] -> 触发锁定");
         let state = app.state::<crate::state::AppState>();
         state.lock();
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.emit("vault:locked", ());
-        }
+        broadcast_lock(app);
     } else if shortcut_str == shortcuts.toggle {
         eprintln!("[byte-pass] -> 触发切换窗口");
         if let Some(window) = app.get_webview_window("main") {

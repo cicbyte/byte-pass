@@ -58,7 +58,30 @@ const unlisten = listen("quick-add:show", () => {
 
 onUnmounted(() => {
   unlisten.then((fn) => fn());
+  unlistenLock.then((fn) => fn());
+  if (lockPollTimer) clearInterval(lockPollTimer);
 });
+
+// 锁定联动：清除已输入的敏感内容并隐藏窗口
+function onLocked() {
+  title.value = "";
+  username.value = "";
+  password.value = "";
+  url.value = "";
+  isLocked.value = true;
+  appWindow.hide();
+}
+const unlistenLock = listen("vault:locked", onLocked);
+
+// 兜底轮询：覆盖宏自动锁定不广播事件的路径
+let lockPollTimer: ReturnType<typeof setInterval> | null = setInterval(async () => {
+  try {
+    const locked: boolean = await invoke("is_vault_locked");
+    if (locked && !isLocked.value) onLocked();
+  } catch {
+    // ignore
+  }
+}, 5000);
 
 // 表单验证
 const isValid = computed(() => {

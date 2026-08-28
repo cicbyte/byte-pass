@@ -66,10 +66,14 @@ pub fn unlock_vault(
     }
 }
 
-/// 锁定保险库
+/// 锁定保险库（含锁定联动：广播事件 + 隐藏快速窗口）
 #[tauri::command]
-pub fn lock_vault_cmd(state: tauri::State<'_, crate::state::AppState>) -> ApiResponse<()> {
+pub fn lock_vault_cmd(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
+) -> ApiResponse<()> {
     state.lock();
+    crate::broadcast_lock(&app);
     ApiResponse::ok(())
 }
 

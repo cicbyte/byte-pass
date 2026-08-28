@@ -16,16 +16,24 @@ pub fn get_shortcut_warnings(state: tauri::State<AppState>) -> Vec<String> {
     state.take_shortcut_warnings()
 }
 
-/// 打开开发者控制台
+/// 打开开发者控制台（仅启用 devtools feature 的开发构建可用）
 #[tauri::command]
 pub fn open_devtools(app: tauri::AppHandle) -> Result<(), String> {
-    use tauri::Manager;
-    let windows = app.webview_windows();
-    if let Some((_, window)) = windows.into_iter().next() {
-        window.open_devtools();
-        Ok(())
-    } else {
-        Err("无法获取主窗口".to_string())
+    #[cfg(feature = "devtools")]
+    {
+        use tauri::Manager;
+        let windows = app.webview_windows();
+        if let Some((_, window)) = windows.into_iter().next() {
+            window.open_devtools();
+            Ok(())
+        } else {
+            Err("无法获取主窗口".to_string())
+        }
+    }
+    #[cfg(not(feature = "devtools"))]
+    {
+        let _ = &app;
+        Err("开发者工具仅在开发构建中可用".to_string())
     }
 }
 

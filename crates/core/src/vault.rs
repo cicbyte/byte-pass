@@ -68,15 +68,23 @@ pub fn list_vaults() -> Vec<VaultEntry> {
         .collect()
 }
 
-/// 保存保险库注册表
-fn save_registry(vaults: &[VaultEntry]) -> Result<()> {
-    let path = registry_path();
+/// 原子写文件：先写临时文件再 rename 覆盖（防写入中途崩溃损坏文件）
+/// （std::fs::rename 在 Windows 上带 MOVEFILE_REPLACE_EXISTING，可覆盖已存在目标）
+fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("tmp");
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_string_pretty(vaults)?;
-    fs::write(&path, json)?;
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// 保存保险库注册表
+fn save_registry(vaults: &[VaultEntry]) -> Result<()> {
+    let path = registry_path();
+    let json = serde_json::to_string_pretty(vaults)?;
+    atomic_write(&path, json.as_bytes())
 }
 
 /// 注册新保险库条目
@@ -130,6 +138,12 @@ pub fn delete_vault(name: &str) -> Result<()> {
         drop(file);
         fs::remove_file(&path)?;
     }
+    // 同步清理 Windows Hello 快速解锁的封存文件（若存在），
+    // 避免残留可解密已删除保险库密钥的 DPAPI 副本（CLI 与桌面端共用此路径）
+    let seal = config_dir()
+        .join("biometric")
+        .join(format!("{}.bin", sanitize_filename(name)));
+    let _ = fs::remove_file(seal);
     Ok(())
 }
 
@@ -197,16 +211,9 @@ pub fn create_vault(name: &str, password: &str, hint: &str) -> Result<()> {
         ciphertext,
     };
 
-    // 序列化并保存
+    // 序列化并原子写入（防创建中途崩溃留下半个文件）
     let json = serde_json::to_string_pretty(&vault_file)?;
-
-    // 确保目录存在
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    // 写入文件
-    fs::write(&path, json)?;
+    atomic_write(&path, json.as_bytes())?;
 
     // 注册到 vaults.json
     register_vault(name, &file_name, hint)?;

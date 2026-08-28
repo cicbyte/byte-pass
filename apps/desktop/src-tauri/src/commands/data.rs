@@ -31,22 +31,23 @@ pub fn export_entries(
     }
 }
 
-/// 预览导入（返回条目列表，不实际写入）
+/// 预览导入（返回条目列表，不实际写入；加密导出文件需传导出密码）
 #[tauri::command]
-pub fn preview_import(path: String) -> ApiResponse<Vec<commands::export::ImportResult>> {
-    match commands::export::import_entries(Path::new(&path)) {
+pub fn preview_import(path: String, password: Option<String>) -> ApiResponse<Vec<commands::export::ImportResult>> {
+    match commands::export::import_entries(Path::new(&path), password.as_deref()) {
         Ok(results) => ApiResponse::ok(results),
         Err(e) => ApiResponse::err(e.to_string()),
     }
 }
 
-/// 执行导入（将文件中的条目合并到当前保险库）
+/// 执行导入（将文件中的条目合并到当前保险库；加密导出文件需传导出密码）
 #[tauri::command]
 pub fn import_entries(
     state: tauri::State<'_, crate::state::AppState>,
     path: String,
+    password: Option<String>,
 ) -> ApiResponse<usize> {
-    let parsed = match commands::export::parse_import_entries(Path::new(&path)) {
+    let parsed = match commands::export::parse_import_entries(Path::new(&path), password.as_deref()) {
         Ok(entries) => entries,
         Err(e) => return ApiResponse::err(e.to_string()),
     };
