@@ -31,8 +31,8 @@ pub fn delete_vault(name: String) -> ApiResponse<()> {
     }
 }
 
-/// 导入保险库文件
-#[tauri::command]
+/// 导入保险库文件（前端以 snake_case 传参）
+#[tauri::command(rename_all = "snake_case")]
 pub fn import_vault(source_path: String, name: String) -> ApiResponse<()> {
     match vault::import_vault(&source_path, &name) {
         Ok(_) => ApiResponse::ok(()),
@@ -108,8 +108,8 @@ pub fn get_vault_name(state: tauri::State<'_, crate::state::AppState>) -> ApiRes
     ApiResponse::ok(vault.vault_name.clone())
 }
 
-/// 修改保险库密码（同时更新内存中的 master_key）
-#[tauri::command]
+/// 修改保险库密码（同时更新内存中的 master_key；前端以 snake_case 传参）
+#[tauri::command(rename_all = "snake_case")]
 pub fn change_vault_password(
     state: tauri::State<'_, crate::state::AppState>,
     old_password: String,

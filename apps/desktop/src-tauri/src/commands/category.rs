@@ -36,8 +36,8 @@ pub fn create_category(
     }
 }
 
-/// 重命名分类
-#[tauri::command]
+/// 重命名分类（前端以 snake_case 传参）
+#[tauri::command(rename_all = "snake_case")]
 pub fn rename_category(
     state: tauri::State<'_, crate::state::AppState>,
     old_name: String,

@@ -36,8 +36,8 @@ pub fn create_tag(
     }
 }
 
-/// 重命名标签
-#[tauri::command]
+/// 重命名标签（前端以 snake_case 传参）
+#[tauri::command(rename_all = "snake_case")]
 pub fn rename_tag(
     state: tauri::State<'_, crate::state::AppState>,
     old_name: String,

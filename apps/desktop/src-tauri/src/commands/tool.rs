@@ -4,8 +4,8 @@ use byte_pass_core::{commands, model};
 
 use super::ApiResponse;
 
-/// 复制到剪贴板
-#[tauri::command]
+/// 复制到剪贴板（前端以 snake_case 传参）
+#[tauri::command(rename_all = "snake_case")]
 pub async fn copy_to_clipboard(
     app: tauri::AppHandle,
     text: String,
@@ -38,8 +38,8 @@ pub fn generate_password(options: model::PasswordOptions) -> ApiResponse<String>
     ApiResponse::ok(commands::generate_password(&options))
 }
 
-/// 生成口令短语
-#[tauri::command]
+/// 生成口令短语（前端以 snake_case 传参）
+#[tauri::command(rename_all = "snake_case")]
 pub fn generate_passphrase(word_count: usize, separator: String) -> ApiResponse<String> {
     ApiResponse::ok(commands::generate_passphrase(word_count, &separator))
 }
