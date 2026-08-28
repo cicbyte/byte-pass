@@ -43,6 +43,10 @@
   <img src="images/自动锁定.png" width="45%" alt="自动锁定" />
 </div>
 <div align="center">
+  <img src="images/工具箱.png" width="45%" alt="工具箱" />
+  <img src="images/回收站.png" width="45%" alt="回收站" />
+</div>
+<div align="center">
   <img src="images/主题系统.png" width="45%" alt="主题系统" />
 </div>
 

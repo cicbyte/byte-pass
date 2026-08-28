@@ -19,9 +19,11 @@ export const useVaultStore = defineStore("vault", () => {
   let idleCheckTimer: ReturnType<typeof setInterval> | null = null;
   const IDLE_CHECK_INTERVAL = 30_000;
 
-  // 监听后端锁定事件（快捷键触发）
+  // 监听后端锁定事件（快捷键/系统锁屏触发）。
+  // 仅在 UI 仍为解锁态时执行 lock()：自动锁定路径前端已先 autoLock()（保留
+  // vaultName 以便"已自动锁定"预选），此处跳过避免把预选状态清掉
   const unlistenPromise = listen("vault:locked", () => {
-    lock();
+    if (isUnlocked.value) lock();
   });
 
   // 组件卸载时清理监听器

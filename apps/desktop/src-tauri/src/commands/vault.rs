@@ -66,14 +66,17 @@ pub fn unlock_vault(
     }
 }
 
-/// 锁定保险库（含锁定联动：广播事件 + 隐藏快速窗口）
+/// 锁定保险库
+///
+/// 不广播 vault:locked：本命令由前端主动调用（手动锁定/自动锁定），
+/// 前端自行区分 lock()/autoLock() 管理 UI 状态；广播会在 autoLock 保留
+/// vaultName 之前触发 lock() 清空预选（时序竞态）。quick 窗口靠轮询兜底，
+/// 快捷键/系统锁屏路径仍走 lib.rs 的 broadcast_lock。
 #[tauri::command]
 pub fn lock_vault_cmd(
-    app: tauri::AppHandle,
     state: tauri::State<'_, crate::state::AppState>,
 ) -> ApiResponse<()> {
     state.lock();
-    crate::broadcast_lock(&app);
     ApiResponse::ok(())
 }
 
