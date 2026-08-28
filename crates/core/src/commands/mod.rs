@@ -1,5 +1,6 @@
 //! 业务命令模块
 
+pub mod audit;
 mod entry;
 mod category;
 mod tag;
@@ -11,6 +12,7 @@ mod hibp;
 mod validate;
 pub mod export;
 
+pub use audit::*;
 pub use entry::*;
 pub use category::*;
 pub use tag::*;

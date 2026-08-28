@@ -47,6 +47,12 @@ const routes = [
   },
   // ===== 工具箱（密码组下的单页面，工具以弹框打开） =====
   {
+    path: "/audit",
+    name: "audit",
+    component: () => import("@/views/audit/index.vue"),
+    meta: { title: "健康审计", group: "密码", fullsize: true },
+  },
+  {
     path: "/trash",
     name: "trash",
     component: () => import("@/views/trash/index.vue"),

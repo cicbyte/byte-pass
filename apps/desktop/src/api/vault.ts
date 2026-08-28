@@ -569,3 +569,40 @@ export async function emptyTrash(): Promise<{ count: number; success: boolean; e
   const res: ApiResponse<number> = await invoke("empty_trash");
   return { count: res.data ?? 0, success: res.success, error: res.error };
 }
+
+// ===== 密码健康审计 =====
+
+export interface AuditItem {
+  id: string;
+  title: string;
+  username: string;
+  detail: string;
+}
+
+export interface ReuseGroup {
+  entries: AuditItem[];
+  usage: number;
+}
+
+export interface AuditReport {
+  total: number;
+  score: number;
+  weak: AuditItem[];
+  reused: ReuseGroup[];
+}
+
+/**
+ * 本地审计报告（弱密码/重复使用/健康分），瞬时返回
+ */
+export async function getAuditReport(): Promise<AuditReport | null> {
+  const res: ApiResponse<AuditReport> = await invoke("get_audit_report");
+  return res.success ? res.data ?? null : null;
+}
+
+/**
+ * HIBP 批量泄露检查（进度监听 audit:progress 事件）
+ */
+export async function checkLeaks(): Promise<{ leaked?: AuditItem[]; error?: string }> {
+  const res: ApiResponse<AuditItem[]> = await invoke("check_leaks");
+  return { leaked: res.data, error: res.error };
+}

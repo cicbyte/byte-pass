@@ -236,6 +236,9 @@ pub fn run() {
             commands::entry::restore_entry,
             commands::entry::purge_entry,
             commands::entry::empty_trash,
+            // 密码健康审计
+            commands::audit::get_audit_report,
+            commands::audit::check_leaks,
             // 分类
             commands::category::get_categories,
             commands::category::create_category,
