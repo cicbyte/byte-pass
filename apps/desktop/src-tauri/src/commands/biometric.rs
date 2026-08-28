@@ -129,6 +129,8 @@ pub async fn biometric_unlock(app: tauri::AppHandle, name: String) -> ApiRespons
                     v.tags = data.tags;
                     v.master_key = Some(zeroize::Zeroizing::new(key));
                     v.is_locked = false;
+                    // 同 unlock_vault：重置活动时间，避免解锁后被宏立即二次锁定
+                    v.record_activity();
                 }
                 Err(_) => return ApiResponse::err("状态锁中毒".to_string()),
             }

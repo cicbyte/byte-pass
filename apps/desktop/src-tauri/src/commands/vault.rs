@@ -56,6 +56,9 @@ pub fn unlock_vault(
                 v.tags = result.data.tags;
                 v.master_key = Some(result.master_key);
                 v.is_locked = false;
+                // 重置活动时间：last_activity 还停留在闲置开始时，
+                // 不重置的话下一条命令会被 lock_vault! 宏判定超时、刚解锁就再次锁定
+                v.record_activity();
             }
             ApiResponse::ok(())
         }
