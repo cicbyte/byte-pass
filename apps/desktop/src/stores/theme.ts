@@ -35,7 +35,8 @@ import {
 } from "@/themes/presets";
 import { applyColorsToDOM, buildAntdToken } from "@/themes/token";
 
-const STORAGE_KEY = "cicbyte-theme";
+const STORAGE_KEY = "byte-pass-theme";
+const LEGACY_STORAGE_KEY = "cicbyte-theme"; // 旧品牌键，读取时一次性迁移
 const THEME_STATE_VERSION = 4;
 
 interface ThemeState {
@@ -226,7 +227,16 @@ export const useThemeStore = defineStore("theme", () => {
 
   /** 读 + 规范化 localStorage（新结构 → v4） */
   function loadAndMigrate(): ThemeState {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    let raw = localStorage.getItem(STORAGE_KEY);
+    // 品牌统一改名迁移：旧键搬运到新键后删除
+    if (!raw) {
+      const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy) {
+        localStorage.setItem(STORAGE_KEY, legacy);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+        raw = legacy;
+      }
+    }
     if (!raw) return freshState();
     let parsed: unknown;
     try {

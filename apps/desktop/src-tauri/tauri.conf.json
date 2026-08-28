@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "CICBYTE",
+  "productName": "byte-pass",
   "version": "0.1.0",
-  "identifier": "com.cicbyte.byte-app",
+  "identifier": "com.cicbyte.byte-pass",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "CICBYTE",
+        "title": "byte-pass",
         "width": 1280,
         "height": 800,
         "minWidth": 900,

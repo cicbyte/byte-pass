@@ -14,7 +14,7 @@
             dark: { primary:"#60a5fa", primaryBg:"rgba(96,165,250,0.15)", colorHover:"rgba(255,255,255,0.05)", primaryBorder:"rgba(96,165,250,0.4)", bgBase:"#0f172a", bgSurface:"#1e293b", bgInput:"#334155", bgElevated:"#273449", textPrimary:"#f1f5f9", textSecondary:"#94a3b8", textTertiary:"#64748b", borderBase:"#334155", borderLight:"#243049" },
             light:{ primary:"#2563eb", primaryBg:"rgba(37,99,235,0.15)", colorHover:"rgba(15,23,42,0.04)", primaryBorder:"rgba(37,99,235,0.4)", bgBase:"#f8fafc", bgSurface:"#ffffff", bgInput:"#f1f5f9", bgElevated:"#f1f5f9", textPrimary:"#0f172a", textSecondary:"#475569", textTertiary:"#94a3b8", borderBase:"#cbd5e1", borderLight:"#e2e8f0" }
           };
-          var raw = localStorage.getItem("cicbyte-theme");
+          var raw = localStorage.getItem("byte-pass-theme") || localStorage.getItem("cicbyte-theme");
           var s = raw ? JSON.parse(raw) : null;
           if (!s || typeof s !== "object" || !s.preset) s = { preset: "blue", mode: "auto", custom: null, regions: { light:{}, dark:{} } };
 

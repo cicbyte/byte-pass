@@ -54,7 +54,7 @@ export const dialogApi = {
     const d = new Date();
     const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const path = await save({
-      defaultPath: `cicbyte-backup-${stamp}.zip`,
+      defaultPath: `byte-pass-backup-${stamp}.zip`,
       filters: [{ name: "ZIP 备份", extensions: ["zip"] }],
     });
     if (!path) return null;

@@ -77,7 +77,7 @@ onMounted(() => {
   editor = monaco.editor.create(el.value, {
     value: props.modelValue,
     language: effectiveLang.value,
-    theme: themeStore.isDark ? "cicbyte-dark" : "cicbyte-light",
+    theme: themeStore.isDark ? "byte-pass-dark" : "byte-pass-light",
     readOnly: props.readonly,
     automaticLayout: true,
     fontSize: 13,
@@ -129,7 +129,7 @@ function registerContextMenu() {
       id: item.id,
       label: item.label,
       keybindings: item.keybindings,
-      contextMenuGroupId: "cicbyte",
+      contextMenuGroupId: "byte-pass",
       contextMenuOrder: 1,
       run: () => item.run(),
     });
@@ -161,7 +161,7 @@ watch(effectiveLang, (lang) => applyLanguage(lang));
 watch(
   () => themeStore.isDark,
   (dark) => {
-    monaco.editor.setTheme(dark ? "cicbyte-dark" : "cicbyte-light");
+    monaco.editor.setTheme(dark ? "byte-pass-dark" : "byte-pass-light");
   }
 );
 

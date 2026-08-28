@@ -7,7 +7,7 @@ defineProps<{ collapsed: boolean }>();
 
 <template>
   <div class="sidebar-bottom">
-    <span v-if="!collapsed" class="sidebar-version">CICBYTE v0.1</span>
+    <span v-if="!collapsed" class="sidebar-version">byte-pass v0.1</span>
   </div>
 </template>
 

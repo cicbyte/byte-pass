@@ -6,7 +6,7 @@
  * - 其余预设只定义 primary + bgBase，由 derivePaletteFromBase 派生带色相的协调中性色
  *   （背景/边框/输入框/浮层向白或黑渐变，文字保持中性 slate 保证可读）。
  *
- * CICBYTE 扩展：在 ax 基础 12 token 之外补充状态色（success/warning/danger/info）+
+ * 扩展：在 ax 基础 12 token 之外补充状态色（success/warning/danger/info）+
  * 禁用文字 + 主色三态 + 阴影，按明暗固定提供，不参与预设色调（按钮/消息始终可辨）。
  *
  * 区域语义层（REGION_DEFS）独立于预设：任何预设下都可叠加区域微调，跨预设保留。

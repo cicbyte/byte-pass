@@ -3,7 +3,7 @@
  *
  * 分工：
  * - 壁纸【文件】由后端管（~/.cicbyte/apps/byte-pass/wallpapers/，见 lib.rs 的 upload/list/delete_wallpaper）
- * - 壁纸【设置】（开关/选中/模糊/遮罩/面板透明度）持久化在 localStorage `bs-wallpaper`，
+ * - 壁纸【设置】（开关/选中/模糊/遮罩/面板透明度）持久化在 localStorage `byte-pass-wallpaper`，
  *   纯 UI 偏好，不走 config.toml——避免死字段。
  *
  * apply() 在 :root 注入两个变量驱动整窗面板毛玻璃半透明：
@@ -18,7 +18,8 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { api } from "@/api";
 import { useThemeStore } from "@/stores/theme";
 
-const STORAGE_KEY = "bs-wallpaper";
+const STORAGE_KEY = "byte-pass-wallpaper";
+const LEGACY_KEY = "bs-wallpaper"; // 旧前缀键，读取时一次性迁移
 // 旧多 key（迁移用）
 const LS_CURRENT = "bs-wallpaper-current";
 const LS_OPACITY = "bs-wallpaper-opacity";
@@ -97,9 +98,11 @@ export const useWallpaperStore = defineStore("wallpaper", () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
   }
 
-  /** 读设置：优先新单 key，否则迁移旧 5 个 key */
+  /** 读设置：优先新单 key，旧前缀 key 一次性迁移，否则迁移更早的 5 个分 key */
   function load() {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    let raw = localStorage.getItem(STORAGE_KEY);
+    const fromLegacy = !raw && localStorage.getItem(LEGACY_KEY) !== null;
+    if (fromLegacy) raw = localStorage.getItem(LEGACY_KEY);
     if (raw) {
       try {
         const s = JSON.parse(raw) as Partial<WallpaperState>;
@@ -108,6 +111,11 @@ export const useWallpaperStore = defineStore("wallpaper", () => {
         blur.value = clamp(Number(s.blur ?? 0), 0, 40);
         mask.value = clamp(Number(s.mask ?? 0.3), 0, 0.8);
         panelAlpha.value = clamp(Number(s.panelAlpha ?? 0.4), 0, 0.7);
+        if (fromLegacy) {
+          // 旧前缀键搬入新键后删除
+          persist();
+          localStorage.removeItem(LEGACY_KEY);
+        }
         return;
       } catch (e) {
     console.error("操作失败:", e);

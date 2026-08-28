@@ -157,7 +157,7 @@ function exportToFile() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "cicbyte-theme.json";
+  a.download = "byte-pass-theme.json";
   a.click();
   URL.revokeObjectURL(url);
 }

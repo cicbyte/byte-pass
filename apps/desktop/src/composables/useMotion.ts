@@ -45,7 +45,8 @@ export interface MotionPrefs {
 const SPEED_FACTOR: Record<MotionSpeed, number> = { fast: 0.7, normal: 1, slow: 1.35 };
 const OFFSET_PX: Record<MotionOffset, number> = { none: 0, light: 8, strong: 14 };
 
-const MOTION_KEY = "cicbyte-motion";
+const MOTION_KEY = "byte-pass-motion";
+const LEGACY_MOTION_KEY = "cicbyte-motion"; // 旧品牌键，读取时一次性迁移
 const DEFAULT_PREFS: MotionPrefs = {
   enabled: true,
   bounce: true,
@@ -57,7 +58,17 @@ const DEFAULT_PREFS: MotionPrefs = {
 
 function loadPrefs(): MotionPrefs {
   try {
-    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(MOTION_KEY) || "{}") };
+    let raw = localStorage.getItem(MOTION_KEY);
+    // 品牌统一改名迁移：旧键搬运到新键后删除
+    if (!raw) {
+      const legacy = localStorage.getItem(LEGACY_MOTION_KEY);
+      if (legacy) {
+        localStorage.setItem(MOTION_KEY, legacy);
+        localStorage.removeItem(LEGACY_MOTION_KEY);
+        raw = legacy;
+      }
+    }
+    return { ...DEFAULT_PREFS, ...JSON.parse(raw || "{}") };
   } catch (e) {
     console.error("操作失败:", e);
     return { ...DEFAULT_PREFS };

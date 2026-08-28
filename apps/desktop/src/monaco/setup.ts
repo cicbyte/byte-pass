@@ -39,7 +39,7 @@ self.MonacoEnvironment = {
  */
 export function applyMonacoTheme(bgColor: string, _textColor: string, isDark: boolean) {
   if (isDark) {
-    monaco.editor.defineTheme("cicbyte-dark", {
+    monaco.editor.defineTheme("byte-pass-dark", {
       base: "vs-dark",
       inherit: true,
       rules: [],
@@ -51,9 +51,9 @@ export function applyMonacoTheme(bgColor: string, _textColor: string, isDark: bo
         "editorCursor.foreground": "#3B82F6",
       },
     });
-    monaco.editor.setTheme("cicbyte-dark");
+    monaco.editor.setTheme("byte-pass-dark");
   } else {
-    monaco.editor.defineTheme("cicbyte-light", {
+    monaco.editor.defineTheme("byte-pass-light", {
       base: "vs",
       inherit: true,
       rules: [],
@@ -65,7 +65,7 @@ export function applyMonacoTheme(bgColor: string, _textColor: string, isDark: bo
         "editorCursor.foreground": "#3B82F6",
       },
     });
-    monaco.editor.setTheme("cicbyte-light");
+    monaco.editor.setTheme("byte-pass-light");
   }
 }
 

@@ -3,7 +3,7 @@
  *
  * 三层：
  * 1. 基础层 ThemeColors：ax 12 token（primary、bg 系列、text 系列、border 系列、colorHover）
- *    + CICBYTE 扩展（textDisabled / primaryHover·Active·Border / 状态色 / shadowMd）
+ *    + 扩展（textDisabled / primaryHover·Active·Border / 状态色 / shadowMd）
  * 2. 区域语义层 RegionOverrides：5 区域 × (bg/主文字/次文字)，独立于预设，跨预设保留
  * 3. 预设/自定义：5 套内置预设（派生）+ 1 套自定义（用户可编辑）
  *

@@ -1,6 +1,6 @@
 //! 系统级命令：健康检查、本地数据目录、打开文件夹/URL
 //!
-//! data_dir 不再依赖 cicbyte-core，改为返回 OS 标准的 app data 目录（ByteLog Desktop 本地根）。
+//! data_dir 返回 byte-pass 数据根目录（~/.cicbyte/apps/byte-pass）。
 
 use crate::state::AppState;
 

@@ -1,5 +1,5 @@
 /**
- * 主题注入（对齐 ax 三层架构 + CICBYTE 变量层半透明）
+ * 主题注入（三层架构 + 变量层半透明派生）
  *
  * - applyColorsToDOM()：基础 bg 注入 `--bg-*-orig`（原始色），由 :root 的
  *   `--bg-*: color-mix(var(--bg-*-orig), transparent var(--wp-panel-alpha,0%))`
