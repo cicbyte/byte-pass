@@ -161,12 +161,16 @@ async function handleQuit() {
       <a-popover
         trigger="click"
         placement="bottom"
+        overlay-class-name="vault-switcher-popover"
         :open="popoverVisible"
         @open-change="onPopoverOpen"
       >
         <template #content>
           <div class="vault-popover">
-            <div class="vault-popover-title">保险库</div>
+            <div class="vault-popover-head">
+              <span class="vault-popover-title">切换保险库</span>
+              <span v-if="vaultList.length" class="vault-popover-count">{{ vaultList.length }} 个</span>
+            </div>
             <div class="vault-popover-list">
               <div
                 v-for="entry in vaultList"
@@ -176,19 +180,18 @@ async function handleQuit() {
                 @click="switchToVault(entry)"
               >
                 <div class="vault-popover-item-icon">
-                  <CheckOutlined v-if="entry.name === vaultStore.vaultName" />
-                  <LockOutlined v-else />
+                  <LockOutlined />
                 </div>
                 <div class="vault-popover-item-info">
                   <span class="vault-popover-item-name">{{ entry.name }}</span>
                   <span v-if="entry.hint" class="vault-popover-item-hint">{{ entry.hint }}</span>
                 </div>
-                <LoadingOutlined v-if="switchingVault === entry.name" class="vault-popover-loading" />
+                <CheckOutlined v-if="entry.name === vaultStore.vaultName" class="vault-popover-check" />
+                <LoadingOutlined v-else-if="switchingVault === entry.name" class="vault-popover-loading" />
               </div>
             </div>
-            <div class="vault-popover-divider" />
             <div class="vault-popover-action" @click="goCreateVault">
-              <PlusOutlined />
+              <PlusOutlined class="vault-popover-action-icon" />
               <span>新建保险库</span>
             </div>
           </div>
@@ -196,6 +199,7 @@ async function handleQuit() {
         <span
           v-if="vaultStore.vaultName"
           class="vault-badge"
+          :class="{ open: popoverVisible }"
           data-tauri-drag-region="false"
         >
           <LockOutlined class="vault-badge-icon" />
@@ -294,35 +298,41 @@ async function handleQuit() {
 .vault-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 10px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-base);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-family: "JetBrains Mono", monospace;
-  font-weight: 500;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  /* 透明背景与顶栏融为一体，避免"输入框"观感 */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
   cursor: pointer;
   transition: all var(--transition-fast);
   user-select: none;
 }
-.vault-badge:hover {
+.vault-badge:hover,
+.vault-badge.open {
+  background: var(--bg-elevated);
   border-color: var(--color-primary);
   color: var(--color-primary);
-  background: var(--color-primary-bg);
 }
 .vault-badge-icon {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-primary);
 }
 .vault-badge-arrow {
   font-size: 10px;
-  opacity: 0.5;
-  transition: transform var(--transition-fast);
+  opacity: 0.45;
+  transition: transform 0.2s ease, opacity var(--transition-fast);
 }
-.vault-badge:hover .vault-badge-arrow {
+.vault-badge:hover .vault-badge-arrow,
+.vault-badge.open .vault-badge-arrow {
   opacity: 1;
+}
+.vault-badge.open .vault-badge-arrow {
+  transform: rotate(180deg);
 }
 .navbar-right {
   display: flex;
@@ -397,28 +407,43 @@ async function handleQuit() {
   color: #fff;
 }
 
-/* ===== 保险库切换弹窗 ===== */
+/* ===== 保险库切换下拉 ===== */
+/* 弹层内边距由全局样式 .vault-switcher-popover 置零，这里只负责自身布局 */
 .vault-popover {
-  min-width: 220px;
-  margin: -12px -16px;
+  width: 264px;
+  padding: 6px;
+}
+.vault-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 4px;
 }
 .vault-popover-title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-tertiary);
-  padding: 8px 12px 4px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
+}
+.vault-popover-count {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  opacity: 0.7;
 }
 .vault-popover-list {
-  max-height: 240px;
+  max-height: 268px;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
 }
 .vault-popover-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background var(--transition-fast);
 }
@@ -429,24 +454,24 @@ async function handleQuit() {
   background: var(--color-primary-bg);
 }
 .vault-popover-item.switching {
-  opacity: 0.5;
+  opacity: 0.55;
   pointer-events: none;
 }
 .vault-popover-item-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-tertiary);
   font-size: 12px;
-  color: var(--color-primary);
   flex-shrink: 0;
 }
 .vault-popover-item.active .vault-popover-item-icon {
-  color: var(--color-primary);
-}
-.vault-popover-item:not(.active) .vault-popover-item-icon {
-  color: var(--text-tertiary);
+  background: var(--color-primary);
+  color: #fff;
 }
 .vault-popover-item-info {
   flex: 1;
@@ -459,6 +484,13 @@ async function handleQuit() {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-popover-item.active .vault-popover-item-name {
+  color: var(--color-primary);
+  font-weight: 600;
 }
 .vault-popover-item-hint {
   font-size: 11px;
@@ -467,26 +499,46 @@ async function handleQuit() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.vault-popover-loading {
+.vault-popover-check {
+  font-size: 12px;
   color: var(--color-primary);
-  font-size: 14px;
+  flex-shrink: 0;
 }
-.vault-popover-divider {
-  height: 1px;
-  background: var(--border-base);
-  margin: 4px 0;
+.vault-popover-loading {
+  font-size: 13px;
+  color: var(--color-primary);
+  flex-shrink: 0;
 }
+/* 底部操作行：负边距抵消 .vault-popover 自身 padding，贴底撑满宽度 */
 .vault-popover-action {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  margin: 4px -6px -6px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border-light);
   font-size: 13px;
+  font-weight: 500;
   color: var(--color-primary);
   cursor: pointer;
   transition: background var(--transition-fast);
 }
 .vault-popover-action:hover {
   background: var(--color-primary-bg);
+}
+.vault-popover-action-icon {
+  font-size: 12px;
+}
+</style>
+
+<style>
+/*
+ * 弹层内容会被传送到 body 下，scoped 样式作用不到 antd 内层，
+ * 需全局按 overlay 类名清零默认内边距，交给 .vault-popover 自行控制留白。
+ */
+.vault-switcher-popover .ant-popover-inner,
+.vault-switcher-popover .ant-popover-inner-content {
+  padding: 0;
+  border-radius: 10px;
 }
 </style>
