@@ -14,8 +14,16 @@ pub fn validate_entry_input(input: &EntryInput) -> Result<()> {
         return Err(Error::Vault("URL 格式无效".to_string()));
     }
     if !input.totp_secret.is_empty() {
-        let valid = input.totp_secret.chars().all(|c| c.is_ascii_alphabetic() || ('2'..='7').contains(&c));
-        if !valid { return Err(Error::Vault("TOTP secret 格式无效（Base32 只允许 A-Z/a-z 和 2-7）".to_string())); }
+        let trimmed = input.totp_secret.trim();
+        if trimmed.starts_with("otpauth://") {
+            // otpauth URI：由 totp 命令负责解析，这里只做基本长度限制
+            if trimmed.len() > 1000 {
+                return Err(Error::Vault("otpauth URI 过长".to_string()));
+            }
+        } else {
+            let valid = trimmed.chars().all(|c| c.is_ascii_alphabetic() || ('2'..='7').contains(&c));
+            if !valid { return Err(Error::Vault("TOTP secret 格式无效（Base32 只允许 A-Z/a-z 和 2-7，或使用 otpauth:// URI）".to_string())); }
+        }
     }
     Ok(())
 }
