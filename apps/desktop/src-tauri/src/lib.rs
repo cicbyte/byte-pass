@@ -8,6 +8,7 @@ mod biometric;
 mod commands;
 mod state;
 mod system_events;
+mod sync_server;
 
 use crate::state::AppState;
 use tauri::menu::{Menu, MenuItem};
@@ -239,6 +240,11 @@ pub fn run() {
             // 密码健康审计
             commands::audit::get_audit_report,
             commands::audit::check_leaks,
+            // 局域网同步
+            commands::sync::start_sync,
+            commands::sync::stop_sync,
+            commands::sync::get_sync_status,
+            commands::sync::get_pairing_qr,
             // 分类
             commands::category::get_categories,
             commands::category::create_category,

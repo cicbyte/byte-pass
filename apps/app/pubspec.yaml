@@ -1,0 +1,30 @@
+name: byte_pass_app
+description: byte-pass 密码管理器移动端（局域网同步）
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  # HTTP 客户端（同步协议）
+  http: ^1.2.0
+  # 加密：SHA-256 / HMAC（同步认证）
+  crypto: ^3.0.0
+  # ChaCha20-Poly1305 / HChaCha20（vault 解密预留）
+  cryptography: ^2.7.0
+  # 安全存储（配对密钥）
+  shared_preferences: ^2.3.0
+  # 状态管理
+  provider: ^6.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

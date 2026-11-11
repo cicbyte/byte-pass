@@ -1,6 +1,7 @@
 //! Tauri 命令模块
 
 pub mod audit;
+pub mod sync;
 pub mod biometric;
 pub mod category;
 pub mod collection;

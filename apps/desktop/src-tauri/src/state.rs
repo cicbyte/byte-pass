@@ -1,6 +1,7 @@
 //! 应用状态
 
 use byte_pass_core::model::Entry;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Instant;
 use zeroize::Zeroizing;
@@ -67,6 +68,14 @@ pub struct AppState {
     /// AppHandle 注入点（setup 时设置一次）：auto_save 等无 handle 上下文的
     /// 路径用它广播事件，避免给所有命令加 AppHandle 参数
     pub app_handle: std::sync::OnceLock<tauri::AppHandle>,
+    /// 同步服务器（局域网，供移动端配对与同步）
+    pub sync_server: std::sync::Mutex<Option<SyncServerHandle>>,
+}
+
+/// 同步服务器句柄（控制启停）
+pub struct SyncServerHandle {
+    pub port: u16,
+    pub shutdown: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl AppState {
@@ -75,6 +84,7 @@ impl AppState {
             vault: Mutex::new(VaultState::new()),
             shortcut_warnings: Mutex::new(Vec::new()),
             app_handle: std::sync::OnceLock::new(),
+            sync_server: std::sync::Mutex::new(None),
         }
     }
 

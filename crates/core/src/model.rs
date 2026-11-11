@@ -48,6 +48,12 @@ pub struct EntryInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultHeader {
     pub version: u8,
+    /// 单调递增版本号：每次保存 +1，同步时防回滚/判断新旧
+    #[serde(default)]
+    pub revision: u64,
+    /// 最后保存时间（Unix 秒），同步冲突时辅助判断
+    #[serde(default)]
+    pub updated_at: i64,
     pub kdf: KdfParams,
     pub cipher: String,
     pub nonce: Vec<u8>,

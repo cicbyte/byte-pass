@@ -203,6 +203,8 @@ pub fn create_vault(name: &str, password: &str, hint: &str) -> Result<()> {
     let vault_file = VaultFile {
         header: VaultHeader {
             version: VAULT_VERSION,
+            revision: 1,
+            updated_at: chrono::Utc::now().timestamp(),
             kdf: kdf_params,
             cipher: "xchacha20poly1305".to_string(),
             nonce,
@@ -300,6 +302,8 @@ pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
     let new_vault_file = VaultFile {
         header: VaultHeader {
             version: VAULT_VERSION,
+            revision: vault_file.header.revision + 1,
+            updated_at: chrono::Utc::now().timestamp(),
             kdf: vault_file.header.kdf,
             cipher: "xchacha20poly1305".to_string(),
             nonce,
@@ -438,6 +442,8 @@ pub fn change_password(name: &str, old_password: &str, new_password: &str) -> Re
     let new_vault_file = VaultFile {
         header: VaultHeader {
             version: VAULT_VERSION,
+            revision: vault_file.header.revision + 1,
+            updated_at: chrono::Utc::now().timestamp(),
             kdf: new_kdf,
             cipher: "xchacha20poly1305".to_string(),
             nonce,
