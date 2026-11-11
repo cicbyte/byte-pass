@@ -33,6 +33,8 @@ export default defineConfig({
     outline: { label: '本页目录' },
     docFooter: { prev: '上一页', next: '下一页' },
     darkModeSwitchLabel: '主题',
+    darkModeSwitchTitle: '切换到深色主题',
+    lightModeSwitchTitle: '切换到浅色主题',
     sidebarMenuLabel: '菜单',
     returnToTopLabel: '回到顶部',
     langMenuLabel: '语言',
