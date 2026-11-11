@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/vault_models.dart';
 import '../services/vault_provider.dart';
 import 'entry_detail_screen.dart';
+import 'entry_edit_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -14,6 +15,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   String? _categoryFilter; // null = 全部
   bool _favOnly = false;
+  bool _trashMode = false; // 回收站视图
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +65,17 @@ class _HomeScreenState extends State<HomeScreen> {
           return _entryList(ctx, vault);
         },
       ),
+      // 新增条目（本地创建，推送后同步到桌面端）；回收站视图下隐藏
+      floatingActionButton: _trashMode
+          ? null
+          : FloatingActionButton(
+              tooltip: '新增条目',
+              child: const Icon(Icons.add),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const EntryEditScreen()),
+              ),
+            ),
     );
   }
 
@@ -130,13 +143,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Column(
       children: [
-        // 搜索栏
+        // 搜索栏（回收站模式下检索标题/用户名）
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: TextField(
             onChanged: vault.setSearchQuery,
             decoration: InputDecoration(
-              hintText: '搜索标题、用户名、URL...',
+              hintText: _trashMode ? '搜索回收站...' : '搜索标题、用户名、URL...',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: vault.searchQuery.isNotEmpty
                   ? IconButton(
@@ -151,20 +164,21 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        // 分类/收藏筛选
-        if (vault.categories.isNotEmpty)
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: [
-                _filterChip(ctx, '全部', _categoryFilter == null && !_favOnly, () {
-                  setState(() {
-                    _categoryFilter = null;
-                    _favOnly = false;
-                  });
-                }),
+        // 分类/收藏/回收站筛选
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              _filterChip(ctx, '全部', !_trashMode && _categoryFilter == null && !_favOnly, () {
+                setState(() {
+                  _categoryFilter = null;
+                  _favOnly = false;
+                  _trashMode = false;
+                });
+              }),
+              if (!_trashMode) ...[
                 _filterChip(ctx, '收藏', _favOnly, () {
                   setState(() {
                     _favOnly = !_favOnly;
@@ -179,15 +193,19 @@ class _HomeScreenState extends State<HomeScreen> {
                     });
                   }),
               ],
-            ),
+              _filterChip(ctx, '回收站', _trashMode, () {
+                setState(() => _trashMode = !_trashMode);
+              }),
+            ],
           ),
+        ),
         // 状态条（仅同步中显示）
         if (vault.isSyncing)
           LinearProgressIndicator(
             backgroundColor: Colors.transparent,
             valueColor: AlwaysStoppedAnimation(Theme.of(ctx).colorScheme.primary),
           ),
-        // 条目列表（下拉刷新 = 重新拉取解密）
+        // 条目列表（下拉刷新 = 重新拉取解密）；回收站视图渲染已删除项
         Expanded(
           child: RefreshIndicator(
             onRefresh: () async {
@@ -196,26 +214,78 @@ class _HomeScreenState extends State<HomeScreen> {
                 ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(err)));
               }
             },
-            child: shown.isEmpty
-                ? ListView( // 保证空态也可下拉刷新
-                    children: [
-                      const SizedBox(height: 80),
-                      Center(
-                        child: Text(
-                          vault.searchQuery.isNotEmpty ? '无匹配结果' : '暂无条目',
-                          style: TextStyle(color: Colors.grey.shade500),
-                        ),
+            child: _trashMode
+                ? _trashList(ctx, vault)
+                : shown.isEmpty
+                    ? ListView( // 保证空态也可下拉刷新
+                        children: [
+                          const SizedBox(height: 80),
+                          Center(
+                            child: Text(
+                              vault.searchQuery.isNotEmpty ? '无匹配结果' : '暂无条目',
+                              style: TextStyle(color: Colors.grey.shade500),
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        itemCount: shown.length,
+                        itemBuilder: (ctx, i) => _entryTile(ctx, shown[i]),
                       ),
-                    ],
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    itemCount: shown.length,
-                    itemBuilder: (ctx, i) => _entryTile(ctx, shown[i]),
-                  ),
           ),
         ),
       ],
+    );
+  }
+
+  /// 回收站列表：条目 + 恢复按钮（恢复为待推送修改）
+  Widget _trashList(BuildContext ctx, VaultProvider vault) {
+    final trash = vault.trashEntries;
+    if (trash.isEmpty) {
+      return ListView(
+        children: [
+          const SizedBox(height: 80),
+          Center(
+            child: Text('回收站为空', style: TextStyle(color: Colors.grey.shade500)),
+          ),
+        ],
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      itemCount: trash.length,
+      itemBuilder: (ctx, i) {
+        final e = trash[i];
+        return ListTile(
+          leading: Icon(Icons.delete_outline, color: Colors.grey.shade500),
+          title: Text(
+            e.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.grey.shade500),
+          ),
+          subtitle: Text(
+            e.username.isEmpty ? e.url : e.username,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+          ),
+          trailing: TextButton.icon(
+            icon: const Icon(Icons.restore, size: 16),
+            label: const Text('恢复'),
+            onPressed: () {
+              vault.restoreEntry(e.id);
+              ScaffoldMessenger.of(ctx).showSnackBar(
+                SnackBar(
+                  content: Text('「${e.title}」已恢复（待推送）'),
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 

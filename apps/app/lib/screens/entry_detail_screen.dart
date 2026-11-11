@@ -6,6 +6,7 @@ import '../models/vault_models.dart';
 import '../services/totp_service.dart';
 import '../services/vault_provider.dart';
 import '../utils/clipboard_guard.dart';
+import 'entry_edit_screen.dart';
 
 void _copyWithGuard(BuildContext ctx, String label, String value) {
   ClipboardGuard.instance.copy(value);
@@ -43,23 +44,21 @@ class EntryDetailScreen extends StatelessWidget {
                 ),
                 tooltip: '收藏',
                 onPressed: () {
-                  vault.upsertEntry(Entry(
-                    id: entry.id,
-                    title: entry.title,
-                    username: entry.username,
-                    password: entry.password,
-                    url: entry.url,
-                    note: entry.note,
-                    totpSecret: entry.totpSecret,
-                    category: entry.category,
-                    tags: entry.tags,
+                  vault.upsertEntry(entry.copyWith(
                     favorite: !entry.favorite,
-                    archived: entry.archived,
-                    deleted: entry.deleted,
-                    createdAt: entry.createdAt,
                     updatedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
                   ));
                 },
+              ),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: '编辑',
+                onPressed: () => Navigator.push(
+                  ctx,
+                  MaterialPageRoute(
+                    builder: (_) => EntryEditScreen(entry: entry),
+                  ),
+                ),
               ),
             ],
           ),
@@ -80,10 +79,48 @@ class EntryDetailScreen extends StatelessWidget {
               ],
               const SizedBox(height: 24),
               _meta(ctx, entry),
+              const SizedBox(height: 12),
+              // 移入回收站（软删除，推送后同步到桌面端）
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Theme.of(ctx).colorScheme.error,
+                ),
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('移入回收站'),
+                onPressed: () => _confirmDelete(ctx, vault, entry),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  /// 删除确认：软删除并返回上一页
+  void _confirmDelete(BuildContext ctx, VaultProvider vault, Entry entry) {
+    showDialog<void>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        title: const Text('移入回收站'),
+        content: Text('「${entry.title}」将移入回收站，推送后在桌面端回收站中可见，可恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dctx).colorScheme.error,
+            ),
+            onPressed: () {
+              vault.softDeleteEntry(entry.id);
+              Navigator.pop(dctx); // 关闭弹窗
+              Navigator.pop(ctx); // 返回列表
+            },
+            child: const Text('删除'),
+          ),
+        ],
+      ),
     );
   }
 

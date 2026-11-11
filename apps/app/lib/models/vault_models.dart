@@ -163,6 +163,37 @@ class Entry {
         'created_at': createdAt,
         'updated_at': updatedAt,
       };
+
+  /// 不可变更新（未传字段保持原值）
+  Entry copyWith({
+    String? title,
+    String? username,
+    String? password,
+    String? url,
+    String? note,
+    String? totpSecret,
+    String? category,
+    List<String>? tags,
+    bool? favorite,
+    bool? deleted,
+    int? updatedAt,
+  }) =>
+      Entry(
+        id: id,
+        title: title ?? this.title,
+        username: username ?? this.username,
+        password: password ?? this.password,
+        url: url ?? this.url,
+        note: note ?? this.note,
+        totpSecret: totpSecret ?? this.totpSecret,
+        category: category ?? this.category,
+        tags: tags ?? this.tags,
+        favorite: favorite ?? this.favorite,
+        archived: archived,
+        deleted: deleted ?? this.deleted,
+        createdAt: createdAt,
+        updatedAt: updatedAt ?? this.updatedAt,
+      );
 }
 
 class VaultData {

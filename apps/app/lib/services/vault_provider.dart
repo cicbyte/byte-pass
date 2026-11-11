@@ -9,6 +9,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vault_models.dart';
+import '../utils/uuid.dart';
 import 'crypto_service.dart';
 import 'sync_service.dart';
 
@@ -366,6 +367,47 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     _applyFilter();
     notifyListeners();
   }
+
+  /// 软删除（移入回收站）：推进 updatedAt，保证推送合并时删除胜过旧编辑
+  void softDeleteEntry(String id) {
+    if (_vaultData == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final idx = _vaultData!.entries.indexWhere((e) => e.id == id);
+    if (idx < 0) return;
+    _vaultData!.entries[idx] =
+        _vaultData!.entries[idx].copyWith(deleted: true, updatedAt: now);
+    _dirty = true;
+    _applyFilter();
+    notifyListeners();
+  }
+
+  /// 从回收站恢复（同样推进 updatedAt 压过删除时间戳）
+  void restoreEntry(String id) {
+    if (_vaultData == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final idx = _vaultData!.entries.indexWhere((e) => e.id == id);
+    if (idx < 0) return;
+    _vaultData!.entries[idx] =
+        _vaultData!.entries[idx].copyWith(deleted: false, updatedAt: now);
+    _dirty = true;
+    _applyFilter();
+    notifyListeners();
+  }
+
+  /// 回收站条目（受搜索过滤，与主列表一致的检索体验）
+  List<Entry> get trashEntries {
+    if (_vaultData == null) return [];
+    final q = _searchQuery.toLowerCase();
+    return _vaultData!.entries.where((e) {
+      if (!e.deleted) return false;
+      if (q.isEmpty) return true;
+      return e.title.toLowerCase().contains(q) ||
+          e.username.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  /// 生成新条目 ID（UUID v4）
+  String newEntryId() => UuidV4.generate();
 
   // ===== 配对管理 =====
 
