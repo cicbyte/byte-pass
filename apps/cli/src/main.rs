@@ -514,6 +514,7 @@ fn cmd_add(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::Error>
         totp_secret: String::new(),
         category,
         tags: vec![],
+        favorite: false,
     };
     commands::validate_entry_input(&input)?;
     let id = commands::add_entry(&mut data.entries, input)?;
@@ -543,6 +544,7 @@ fn cmd_edit(vault_name: &Option<String>, query: &str) -> Result<(), Box<dyn std:
         totp_secret: entry.totp_secret.clone(),
         category,
         tags: entry.tags.clone(),
+        favorite: entry.favorite,
     };
     commands::validate_entry_input(&input)?;
     commands::update_entry(&mut data.entries, &entry.id, input)?;

@@ -4,7 +4,7 @@
  *
  * 本地数据管理：vault 文件位置、导出/导入功能
  */
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import {
   FolderViewOutlined,
   ExportOutlined,
@@ -26,6 +26,19 @@ const importPreview = ref<ImportPreviewItem[]>([]);
 const importPath = ref("");
 const importModalVisible = ref(false);
 const importConfirmLoading = ref(false);
+
+/** 可导入数（状态为 Imported 的条目） */
+const importableCount = computed(() =>
+  importPreview.value.filter((i) => i.status === "Imported").length
+);
+
+/** 跳过原因：后端枚举 Skipped(String) 序列化为 { Skipped: "原因" } */
+function skipReason(status: ImportPreviewItem["status"]): string {
+  if (typeof status === "object" && status !== null && "Skipped" in (status as Record<string, unknown>)) {
+    return `跳过 · ${(status as Record<string, string>).Skipped}`;
+  }
+  return "跳过";
+}
 /** 加密导出文件的解密密码（随导入流程携带） */
 const importPassword = ref("");
 const passwordModalVisible = ref(false);
@@ -190,7 +203,8 @@ async function confirmImport() {
     <div class="storage-section">
       <div class="section-head">数据导入</div>
       <p class="hint">
-        从 JSON 或 CSV 文件导入密码条目。导入前会预览条目列表，确认后合并到当前保险库。
+        支持 byte-pass 导出文件（JSON/CSV/加密）、Chrome/Edge 浏览器密码导出（CSV）、
+        Bitwarden 导出（JSON），格式自动识别。导入前预览条目，重复条目（标题+用户名一致）自动跳过。
       </p>
       <button class="storage-btn" :disabled="importing" @click="handleImportClick">
         <ImportOutlined /> 导入数据
@@ -227,7 +241,9 @@ async function confirmImport() {
       cancel-text="取消"
     >
       <p class="import-summary">
-        共发现 <strong>{{ importPreview.length }}</strong> 条记录，将合并到当前保险库：
+        共发现 <strong>{{ importPreview.length }}</strong> 条记录：
+        <strong>{{ importableCount }}</strong> 条将导入，
+        <strong>{{ importPreview.length - importableCount }}</strong> 条跳过
       </p>
       <div class="import-list">
         <div v-for="(item, idx) in importPreview" :key="idx" class="import-item">
@@ -236,7 +252,7 @@ async function confirmImport() {
             <span class="import-username">{{ item.username }}</span>
           </div>
           <CheckCircleOutlined v-if="item.status === 'Imported'" class="import-ok" />
-          <span v-else class="import-skip" :title="typeof item.status === 'object' ? (item.status as any).Skipped : ''">跳过</span>
+          <span v-else class="import-skip">{{ skipReason(item.status) }}</span>
         </div>
       </div>
     </a-modal>

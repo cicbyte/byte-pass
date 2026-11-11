@@ -11,7 +11,7 @@ pub fn add_entry(entries: &mut Vec<Entry>, input: EntryInput) -> Result<String> 
         id: id.clone(), title: input.title, username: input.username,
         password: input.password, url: input.url, note: input.note,
         totp_secret: input.totp_secret, category: input.category,
-        tags: input.tags, favorite: false, archived: false,
+        tags: input.tags, favorite: input.favorite, archived: false,
         deleted: false, deleted_at: None,
         created_at: now, updated_at: now,
     });
@@ -114,7 +114,7 @@ mod tests {
     fn input(title: &str) -> EntryInput {
         EntryInput { title: title.into(), username: String::new(), password: String::new(),
             url: String::new(), note: String::new(), totp_secret: String::new(),
-            category: String::new(), tags: vec![] }
+            category: String::new(), tags: vec![], favorite: false }
     }
 
     #[test]

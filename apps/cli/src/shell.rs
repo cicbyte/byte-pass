@@ -344,6 +344,7 @@ fn cmd_add(data: &mut model::VaultData, key: &[u8], vname: &str) {
         totp_secret: String::new(),
         category,
         tags: vec![],
+        favorite: false,
     };
     match commands::validate_entry_input(&input) {
         Ok(_) => match commands::add_entry(&mut data.entries, input) {
@@ -410,6 +411,7 @@ fn cmd_edit(data: &mut model::VaultData, key: &[u8], vname: &str, query: &str) {
             totp_secret: entry.totp_secret.clone(),
             category,
             tags: entry.tags.clone(),
+            favorite: entry.favorite,
         };
         match commands::validate_entry_input(&input) {
             Ok(_) => match commands::update_entry(&mut data.entries, &entry.id, input) {

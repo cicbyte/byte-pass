@@ -42,6 +42,9 @@ pub struct EntryInput {
     pub category: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// 导入源携带的收藏标记（UI/CLI 新建时缺省 false）
+    #[serde(default)]
+    pub favorite: bool,
 }
 
 /// Vault 文件头（明文存储）

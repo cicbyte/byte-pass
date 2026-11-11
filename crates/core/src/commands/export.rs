@@ -170,10 +170,20 @@ pub fn import_entries(path: &Path, password: Option<&str>) -> Result<Vec<ImportR
         .unwrap_or("")
         .to_lowercase();
 
-    match ext.as_str() {
-        "json" => import_json(&content, password),
-        "csv" => import_csv(path),
-        _ => Err(Error::Vault(format!("不支持的文件格式: .{}", ext))),
+    match sniff_source(&content, &ext) {
+        ImportSource::BitwardenJson => parse_bitwarden_json(&content)
+            .map(|parsed| parsed.into_results()),
+        ImportSource::ChromeCsv => parse_chrome_csv(&content)
+            .map(|inputs| inputs.into_iter().map(|i| ImportResult {
+                title: i.title,
+                username: i.username,
+                status: ImportStatus::Imported,
+            }).collect()),
+        _ => match ext.as_str() {
+            "json" => import_json(&content, password),
+            "csv" => import_csv(path),
+            _ => Err(Error::Vault(format!("不支持的文件格式: .{}", ext))),
+        },
     }
 }
 
@@ -308,6 +318,7 @@ impl CsvImportEntry {
             totp_secret: unesc(self.totp_secret),
             category: unesc(self.category),
             tags,
+            favorite: self.favorite,
         }
     }
 }
@@ -346,6 +357,13 @@ pub fn parse_import_entries(path: &Path, password: Option<&str>) -> Result<Vec<c
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
+
+    // 外部格式按内容探测，扩展名不作数（浏览器导出的 .csv、Bitwarden 的 .json）
+    match sniff_source(&content, &ext) {
+        ImportSource::BitwardenJson => return parse_bitwarden_json(&content).map(|p| p.entries),
+        ImportSource::ChromeCsv => return parse_chrome_csv(&content),
+        _ => {}
+    }
 
     let data: ExportData = match ext.as_str() {
         "json" => {
@@ -387,8 +405,251 @@ pub fn parse_import_entries(path: &Path, password: Option<&str>) -> Result<Vec<c
             totp_secret: e.totp_secret,
             category: e.category,
             tags: e.tags,
+            favorite: e.favorite,
         })
         .collect())
+}
+
+// ===== 外部格式导入（浏览器 / Bitwarden）=====
+
+/// 导入源格式（按内容探测，不依赖扩展名）
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ImportSource {
+    /// 本产品 JSON（含加密信封）
+    OwnJson,
+    /// 本产品 CSV
+    OwnCsv,
+    /// Chrome/Edge/Brave 浏览器密码导出 CSV
+    ChromeCsv,
+    /// Bitwarden 未加密 JSON 导出
+    BitwardenJson,
+}
+
+/// 内容嗅探：浏览器 CSV 表头是 name,url,username,password；本产品是 title,...
+/// （Chrome 导出的 CSV 带 UTF-8 BOM，先剥掉）
+fn sniff_source(content: &str, ext: &str) -> ImportSource {
+    let trimmed = content.trim_start_matches('\u{feff}').trim_start();
+    if trimmed.starts_with('{') {
+        let is_bitwarden = serde_json::from_str::<serde_json::Value>(trimmed)
+            .ok()
+            .and_then(|v| v.get("items").map(|i| i.is_array()))
+            .unwrap_or(false);
+        return if is_bitwarden { ImportSource::BitwardenJson } else { ImportSource::OwnJson };
+    }
+    if ext != "csv" {
+        return ImportSource::OwnCsv;
+    }
+    let header = trimmed.lines().next().unwrap_or("").to_lowercase();
+    let has_browser_header = ["name", "url", "username", "password"]
+        .iter()
+        .all(|k| header.contains(k));
+    if has_browser_header && !header.starts_with("title") {
+        ImportSource::ChromeCsv
+    } else {
+        ImportSource::OwnCsv
+    }
+}
+
+/// 浏览器 CSV → EntryInput（表头字段按名取值，容忍列序/额外列差异）
+fn parse_chrome_csv(content: &str) -> Result<Vec<crate::model::EntryInput>> {
+    let content = content.trim_start_matches('\u{feff}');
+    let mut rdr = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_reader(content.as_bytes());
+    let headers: Vec<String> = rdr
+        .headers()
+        .map_err(|e| Error::Vault(format!("CSV 表头读取失败: {}", e)))?
+        .iter()
+        .map(|h| h.trim().to_lowercase())
+        .collect();
+    let idx = |keys: &[&str]| -> Option<usize> {
+        keys.iter()
+            .find_map(|k| headers.iter().position(|h| h == k))
+    };
+    let (i_title, i_user, i_pass) = (
+        idx(&["name", "title"]),
+        idx(&["username", "login_username"]),
+        idx(&["password", "login_password"]),
+    );
+    let (i_title, i_user, i_pass) = match (i_title, i_user, i_pass) {
+        (Some(t), Some(u), Some(p)) => (t, u, p),
+        _ => return Err(Error::Vault("不是有效的浏览器密码 CSV（缺少 name/username/password 列）".into())),
+    };
+    let (i_url, i_note) = (idx(&["url", "website"]), idx(&["note", "notes", "comment"]));
+
+    let mut inputs = Vec::new();
+    for rec in rdr.records() {
+        let rec = match rec {
+            Ok(r) => r,
+            Err(_) => continue, // 跳过损坏行
+        };
+        let get = |i: Option<usize>| i.and_then(|i| rec.get(i)).unwrap_or("").trim().to_string();
+        let title = get(Some(i_title));
+        if title.is_empty() {
+            continue;
+        }
+        inputs.push(crate::model::EntryInput {
+            title,
+            username: get(Some(i_user)),
+            password: get(Some(i_pass)),
+            url: get(i_url),
+            note: get(i_note),
+            totp_secret: String::new(),
+            category: String::new(),
+            tags: Vec::new(),
+            favorite: false,
+        });
+    }
+    Ok(inputs)
+}
+
+/// Bitwarden JSON 导出结构（未加密格式；type: 1=登录 2=安全笔记 3=银行卡 4=身份）
+#[derive(Deserialize)]
+struct BitwardenExport {
+    #[serde(default)]
+    folders: Vec<BitwardenFolder>,
+    items: Vec<BitwardenItem>,
+}
+
+#[derive(Deserialize)]
+struct BitwardenFolder {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct BitwardenItem {
+    name: String,
+    #[serde(rename = "type")]
+    kind: u32,
+    #[serde(default, rename = "folderId", alias = "folder_id")]
+    folder_id: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    favorite: bool,
+    #[serde(default)]
+    login: Option<BitwardenLogin>,
+    #[serde(default)]
+    fields: Vec<BitwardenField>,
+}
+
+#[derive(Deserialize)]
+struct BitwardenLogin {
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    password: Option<String>,
+    #[serde(default)]
+    totp: Option<String>,
+    #[serde(default)]
+    uris: Vec<BitwardenUri>,
+}
+
+#[derive(Deserialize)]
+struct BitwardenUri {
+    #[serde(default)]
+    uri: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct BitwardenField {
+    name: Option<String>,
+    value: Option<String>,
+}
+
+/// 外部格式解析产物：可导入条目 + 跳过项（带原因）
+struct ParsedExternal {
+    entries: Vec<crate::model::EntryInput>,
+    skipped: Vec<(String, String)>,
+}
+
+impl ParsedExternal {
+    fn into_results(self) -> Vec<ImportResult> {
+        let mut results: Vec<ImportResult> = self
+            .entries
+            .into_iter()
+            .map(|i| ImportResult {
+                title: i.title.clone(),
+                username: i.username,
+                status: ImportStatus::Imported,
+            })
+            .collect();
+        results.extend(self.skipped.into_iter().map(|(title, reason)| ImportResult {
+            title,
+            username: String::new(),
+            status: ImportStatus::Skipped(reason),
+        }));
+        results
+    }
+}
+
+fn parse_bitwarden_json(content: &str) -> Result<ParsedExternal> {
+    let content = content.trim_start_matches('\u{feff}');
+    let export: BitwardenExport = serde_json::from_str(content)
+        .map_err(|e| Error::Vault(format!("Bitwarden JSON 解析失败: {}", e)))?;
+    let folder_name = |id: &str| {
+        export
+            .folders
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| f.name.clone())
+            .unwrap_or_default()
+    };
+
+    let mut parsed = ParsedExternal { entries: Vec::new(), skipped: Vec::new() };
+    for item in export.items {
+        if item.kind != 1 && item.kind != 2 {
+            parsed.skipped.push((
+                item.name,
+                match item.kind {
+                    3 => "银行卡条目暂不支持导入".into(),
+                    4 => "身份条目暂不支持导入".into(),
+                    _ => "未知条目类型".into(),
+                },
+            ));
+            continue;
+        }
+
+        let mut note = item.notes.unwrap_or_default();
+        // 自定义字段附加到备注（字段名: 值 逐行）
+        if !item.fields.is_empty() {
+            let lines: Vec<String> = item
+                .fields
+                .iter()
+                .filter_map(|f| {
+                    Some(format!("{}: {}", f.name.as_deref()?, f.value.as_deref().unwrap_or("")))
+                })
+                .collect();
+            if !lines.is_empty() {
+                let section = format!("[导入字段]\n{}", lines.join("\n"));
+                note = if note.is_empty() { section } else { format!("{}\n\n{}", note, section) };
+            }
+        }
+
+        let (username, password, totp, url) = match &item.login {
+            Some(l) => (
+                l.username.clone().unwrap_or_default(),
+                l.password.clone().unwrap_or_default(),
+                l.totp.clone().unwrap_or_default(),
+                l.uris.iter().find_map(|u| u.uri.clone()).unwrap_or_default(),
+            ),
+            None => (String::new(), String::new(), String::new(), String::new()),
+        };
+
+        parsed.entries.push(crate::model::EntryInput {
+            title: item.name,
+            username,
+            password,
+            url,
+            note,
+            totp_secret: totp,
+            category: item.folder_id.as_deref().map(folder_name).unwrap_or_default(),
+            tags: Vec::new(),
+            favorite: item.favorite,
+        });
+    }
+    Ok(parsed)
 }
 
 #[cfg(test)]
@@ -463,5 +724,105 @@ mod tests {
         assert_eq!(parsed[0].note, "@sum(A1)");
         assert_eq!(parsed[0].category, "-cat");
         assert_eq!(parsed[0].tags, vec!["=tag".to_string()]);
+    }
+
+    /// Chrome 导出格式（带 UTF-8 BOM，name/url/username/password 列序）
+    #[test]
+    fn test_import_chrome_csv_with_bom() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chrome.csv");
+        let csv = "\u{feff}name,url,username,password\n\
+                   GitHub,https://github.com,octokat,Pass!123\n\
+                   ,https://no-title.com,u,p\n\
+                   Example,https://ex.com,\"user,inc\",\"p\"\"q\"\n";
+        std::fs::write(&path, csv).unwrap();
+
+        let parsed = parse_import_entries(&path, None).unwrap();
+        assert_eq!(parsed.len(), 2, "无标题行应被跳过");
+        assert_eq!(parsed[0].title, "GitHub");
+        assert_eq!(parsed[0].url, "https://github.com");
+        assert_eq!(parsed[0].username, "octokat");
+        assert_eq!(parsed[0].password, "Pass!123");
+        // 含逗号/引号的字段正确反转义
+        assert_eq!(parsed[1].username, "user,inc");
+        assert_eq!(parsed[1].password, "p\"q");
+
+        // 预览走同一探测路径
+        let results = import_entries(&path, None).unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(matches!(results[0].status, ImportStatus::Imported));
+    }
+
+    /// Edge 风格表头（列序不同 + 额外列）也能按名取值
+    #[test]
+    fn test_import_edge_csv_reordered_headers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("edge.csv");
+        std::fs::write(&path, "url,name,username,password,folder\nhttps://e.com,Edge,u1,p1,Work\n").unwrap();
+
+        let parsed = parse_import_entries(&path, None).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].title, "Edge");
+        assert_eq!(parsed[0].url, "https://e.com");
+    }
+
+    /// Bitwarden JSON：登录（文件夹→分类/TOTP/收藏/自定义字段）、安全笔记、银行卡跳过
+    #[test]
+    fn test_import_bitwarden_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bitwarden.json");
+        let json = r#"{
+          "encrypted": false,
+          "folders": [{"id": "f1", "name": "工作"}],
+          "items": [
+            {"name": "GitHub", "type": 1, "folderId": "f1", "favorite": true,
+             "notes": "主力账号",
+             "login": {"username": "octokat", "password": "Pass!123",
+                        "totp": "otpauth://totp/GitHub?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+                        "uris": [{"uri": "https://github.com"}]},
+             "fields": [{"name": "恢复码", "value": "abc123"}]},
+            {"name": "会员卡密码", "type": 2, "notes": "只存文本"},
+            {"name": "招行卡", "type": 3, "login": null},
+            {"name": "身份证", "type": 4, "login": null}
+          ]
+        }"#;
+        std::fs::write(&path, json).unwrap();
+
+        // 预览：2 条可导入 + 2 条跳过（银行卡/身份）
+        let results = import_entries(&path, None).unwrap();
+        assert_eq!(results.len(), 4);
+        let imported: Vec<_> = results.iter().filter(|r| matches!(r.status, ImportStatus::Imported)).collect();
+        let skipped: Vec<_> = results.iter().filter(|r| matches!(r.status, ImportStatus::Skipped(_))).collect();
+        assert_eq!(imported.len(), 2);
+        assert_eq!(skipped.len(), 2);
+        assert!(skipped.iter().any(|r| r.title == "招行卡"));
+
+        // 解析：登录条目字段映射完整
+        let parsed = parse_import_entries(&path, None).unwrap();
+        assert_eq!(parsed.len(), 2);
+        let gh = &parsed[0];
+        assert_eq!(gh.title, "GitHub");
+        assert_eq!(gh.username, "octokat");
+        assert_eq!(gh.url, "https://github.com");
+        assert_eq!(gh.category, "工作");
+        assert!(gh.favorite);
+        assert!(gh.totp_secret.starts_with("otpauth://totp/"));
+        assert!(gh.note.contains("主力账号"));
+        assert!(gh.note.contains("[导入字段]"));
+        assert!(gh.note.contains("恢复码: abc123"));
+        // 安全笔记：无密码、note 保留
+        let note = &parsed[1];
+        assert_eq!(note.title, "会员卡密码");
+        assert_eq!(note.password, "");
+        assert_eq!(note.note, "只存文本");
+    }
+
+    #[test]
+    fn test_sniff_source() {
+        assert_eq!(sniff_source("{\"items\": []}", "json"), ImportSource::BitwardenJson);
+        assert_eq!(sniff_source("{\"version\":1}", "json"), ImportSource::OwnJson);
+        assert_eq!(sniff_source("name,url,username,password\n", "csv"), ImportSource::ChromeCsv);
+        assert_eq!(sniff_source("title,username,password\n", "csv"), ImportSource::OwnCsv);
+        assert_eq!(sniff_source("\u{feff}name,url,username,password\n", "csv"), ImportSource::ChromeCsv);
     }
 }
