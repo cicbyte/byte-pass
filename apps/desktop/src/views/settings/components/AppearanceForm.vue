@@ -364,7 +364,7 @@ function onImportFile(e: Event) {
 .color-picker::-webkit-color-swatch-wrapper { padding: 0; }
 .color-picker::-webkit-color-swatch { border: none; border-radius: 3px; }
 .color-label { flex: 1; font-size: 13px; color: var(--text-secondary); }
-.color-hex { width: 110px; border: 1px solid var(--border-light); border-radius: 3px; padding: 3px 6px; font-size: 12px; font-family: "JetBrains Mono", monospace; background: var(--bg-input); color: var(--text-secondary); }
+.color-hex { width: 110px; border: 1px solid var(--border-light); border-radius: 3px; padding: 3px 6px; font-size: 12px; font-family: var(--font-mono, "JetBrains Mono", monospace); background: var(--bg-input); color: var(--text-secondary); }
 .color-hex:focus { outline: none; border-color: var(--color-primary); }
 .color-hex:disabled { opacity: 0.6; }
 

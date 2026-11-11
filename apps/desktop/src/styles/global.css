@@ -18,13 +18,19 @@
   --spacing-lg: 24px;
   --spacing-xl: 32px;
 
+  /* 等宽数字/代码（TOTP、计数、校验码） */
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
   /* 圆角 */
-  /* 浮动面板（浮动面板） */
+  /* 浮动面板（浮动面板）——仪器质感：顶部内高光线 + 带色温的投影 */
   --radius-panel: 14px;
-  --shadow-panel: 0 1px 2px rgba(28,29,33,0.03), 0 8px 24px -16px rgba(28,29,33,0.08);
-  --shadow-panel-hover: 0 1px 3px rgba(28,29,33,0.05), 0 12px 32px -14px rgba(28,29,33,0.12);
-  --color-nav-hover: rgba(128,128,128,0.08);
-  --color-nav-active: rgba(128,128,128,0.14);
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 12px 30px -16px rgba(30, 45, 80, 0.25);
+  --shadow-panel-hover: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 16px 36px -16px rgba(30, 45, 80, 0.32);
+  /* 面板描边：浅色淡冷灰，暗色微光白线（跟主题派生） */
+  --border-panel: color-mix(in srgb, var(--border-base) 60%, transparent);
+  /* 导航 hover/选中：主色低透明度 tint（跟随任意预设，替代中性灰） */
+  --color-nav-hover: color-mix(in srgb, var(--color-primary) 6%, transparent);
+  --color-nav-active: color-mix(in srgb, var(--color-primary) 13%, transparent);
   --radius-xs: 3px;
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -216,8 +222,8 @@ body.asset-preview-open .app-layout {
 
 /* ===== 暗色模式 shell-panel 覆盖 ===== */
 [data-theme="dark"] {
-  --shadow-panel: 0 1px 2px rgba(0,0,0,0.15), 0 8px 24px -16px rgba(0,0,0,0.35);
-  --shadow-panel-hover: 0 1px 3px rgba(0,0,0,0.2), 0 12px 32px -14px rgba(0,0,0,0.45);
-  --color-nav-hover: rgba(255,255,255,0.06);
-  --color-nav-active: rgba(255,255,255,0.10);
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 2px rgba(0, 0, 0, 0.2), 0 16px 40px -20px rgba(0, 0, 0, 0.6);
+  --shadow-panel-hover: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 3px rgba(0, 0, 0, 0.25), 0 20px 44px -20px rgba(0, 0, 0, 0.7);
+  /* 暗色面板描边用微光白线（border-base 的实色在暗底上过重） */
+  --border-panel: rgba(255, 255, 255, 0.07);
 }

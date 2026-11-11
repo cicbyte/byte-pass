@@ -695,7 +695,7 @@ kbd {
   background: var(--bg-elevated, rgba(255, 255, 255, 0.1));
   border: 1px solid var(--border-light, rgba(255, 255, 255, 0.15));
   border-radius: 4px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 11px;
   color: var(--text-secondary, #94a3b8);
 }

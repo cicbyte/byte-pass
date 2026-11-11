@@ -10,7 +10,14 @@
  */
 import { theme as antdTheme } from "ant-design-vue";
 import type { ThemeColors, Appearance, RegionOverrides, RegionOverrideKey } from "./types";
-import { EXT_CSS_VARS, REGION_DEFS, defaultRegions } from "./presets";
+import { EXT_CSS_VARS, REGION_DEFS, defaultRegions, hexToRgb } from "./presets";
+
+/** 主色是否偏亮（相对亮度 > 0.7）——亮主色（如纸墨暗色的纸白，亮度 ~0.9）上的
+ *  反白文字要用墨字，避免白上白；其余预设暗色主色亮度 ~0.63，保持白字观感不变 */
+function isLightPrimary(hex: string): boolean {
+  const [r, g, b] = hexToRgb(hex);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.7;
+}
 
 /** 基础 bg → -orig（供 :root color-mix 半透明派生） */
 const BASE_BG: Record<string, string> = {
@@ -93,6 +100,8 @@ export function buildAntdToken(colors: ThemeColors, appearance: Appearance) {
       borderRadius: 6,
       fontFamily: "'Inter','PingFang SC','Microsoft YaHei',sans-serif",
       fontSize: 14,
+      // 反白文字（主按钮/选中态等）：主色偏亮（纸墨暗色的纸白）时用墨字
+      colorTextLightSolid: isLightPrimary(colors.primary) ? "#1b1c1f" : "#ffffff",
     },
     components: {
       Layout: {

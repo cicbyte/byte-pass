@@ -319,7 +319,7 @@ kbd {
   background: var(--bg-elevated);
   border: 1px solid var(--border-light);
   border-radius: 4px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 12px;
   color: var(--text-primary);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);

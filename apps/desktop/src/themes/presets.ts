@@ -1,8 +1,8 @@
 /**
- * 主题色板：5 套内置预设（派生）+ 1 套自定义。
+ * 主题色板：6 套内置预设 + 1 套自定义。
  *
  * 「好看」的来源（移植自 ax）：
- * - blue 预设用精调 slate 中性色板（NEUTRAL），浅/深各一套；
+ * - paper/blue 预设用整套精调专色板（PAPER/NEUTRAL），浅/深各一套；
  * - 其余预设只定义 primary + bgBase，由 derivePaletteFromBase 派生带色相的协调中性色
  *   （背景/边框/输入框/浮层向白或黑渐变，文字保持中性 slate 保证可读）。
  *
@@ -46,8 +46,11 @@ export const EXT_CSS_VARS: Record<string, string> = {
   shadowMd: "--shadow-md",
 };
 
+/** 基础层专色板类型（bg/text/border 9 token，主色与派生项由 buildPresetColors 组装） */
+type BaseLayerPalette = Omit<ThemeColors, "primary" | "primaryBg" | "colorHover" | "textDisabled" | "primaryHover" | "primaryActive" | "primaryBorder" | "success" | "warning" | "danger" | "info" | "successBg" | "warningBg" | "dangerBg" | "infoBg" | "shadowMd">;
+
 /** blue 预设的精调 slate 中性色板（浅/深各一套）—— 配色协调的根基 */
-const NEUTRAL: Record<ResolvedMode, Omit<ThemeColors, "primary" | "primaryBg" | "colorHover" | "textDisabled" | "primaryHover" | "primaryActive" | "primaryBorder" | "success" | "warning" | "danger" | "info" | "successBg" | "warningBg" | "dangerBg" | "infoBg" | "shadowMd">> = {
+const NEUTRAL: Record<ResolvedMode, BaseLayerPalette> = {
   dark: {
     bgBase: "#0f172a",
     bgSurface: "#1e293b",
@@ -72,8 +75,37 @@ const NEUTRAL: Record<ResolvedMode, Omit<ThemeColors, "primary" | "primaryBg" | 
   },
 };
 
-/** 5 套预设主色 + 底色（浅/深；色值与 ax 完全一致） */
+/** paper（纸墨）专色板：主色即墨——浅色为暖灰画布 + 白纸 + 墨色主按钮；
+ *  深色为暖炭夜纸 + 纸白主按钮。全套手工调配而非派生，是低饱和墨色的
+ *  「无彩」方案：品牌色让位于文字本身 */
+const PAPER: Record<ResolvedMode, BaseLayerPalette> = {
+  light: {
+    bgBase: "#f1f1ee",
+    bgSurface: "#ffffff",
+    bgInput: "#f3f3f1",
+    bgElevated: "#f8f8f7",
+    textPrimary: "#1c1d21",
+    textSecondary: "#5c6167",
+    textTertiary: "#97999d",
+    borderBase: "#dcdcd9",
+    borderLight: "#e9e9e7",
+  },
+  dark: {
+    bgBase: "#191a1c",
+    bgSurface: "#232527",
+    bgInput: "#2d2f31",
+    bgElevated: "#282a2c",
+    textPrimary: "#ececee",
+    textSecondary: "#a3a6aa",
+    textTertiary: "#74777c",
+    borderBase: "#3a3c3f",
+    borderLight: "#2d2f31",
+  },
+};
+
+/** 6 套预设主色 + 底色（浅/深；paper/blue 另有整套专色板） */
 export const PRESETS: Record<BuiltinPreset, { label: string; primary: Record<ResolvedMode, string>; bgBase: Record<ResolvedMode, string> }> = {
+  paper: { label: "纸墨", primary: { light: "#1b1c1f", dark: "#f2f2f0" }, bgBase: { light: "#f1f1ee", dark: "#191a1c" } },
   blue: { label: "经典蓝", primary: { light: "#2563eb", dark: "#60a5fa" }, bgBase: { light: "#f8fafc", dark: "#0f172a" } },
   emerald: { label: "翡翠绿", primary: { light: "#059669", dark: "#34d399" }, bgBase: { light: "#f1f6f3", dark: "#0a1612" } },
   violet: { label: "紫罗兰", primary: { light: "#7c3aed", dark: "#a78bfa" }, bgBase: { light: "#f5f2f8", dark: "#140f1d" } },
@@ -83,6 +115,7 @@ export const PRESETS: Record<BuiltinPreset, { label: string; primary: Record<Res
 
 /** 预设列表（UI 用，固定顺序） */
 export const PRESET_LIST: { key: BuiltinPreset; label: string }[] = [
+  { key: "paper", label: "纸墨" },
   { key: "blue", label: "经典蓝" },
   { key: "emerald", label: "翡翠绿" },
   { key: "violet", label: "紫罗兰" },
@@ -201,8 +234,9 @@ export function deriveBaseLayer(base: string, mode: ResolvedMode, primary: strin
 export function buildPresetColors(preset: BuiltinPreset, mode: ResolvedMode): ThemeColors {
   const def = PRESETS[preset];
   const primary = def.primary[mode];
-  // blue 沿用精调 slate 中性色（视觉零变化）；其余由带调性底色派生
-  const base = preset === "blue" ? NEUTRAL[mode] : deriveBaseLayer(def.bgBase[mode], mode, primary);
+  // paper/blue 有整套精调专色板（视觉零妥协）；其余由带调性底色派生
+  const base =
+    preset === "paper" ? PAPER[mode] : preset === "blue" ? NEUTRAL[mode] : deriveBaseLayer(def.bgBase[mode], mode, primary);
   const sup = SUPPLEMENT[mode];
   const states = derivePrimaryStates(primary);
   return {

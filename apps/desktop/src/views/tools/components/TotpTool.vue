@@ -195,7 +195,7 @@ function formatTime(seconds: number): string {
 }
 
 .totp-code {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 22px;
   font-weight: 700;
   color: var(--color-primary);
@@ -241,7 +241,7 @@ function formatTime(seconds: number): string {
 
 .totp-remaining {
   font-size: 11px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   color: var(--text-tertiary);
   width: 24px;
   text-align: right;

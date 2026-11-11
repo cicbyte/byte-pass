@@ -80,12 +80,12 @@ const emit = defineEmits<{
   border-radius: 3px;
 }
 
-/* 分组标题：静态文字分隔，不可点击 */
+/* 分组标题：静态文字分隔，不可点击（仪器标签：小号 + 宽字距） */
 .nav-label-title {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-tertiary);
-  letter-spacing: 0.05em;
+  letter-spacing: 0.12em;
   padding: 14px 10px 4px;
   user-select: none;
   white-space: nowrap;
@@ -122,13 +122,16 @@ const emit = defineEmits<{
 .nav-item:hover .nav-icon {
   color: var(--text-primary);
 }
+/* 选中态：主色 tint 底 + 左侧主色竖线 + 图标光晕（仪器面板语言） */
 .nav-item.active {
   background: var(--color-nav-active, rgba(128, 128, 128, 0.14));
   font-weight: 550;
-  color: var(--text-primary);
+  color: var(--color-primary);
+  box-shadow: inset 2px 0 0 var(--color-primary);
 }
 .nav-item.active .nav-icon {
   color: var(--color-primary);
+  filter: drop-shadow(0 0 5px var(--color-primary-border, transparent));
 }
 
 /* 顶层独立项：视觉更重 */

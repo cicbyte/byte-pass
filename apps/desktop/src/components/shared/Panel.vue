@@ -73,7 +73,7 @@ defineProps<{
 :deep(.head-count) {
   font-size: 11px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   background: var(--bg-input);
   padding: 1px 7px;
   border-radius: 10px;

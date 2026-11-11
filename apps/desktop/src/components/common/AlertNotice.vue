@@ -77,7 +77,7 @@ const defaultIcon = computed(() => {
   background: var(--bg-input);
   padding: 1px 5px;
   border-radius: 3px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 11px;
 }
 

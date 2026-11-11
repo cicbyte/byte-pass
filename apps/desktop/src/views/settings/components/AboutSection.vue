@@ -142,13 +142,13 @@ const version = ref("0.1.0");
   font-weight: 700;
   color: var(--text-primary);
   letter-spacing: -0.3px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .about-sub {
   font-size: 12px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .about-tech-row {
@@ -159,7 +159,7 @@ const version = ref("0.1.0");
 
 .about-tech-item {
   font-size: 12px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   color: var(--text-secondary);
   background: var(--bg-input);
   padding: 3px 10px;

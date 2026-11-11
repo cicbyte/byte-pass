@@ -338,7 +338,7 @@ async function confirmImport() {
 }
 
 .mono {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .hint {

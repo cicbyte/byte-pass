@@ -1,7 +1,7 @@
 /**
  * 主题 store（对齐 ax 三层架构）
  *
- * 状态：preset（5 预设 + custom）/ mode（auto·light·dark）/ custom（自定义浅深色板）/
+ * 状态：preset（6 预设 + custom）/ mode（auto·light·dark）/ custom（自定义浅深色板）/
  *       regions（区域覆盖表，浅深各一套，跨预设保留）
  * apply()：注入基础层 + 扩展层 + 区域覆盖 CSS 变量 + antd ConfigProvider + Monaco。
  *
@@ -48,7 +48,7 @@ interface ThemeState {
 }
 
 function isPresetKey(v: unknown): v is PresetKey {
-  return v === "blue" || v === "emerald" || v === "violet" || v === "amber" || v === "rose" || v === "custom";
+  return v === "paper" || v === "blue" || v === "emerald" || v === "violet" || v === "amber" || v === "rose" || v === "custom";
 }
 function isMode(v: unknown): v is Mode {
   return v === "auto" || v === "light" || v === "dark";

@@ -310,7 +310,7 @@ function handleDelete(name: string, count: number) {
   font-size: 22px;
   font-weight: 700;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .stat-label {
@@ -353,7 +353,7 @@ function handleDelete(name: string, count: number) {
 .tag-count {
   font-size: 12px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   flex-shrink: 0;
 }
 

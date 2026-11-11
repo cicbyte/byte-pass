@@ -234,7 +234,7 @@ export default { name: "SyncSection" };
   margin-top: 4px;
   font-size: 13px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .vault-tag {
@@ -294,7 +294,7 @@ export default { name: "SyncSection" };
 .pairing-value {
   font-size: 13px;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 .pairing-value.code {
   font-size: 16px;

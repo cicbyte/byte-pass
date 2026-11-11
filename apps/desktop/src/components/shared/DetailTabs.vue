@@ -57,7 +57,7 @@ defineEmits<{ (e: "update:modelValue", key: string): void }>();
 }
 .tab-count {
   font-size: 11px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   background: var(--bg-input);
   padding: 0 5px;
   border-radius: 8px;

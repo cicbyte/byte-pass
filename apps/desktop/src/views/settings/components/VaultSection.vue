@@ -270,7 +270,7 @@ export default { name: "VaultSection" };
   font-size: 14px;
   font-weight: 500;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .bio-row {

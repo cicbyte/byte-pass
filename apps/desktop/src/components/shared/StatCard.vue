@@ -63,7 +63,7 @@ defineEmits<{ (e: "click"): void }>();
   font-size: 30px;
   font-weight: 700;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   line-height: 1;
 }
 .stat-label {

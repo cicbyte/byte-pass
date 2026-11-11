@@ -20,8 +20,8 @@ export type Appearance = "light" | "dark";
 export type Mode = AppearanceMode;
 export type ResolvedMode = Appearance;
 
-/** 6 套预设 key（5 内置 + 自定义） */
-export type PresetKey = "blue" | "emerald" | "violet" | "amber" | "rose" | "custom";
+/** 7 套预设 key（6 内置 + 自定义） */
+export type PresetKey = "paper" | "blue" | "emerald" | "violet" | "amber" | "rose" | "custom";
 /** 内置预设 key（不含 custom） */
 export type BuiltinPreset = Exclude<PresetKey, "custom">;
 

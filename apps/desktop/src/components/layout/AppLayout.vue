@@ -56,7 +56,12 @@ onMounted(() => {
   height: 100vh;
   width: 100vw;
   overflow: hidden;
-  background: var(--bg-base);
+  /* 画布：顶部中心微亮的深空渐晕（浅色为顶部柔光），替代纯平色 */
+  background: radial-gradient(
+    1200px 760px at 50% -12%,
+    color-mix(in srgb, var(--bg-base) 86%, #ffffff 14%),
+    var(--bg-base) 62%
+  );
   color: var(--text-primary);
   gap: 8px;
   padding: 8px 10px 10px;
@@ -65,7 +70,7 @@ onMounted(() => {
 /* 浮动圆角面板（shell-panel）——背景/边框/阴影统一由此类提供 */
 .shell-panel {
   background: var(--bg-surface);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--border-panel, var(--border-light));
   border-radius: var(--radius-panel, 14px);
   box-shadow: var(--shadow-panel, 0 1px 2px rgba(28,29,33,0.03), 0 8px 24px -16px rgba(28,29,33,0.08));
   overflow: hidden;

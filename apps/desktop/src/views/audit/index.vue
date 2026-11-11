@@ -285,7 +285,7 @@ export default { name: "AuditView" };
   font-size: 28px;
   font-weight: 700;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 .stat-label { font-size: 12px; color: var(--text-tertiary); }
 .leak-card { min-height: 92px; justify-content: center; }

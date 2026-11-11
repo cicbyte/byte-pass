@@ -255,7 +255,7 @@ watch(() => options.value.use_symbols, () => { if (modalOpen.value) doGenerate()
 .gen-pw-input {
   flex: 1;
   min-width: 0;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 18px;
   font-weight: 600;
   color: var(--text-primary);
@@ -331,7 +331,7 @@ watch(() => options.value.use_symbols, () => { if (modalOpen.value) doGenerate()
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   width: 28px;
   text-align: right;
   flex-shrink: 0;
@@ -369,7 +369,7 @@ watch(() => options.value.use_symbols, () => { if (modalOpen.value) doGenerate()
 }
 .opt-toggle.active .opt-toggle-label { color: var(--color-primary); }
 .opt-toggle-sample {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 10px;
   color: var(--text-tertiary);
 }

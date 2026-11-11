@@ -330,7 +330,7 @@ export default { name: "CategoriesView" };
   font-size: 22px;
   font-weight: 700;
   color: var(--text-primary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .stat-label {
@@ -377,7 +377,7 @@ export default { name: "CategoriesView" };
 .cat-count {
   font-size: 12px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   flex-shrink: 0;
 }
 

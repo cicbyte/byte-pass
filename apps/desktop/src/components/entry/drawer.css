@@ -35,7 +35,7 @@
 }
 
 .totp-code {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
   font-size: 22px;
   font-weight: 700;
   color: var(--color-primary);
@@ -46,7 +46,7 @@
 .totp-remaining {
   font-size: 11px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 
 .tags-input {

@@ -195,7 +195,7 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .gen-display { display: flex; align-items: center; gap: 12px; padding: 24px 20px 14px; }
 .gen-pw {
   flex: 1; min-width: 0;
-  font-family: "JetBrains Mono", monospace; font-size: 19px; font-weight: 600;
+  font-family: var(--font-mono, "JetBrains Mono", monospace); font-size: 19px; font-weight: 600;
   color: var(--text-primary); word-break: break-all; line-height: 1.5;
   letter-spacing: 0.5px; user-select: all;
 }
@@ -231,7 +231,7 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .opt-row { display: flex; align-items: center; gap: 12px; }
 .opt-label { font-size: 13px; color: var(--text-secondary); width: 56px; flex-shrink: 0; }
 .opt-slider { flex: 1; }
-.opt-val { font-size: 14px; font-weight: 600; color: var(--text-primary); font-family: "JetBrains Mono", monospace; width: 28px; text-align: right; flex-shrink: 0; }
+.opt-val { font-size: 14px; font-weight: 600; color: var(--text-primary); font-family: var(--font-mono, "JetBrains Mono", monospace); width: 28px; text-align: right; flex-shrink: 0; }
 .opt-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .opt-chip {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
@@ -241,6 +241,6 @@ watch([() => options.value.length, () => options.value.use_lowercase, () => opti
 .opt-chip:hover { border-color: var(--color-primary-border); }
 .opt-chip.active { border-color: var(--color-primary); background: var(--color-primary-bg); }
 .chip-label { font-size: 12px; color: var(--text-primary); font-weight: 500; }
-.chip-sample { font-size: 11px; color: var(--text-tertiary); font-family: "JetBrains Mono", monospace; }
+.chip-sample { font-size: 11px; color: var(--text-tertiary); font-family: var(--font-mono, "JetBrains Mono", monospace); }
 .opt-chip:not(.active) .chip-label { color: var(--text-tertiary); }
 </style>

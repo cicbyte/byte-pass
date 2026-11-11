@@ -25,6 +25,6 @@ defineProps<{ collapsed: boolean }>();
 .sidebar-version {
   font-size: 11px;
   color: var(--text-tertiary);
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
 }
 </style>
