@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/vault_models.dart';
 import '../services/totp_service.dart';
 import '../services/vault_provider.dart';
+import '../theme/bp_theme.dart';
 import '../utils/clipboard_guard.dart';
 import 'entry_edit_screen.dart';
 
@@ -15,6 +15,7 @@ void _copyWithGuard(BuildContext ctx, String label, String value) {
   );
 }
 
+/// 条目详情：hero 卡 + 字段行 + TOTP 实时码
 class EntryDetailScreen extends StatelessWidget {
   final String entryId;
 
@@ -22,16 +23,16 @@ class EntryDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = BpColors.of(context);
     return Consumer<VaultProvider>(
       builder: (ctx, vault, _) {
         final entry = vault.getEntryById(entryId);
         if (entry == null) {
           return Scaffold(
             appBar: AppBar(),
-            body: const Center(child: Text('条目不存在')),
+            body: Center(child: Text('条目不存在', style: TextStyle(color: c.sub))),
           );
         }
-
 
         return Scaffold(
           appBar: AppBar(
@@ -40,7 +41,7 @@ class EntryDetailScreen extends StatelessWidget {
               IconButton(
                 icon: Icon(
                   entry.favorite ? Icons.star : Icons.star_border,
-                  color: entry.favorite ? Colors.amber : null,
+                  color: entry.favorite ? c.star : c.sub,
                 ),
                 tooltip: '收藏',
                 onPressed: () {
@@ -50,50 +51,246 @@ class EntryDetailScreen extends StatelessWidget {
                   ));
                 },
               ),
-              IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: '编辑',
-                onPressed: () => Navigator.push(
-                  ctx,
-                  MaterialPageRoute(
-                    builder: (_) => EntryEditScreen(entry: entry),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onTap: () => Navigator.push(
+                    ctx,
+                    MaterialPageRoute(builder: (_) => EntryEditScreen(entry: entry)),
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: c.card,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: c.line),
+                    ),
+                    child: Text('编辑', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.ink)),
                   ),
                 ),
               ),
             ],
           ),
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              if (entry.username.isNotEmpty) _field(ctx, '用户名', entry.username, true),
-              if (entry.password.isNotEmpty) _passwordField(ctx, '密码', entry.password),
-              if (entry.url.isNotEmpty) _field(ctx, '网址', entry.url, true),
-              if (entry.category.isNotEmpty) _chip(ctx, '分类', entry.category),
-              if (entry.tags.isNotEmpty)
-                _tags(ctx, entry.tags),
-              if (entry.note.isNotEmpty)
-                _note(ctx, entry.note),
-              if (entry.totpSecret.isNotEmpty) ...[
-                _TotpBlock(secret: entry.totpSecret),
-                _field(ctx, 'TOTP Secret', entry.totpSecret, true),
-              ],
-              const SizedBox(height: 24),
-              _meta(ctx, entry),
+              _heroCard(ctx, entry),
               const SizedBox(height: 12),
+              _fieldsCard(ctx, entry),
+              if (entry.note.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _noteCard(ctx, entry.note),
+              ],
+              const SizedBox(height: 20),
               // 移入回收站（软删除，推送后同步到桌面端）
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Theme.of(ctx).colorScheme.error,
+              GestureDetector(
+                onTap: () => _confirmDelete(ctx, vault, entry),
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    '移入回收站',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.danger),
+                  ),
                 ),
-                icon: const Icon(Icons.delete_outline),
-                label: const Text('移入回收站'),
-                onPressed: () => _confirmDelete(ctx, vault, entry),
               ),
             ],
           ),
         );
       },
     );
+  }
+
+  /// Hero 卡：分类色块 + 标题 + 域名/分类
+  Widget _heroCard(BuildContext ctx, Entry entry) {
+    final c = BpColors.of(ctx);
+    final color = c.tileFor(entry.title);
+    final letter = entry.title.isEmpty ? '?' : entry.title.trim()[0].toUpperCase();
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Center(
+              child: Text(
+                letter,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.title,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    if (entry.url.isNotEmpty) entry.url,
+                    if (entry.category.isNotEmpty) entry.category,
+                    if (entry.tags.isNotEmpty) entry.tags.take(2).join(' · '),
+                  ].join(' · '),
+                  style: TextStyle(fontSize: 13, color: c.sub),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 字段卡：用户名/密码/TOTP/验证信息，复制为圆形按钮
+  Widget _fieldsCard(BuildContext ctx, Entry entry) {
+    final c = BpColors.of(ctx);
+    return Container(
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          if (entry.username.isNotEmpty) _fieldRow(ctx, '用户名', entry.username),
+          if (entry.password.isNotEmpty) _passwordRow(ctx, entry.password),
+          if (entry.url.isNotEmpty) _fieldRow(ctx, '网址', entry.url),
+          if (entry.totpSecret.isNotEmpty) ...[
+            _TotpBlock(secret: entry.totpSecret),
+            _fieldRow(ctx, 'TOTP Secret', entry.totpSecret, mono: true),
+          ],
+          if (entry.createdAt > 0) _metaRow(ctx, '创建', _fmtDate(entry.createdAt)),
+          if (entry.updatedAt > 0) _metaRow(ctx, '更新', _fmtDate(entry.updatedAt), last: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _fieldRow(BuildContext ctx, String label, String value, {bool mono = false, bool last = false}) {
+    final c = BpColors.of(ctx);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: TextStyle(fontSize: 12, color: c.sub)),
+                    const SizedBox(height: 2),
+                    SelectableText(
+                      value,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: mono ? 'monospace' : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _roundBtn(ctx, Icons.content_copy, '复制', () => _copyWithGuard(ctx, label, value)),
+            ],
+          ),
+        ),
+        if (!last) Divider(height: 1, indent: 16, endIndent: 16, color: c.line),
+      ],
+    );
+  }
+
+  Widget _passwordRow(BuildContext ctx, String value) {
+    final c = BpColors.of(ctx);
+    return _PasswordField(label: '密码', value: value, dividerColor: c.line, roundBuilder: _roundBtn);
+  }
+
+  Widget _metaRow(BuildContext ctx, String label, String value, {bool last = false}) {
+    final c = BpColors.of(ctx);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 9, 16, 9),
+          child: Row(
+            children: [
+              Text(label, style: TextStyle(fontSize: 12.5, color: c.sub)),
+              const Spacer(),
+              Text(value, style: TextStyle(fontSize: 12.5, color: c.sub)),
+            ],
+          ),
+        ),
+        if (!last) Divider(height: 1, indent: 16, endIndent: 16, color: c.line),
+      ],
+    );
+  }
+
+  /// 圆形操作钮（复制/显隐）
+  Widget _roundBtn(BuildContext ctx, IconData icon, String tooltip, VoidCallback onTap) {
+    final c = BpColors.of(ctx);
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Tooltip(
+        message: tooltip,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: Color.lerp(c.bg, c.ink, 0.06),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 15, color: c.sub),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _noteCard(BuildContext ctx, String note) {
+    final c = BpColors.of(ctx);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('备注', style: TextStyle(fontSize: 12, color: c.sub)),
+          const SizedBox(height: 6),
+          SelectableText(note, style: const TextStyle(fontSize: 14, height: 1.6)),
+        ],
+      ),
+    );
+  }
+
+  String _fmtDate(int unix) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(unix * 1000);
+    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} '
+        '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
   }
 
   /// 删除确认：软删除并返回上一页
@@ -109,9 +306,7 @@ class EntryDetailScreen extends StatelessWidget {
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dctx).colorScheme.error,
-            ),
+            style: FilledButton.styleFrom(backgroundColor: BpColors.of(dctx).danger),
             onPressed: () {
               vault.softDeleteEntry(entry.id);
               Navigator.pop(dctx); // 关闭弹窗
@@ -123,123 +318,22 @@ class EntryDetailScreen extends StatelessWidget {
       ),
     );
   }
-
-  Widget _field(BuildContext ctx, String label, String value, bool copyable) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-          const SizedBox(height: 4),
-          Row(
-            children: [
-              Expanded(
-                child: SelectableText(
-                  value,
-                  style: const TextStyle(fontSize: 16),
-                ),
-              ),
-              if (copyable)
-                IconButton(
-                  icon: const Icon(Icons.copy, size: 18),
-                  tooltip: '复制',
-                  onPressed: () => _copyWithGuard(ctx, label, value),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _passwordField(BuildContext ctx, String label, String value) {
-    return _PasswordField(label: label, value: value);
-  }
-
-  Widget _chip(BuildContext ctx, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-          const SizedBox(height: 4),
-          Chip(
-            label: Text(value),
-            visualDensity: VisualDensity.compact,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tags(BuildContext ctx, List<String> tags) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('标签', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: tags.map((t) => Chip(
-              label: Text(t, style: const TextStyle(fontSize: 12)),
-              visualDensity: VisualDensity.compact,
-            )).toList(),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _note(BuildContext ctx, String note) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('备注', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-          const SizedBox(height: 4),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: SelectableText(note, style: const TextStyle(fontSize: 14)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _meta(BuildContext ctx, Entry entry) {
-    final created = DateTime.fromMillisecondsSinceEpoch(entry.createdAt * 1000);
-    final updated = DateTime.fromMillisecondsSinceEpoch(entry.updatedAt * 1000);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('创建: ${_fmt(created)}', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
-        const SizedBox(height: 2),
-        Text('更新: ${_fmt(updated)}', style: TextStyle(color: Colors.grey.shade600, fontSize: 11)),
-      ],
-    );
-  }
-
-  String _fmt(DateTime dt) =>
-      '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} '
-      '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
 }
+
+typedef _RoundBtnBuilder = Widget Function(BuildContext, IconData, String, VoidCallback);
 
 class _PasswordField extends StatefulWidget {
   final String label;
   final String value;
+  final Color dividerColor;
+  final _RoundBtnBuilder roundBuilder;
 
-  const _PasswordField({required this.label, required this.value});
+  const _PasswordField({
+    required this.label,
+    required this.value,
+    required this.dividerColor,
+    required this.roundBuilder,
+  });
 
   @override
   State<_PasswordField> createState() => _PasswordFieldState();
@@ -250,44 +344,45 @@ class _PasswordFieldState extends State<_PasswordField> {
 
   @override
   Widget build(BuildContext ctx) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(widget.label, style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-          const SizedBox(height: 4),
-          Row(
+    final c = BpColors.of(ctx);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+          child: Row(
             children: [
               Expanded(
-                child: SelectableText(
-                  _visible ? widget.value : '••••••••••••',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontFamily: _visible ? 'monospace' : null,
-                    letterSpacing: _visible ? 1 : 3,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.label, style: TextStyle(fontSize: 12, color: c.sub)),
+                    const SizedBox(height: 2),
+                    SelectableText(
+                      _visible ? widget.value : '••••••••••••••••',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: _visible ? 'monospace' : null,
+                        letterSpacing: _visible ? 1 : 2,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              IconButton(
-                icon: Icon(_visible ? Icons.visibility_off : Icons.visibility, size: 18),
-                tooltip: _visible ? '隐藏' : '显示',
-                onPressed: () => setState(() => _visible = !_visible),
-              ),
-              IconButton(
-                icon: const Icon(Icons.copy, size: 18),
-                tooltip: '复制',
-                onPressed: () => _copyWithGuard(ctx, widget.label, widget.value),
-              ),
+              widget.roundBuilder(ctx, _visible ? Icons.visibility_off : Icons.visibility, _visible ? '隐藏' : '显示', () {
+                setState(() => _visible = !_visible);
+              }),
+              widget.roundBuilder(ctx, Icons.content_copy, '复制', () => _copyWithGuard(ctx, widget.label, widget.value)),
             ],
           ),
-        ],
-      ),
+        ),
+        Divider(height: 1, indent: 16, endIndent: 16, color: widget.dividerColor),
+      ],
     );
   }
 }
 
-/// TOTP 实时验证码：等宽数字 + 周期倒计时进度，点击复制（走剪贴板守卫）
+/// TOTP 实时验证码：品牌蓝大码 + 倒计时环，点击复制（走剪贴板守卫）
 class _TotpBlock extends StatefulWidget {
   final String secret;
 
@@ -332,76 +427,75 @@ class _TotpBlockState extends State<_TotpBlock> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final c = BpColors.of(context);
     if (_info == null) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
         child: Text('TOTP secret 无效：$_parseError',
-            style: TextStyle(color: cs.error, fontSize: 12)),
+            style: TextStyle(color: c.danger, fontSize: 12.5)),
       );
     }
     final period = _info!.period;
     final progress = (_result.remainingSeconds / period).clamp(0.0, 1.0);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('TOTP 验证码',
-              style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-          const SizedBox(height: 6),
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _copyWithGuard(context, '验证码', _result.code),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: cs.outlineVariant.withOpacity(0.5)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _result.code,
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w600,
-                        fontFamily: 'monospace',
-                        letterSpacing: 4,
-                        color: cs.primary,
+    return Column(
+      children: [
+        InkWell(
+          onTap: () => _copyWithGuard(context, '验证码', _result.code),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('验证码 · ${_result.remainingSeconds}s 后刷新',
+                          style: TextStyle(fontSize: 12, color: c.sub)),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${_result.code.substring(0, _result.code.length ~/ 2)} '
+                        '${_result.code.substring(_result.code.length ~/ 2)}',
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'monospace',
+                          letterSpacing: 3,
+                          color: c.brand,
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                  SizedBox(
-                    width: 26,
-                    height: 26,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CircularProgressIndicator(
-                          value: progress,
-                          strokeWidth: 2.5,
-                          color: progress < 0.25 ? cs.error : cs.primary,
+                ),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CircularProgressIndicator(
+                        value: progress,
+                        strokeWidth: 4,
+                        strokeCap: StrokeCap.round,
+                        color: progress < 0.2 ? c.danger : c.brand,
+                        backgroundColor: c.line,
+                      ),
+                      Center(
+                        child: Text(
+                          '${_result.remainingSeconds}',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.sub),
                         ),
-                        Center(
-                          child: Text(
-                            '${_result.remainingSeconds}',
-                            style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
-                  Icon(Icons.copy, size: 18, color: cs.onSurfaceVariant),
-                ],
-              ),
+                ),
+                const SizedBox(width: 6),
+                Icon(Icons.content_copy, size: 15, color: c.sub),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+        Divider(height: 1, indent: 16, endIndent: 16, color: c.line),
+      ],
     );
   }
 }

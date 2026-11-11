@@ -1,4 +1,5 @@
 /// vault 数据模型（与 Rust 端 crates/core/src/model.rs JSON 对齐）
+library;
 
 class VaultFile {
   final VaultHeader header;

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/sync_service.dart';
 import '../services/vault_provider.dart';
+import '../theme/bp_theme.dart';
 import 'pairing_scan_screen.dart';
 
 class SyncScreen extends StatefulWidget {
@@ -60,111 +61,135 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   Widget _statusCard(VaultProvider vault) {
-    final color = vault.status.contains('成功') || vault.status.contains('已同步')
-        ? Colors.green
-        : vault.status.contains('失败') || vault.status.contains('未')
-            ? Colors.orange
-            : Colors.blue;
-
-    return Card(
-      child: ListTile(
-        leading: Icon(Icons.circle, color: color, size: 12),
-        title: Text(vault.status),
-        subtitle: vault.syncConfig != null
-            ? Text('${vault.syncConfig!.host}:${vault.syncConfig!.port}')
-            : null,
-        trailing: vault.isSyncing
-            ? const SizedBox(
-                width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-            : null,
+    final c = BpColors.of(context);
+    final ok = vault.status.contains('成功') || vault.status.contains('已同步');
+    final bad = vault.status.contains('失败') || vault.status.contains('未');
+    final color = ok ? const Color(0xFF34B36B) : bad ? c.danger : c.brand;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: color, boxShadow: [
+              BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 6),
+            ]),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(vault.status, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                if (vault.syncConfig != null)
+                  Text(
+                    '${vault.syncConfig!.host}:${vault.syncConfig!.port}',
+                    style: TextStyle(fontSize: 12.5, color: c.sub, fontFamily: 'monospace'),
+                  ),
+              ],
+            ),
+          ),
+          if (vault.isSyncing)
+            const SizedBox(
+              width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+        ],
       ),
     );
   }
 
   Widget _pairingForm(BuildContext ctx, VaultProvider vault) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('配对桌面端', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            const SizedBox(height: 4),
-            Text(
-              '在桌面端 设置 → 同步 中开启服务器，\n扫码或输入配对信息',
-              style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            // 扫码配对（首选）
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.qr_code_scanner),
-                label: const Text('扫码配对'),
-                onPressed: () => _scan(ctx),
+    final c = BpColors.of(ctx);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('配对桌面端', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 4),
+          Text(
+            '在桌面端 设置 → 同步 中开启服务器，\n扫码或输入配对信息',
+            style: TextStyle(color: c.sub, fontSize: 13),
+          ),
+          const SizedBox(height: 16),
+          // 扫码配对（首选，品牌蓝主按钮）
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: c.brand,
+                foregroundColor: Colors.white,
               ),
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Text('扫码配对'),
+              onPressed: () => _scan(ctx),
             ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const Expanded(child: Divider()),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('或 手动输入',
-                      style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-                ),
-                const Expanded(child: Divider()),
-              ],
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _hostCtrl,
-              onChanged: (_) => _onManualChanged(),
-              decoration: const InputDecoration(
-                labelText: '桌面端 IP',
-                hintText: '例如 192.168.1.100',
-                prefixIcon: Icon(Icons.lan),
-                border: OutlineInputBorder(),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: Divider(color: c.line)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text('或 手动输入', style: TextStyle(color: c.sub, fontSize: 12.5)),
               ),
-              keyboardType: TextInputType.number,
+              Expanded(child: Divider(color: c.line)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _hostCtrl,
+            onChanged: (_) => _onManualChanged(),
+            decoration: const InputDecoration(
+              labelText: '桌面端 IP',
+              hintText: '例如 192.168.1.100',
+              prefixIcon: Icon(Icons.lan),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _portCtrl,
-              onChanged: (_) => _onManualChanged(),
-              decoration: const InputDecoration(
-                labelText: '端口',
-                prefixIcon: Icon(Icons.numbers),
-                border: OutlineInputBorder(),
-              ),
-              keyboardType: TextInputType.number,
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _portCtrl,
+            onChanged: (_) => _onManualChanged(),
+            decoration: const InputDecoration(
+              labelText: '端口',
+              prefixIcon: Icon(Icons.numbers),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _keyCtrl,
-              onChanged: _onKeyChanged,
-              decoration: const InputDecoration(
-                labelText: '配对密钥（Base64URL）',
-                hintText: '扫码自动填入，或从桌面端复制',
-                helperText: '也支持直接粘贴完整配对串（bp-sync://…）',
-                prefixIcon: Icon(Icons.key),
-                border: OutlineInputBorder(),
-              ),
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _keyCtrl,
+            onChanged: _onKeyChanged,
+            decoration: const InputDecoration(
+              labelText: '配对密钥（Base64URL）',
+              hintText: '扫码自动填入，或从桌面端复制',
+              helperText: '也支持直接粘贴完整配对串（bp-sync://…）',
+              prefixIcon: Icon(Icons.key),
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                icon: _isRegistering
-                    ? const SizedBox(width: 16, height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.link),
-                label: Text(_isRegistering ? '配对中...' : '配对'),
-                onPressed: _isRegistering ? null : () => _pair(ctx, vault),
-              ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: _isRegistering
+                  ? const SizedBox(width: 16, height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.link),
+              label: Text(_isRegistering ? '配对中...' : '配对'),
+              onPressed: _isRegistering ? null : () => _pair(ctx, vault),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -213,52 +238,122 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   Widget _syncActions(BuildContext ctx, VaultProvider vault) {
+    final c = BpColors.of(ctx);
+    Widget actionRow(IconData icon, String title, String? sub, VoidCallback? onTap, {bool last = false}) {
+      return Column(
+        children: [
+          InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              child: Row(
+                children: [
+                  Icon(icon, size: 20, color: c.brand),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                        if (sub != null)
+                          Text(sub, style: TextStyle(fontSize: 12.5, color: c.sub)),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 18, color: c.sub),
+                ],
+              ),
+            ),
+          ),
+          if (!last) Divider(height: 1, indent: 48, color: c.line),
+        ],
+      );
+    }
+
     return Column(
       children: [
-        Card(
+        // 统计瓦：本地 / 远端 / 待推送
+        Row(
+          children: [
+            _statTile(ctx, '${vault.localRevision}', '本地 revision', const Color(0xFF2C8F58)),
+            const SizedBox(width: 8),
+            _statTile(ctx, '${vault.remoteRevision}', '远端 revision', const Color(0xFF2C8F58)),
+            const SizedBox(width: 8),
+            _statTile(
+              ctx,
+              vault.hasUnsyncedChanges ? '有' : '无',
+              '待推送',
+              vault.hasUnsyncedChanges ? c.danger : c.sub,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        // 操作卡
+        Container(
+          decoration: BoxDecoration(
+            color: c.card,
+            borderRadius: BorderRadius.circular(18),
+          ),
           child: Column(
             children: [
-              ListTile(
-                leading: const Icon(Icons.cloud_download),
-                title: const Text('拉取保险库'),
-                subtitle: Text(
-                  vault.needsSync
-                      ? '远端 revision ${vault.remoteRevision} > 本地 ${vault.localRevision}'
-                      : '本地已是最新（revision ${vault.localRevision}）',
-                ),
-                trailing: vault.isSyncing
-                    ? const SizedBox(width: 20, height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.chevron_right),
-                onTap: vault.isSyncing ? null : () => _pull(ctx, vault),
+              actionRow(
+                Icons.cloud_download,
+                '拉取保险库',
+                vault.needsSync
+                    ? '远端 revision ${vault.remoteRevision} > 本地 ${vault.localRevision}'
+                    : '本地已是最新（revision ${vault.localRevision}）',
+                vault.isSyncing ? null : () => _pull(ctx, vault),
               ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.cloud_upload),
-                title: const Text('推送保险库'),
-                subtitle: const Text('将本地 vault 推送到桌面端'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: vault.isSyncing ? null : () => _push(ctx, vault),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: const Text('检查远端'),
-                onTap: () => vault.checkRemote(),
-              ),
+              actionRow(Icons.cloud_upload, '推送保险库', '将本地 vault 推送到桌面端', vault.isSyncing ? null : () => _push(ctx, vault)),
+              actionRow(Icons.refresh, '检查远端', null, () => vault.checkRemote(), last: true),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        Card(
-          child: ListTile(
-            leading: Icon(Icons.link_off, color: Colors.red.shade300),
-            title: Text('取消配对', style: TextStyle(color: Colors.red.shade300)),
-            subtitle: const Text('删除配对信息和本地 vault 数据'),
-            onTap: () => _confirmUnpair(ctx, vault),
+        // 取消配对
+        GestureDetector(
+          onTap: () => _confirmUnpair(ctx, vault),
+          child: Container(
+            height: 48,
+            decoration: BoxDecoration(
+              color: c.card,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.link_off, size: 18, color: c.danger),
+                const SizedBox(width: 8),
+                Text('取消配对', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.danger)),
+              ],
+            ),
           ),
         ),
       ],
+    );
+  }
+
+  /// 统计瓦（数字 + 标签）
+  Widget _statTile(BuildContext ctx, String value, String label, Color color) {
+    final c = BpColors.of(ctx);
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          children: [
+            Text(
+              value,
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, fontFamily: 'monospace', color: color),
+            ),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(fontSize: 12.5, color: c.sub)),
+          ],
+        ),
+      ),
     );
   }
 
