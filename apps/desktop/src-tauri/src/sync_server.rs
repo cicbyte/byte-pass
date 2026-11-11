@@ -300,6 +300,18 @@ fn route_request(
                 return respond_json(request, 401, &json!({"error": "认证失败"}));
             }
 
+            // 可选 ?nonce=<base64(16B)>：为移动端自生成的新 nonce 派生子密钥
+            // （推送时换新 nonce，避免同 key 同 nonce 重用；不传则用当前 vault nonce）
+            let query_nonce: Option<Vec<u8>> = {
+                use base64::Engine;
+                let q = request.url().replace("/sync/vault/key", "");
+                let q = q.strip_prefix('?').unwrap_or("");
+                q.split('&')
+                    .find_map(|kv| kv.strip_prefix("nonce="))
+                    .and_then(|v| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(v).ok())
+                    .filter(|v| v.len() == 16)
+            };
+
             let state = app.state::<crate::state::AppState>();
             let key = {
                 let v = match state.vault.lock() {
@@ -317,20 +329,25 @@ fn route_request(
                     use base64::Engine;
                     let engine = base64::engine::general_purpose::STANDARD;
 
-                    // 获取 vault nonce 用于派生子密钥
-                    let state2 = app.state::<crate::state::AppState>();
-                    let vault_name = state2.vault.lock().ok()
-                        .filter(|v| !v.is_locked)
-                        .map(|v| v.vault_name.clone())
-                        .unwrap_or_default();
-                    drop(state2);
+                    // 获取 vault nonce 用于派生子密钥（移动端带 ?nonce= 时用其自生成的新 nonce）
+                    let nonce16: Vec<u8> = match query_nonce {
+                        Some(n) => n,
+                        None => {
+                            let state2 = app.state::<crate::state::AppState>();
+                            let vault_name = state2.vault.lock().ok()
+                                .filter(|v| !v.is_locked)
+                                .map(|v| v.vault_name.clone())
+                                .unwrap_or_default();
+                            drop(state2);
 
-                    let nonce16: Vec<u8> = vault::list_vaults()
-                        .into_iter()
-                        .find(|v| v.name == vault_name)
-                        .and_then(|e| vault::load_vault(&e.file).ok())
-                        .map(|vf| vf.header.nonce[..16.min(vf.header.nonce.len())].to_vec())
-                        .unwrap_or_default();
+                            vault::list_vaults()
+                                .into_iter()
+                                .find(|v| v.name == vault_name)
+                                .and_then(|e| vault::load_vault(&e.file).ok())
+                                .map(|vf| vf.header.nonce[..16.min(vf.header.nonce.len())].to_vec())
+                                .unwrap_or_default()
+                        }
+                    };
 
                     // HChaCha20 派生子密钥（Rust 端算好，移动端直接用标准 ChaCha20-Poly1305）
                     let subkey: Vec<u8> = if nonce16.len() == 16 {
