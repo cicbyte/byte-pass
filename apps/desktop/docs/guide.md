@@ -1,78 +1,68 @@
 # 快速开始
 
-## 安装
+byte-pass 提供桌面端、命令行 CLI、终端 TUI 与移动端 App 四种使用方式，共享同一份核心逻辑。
 
-CICBYTE 提供 CLI（`cic`）与桌面端两种使用方式。
-
-```bash
-# 构建 CLI
-cargo build -p cic
-# 可执行文件位于 target/debug/cic（release 构建用 target/release/cic）
-```
-
-## 初始化
-
-首次运行会自动在 `~/.cicbyte/byte-app/`（或 `$CICBYTE_HOME`）下创建数据目录。
+## 桌面端
 
 ```bash
-cic --version
+git clone https://github.com/cicbyte/byte-pass.git
+cd byte-pass/apps/desktop && pnpm install && pnpm tauri dev
 ```
 
-## 添加 Registry 并同步
+首次启动进入保险库列表页：
+
+1. **新建保险库**——设置名称与主密码（至少 8 位，含大小写字母、数字和符号）
+2. **解锁**——输入主密码；启用 Windows Hello 后可用指纹 / 人脸 / PIN 快速解锁
+3. **管理条目**——添加、搜索、收藏、归档；删除的条目进入回收站可恢复
+
+## CLI
 
 ```bash
-# 添加一个 Registry 源
-cic registry add my-registry https://example.com/registry/
-
-# 同步：拉取 index.yaml + 增量下载 manifest 到本地缓存
-cic sync
+cargo build -p byte-pass-cli --release
+# 可执行文件位于 target/release/bp
 ```
-
-## 浏览与安装应用
 
 ```bash
-# 列出应用商店全部应用（多源合并）
-cic apps
-
-# 按分类筛选
-cic apps --category cli
-
-# 安装（git clone / cargo install / docker pull）
-cic install <app-id>
-
-# 查看已安装
-cic installed
+bp init --name personal          # 创建保险库
+bp add --vault personal          # 添加条目（交互式）
+bp list --vault personal         # 列出条目
+bp vault default personal        # 设为默认，之后无需 --vault
 ```
 
-## 启动与停止
+## Shell（交互模式）
+
+输入一次密码后免密操作，闲置超时自动锁定：
 
 ```bash
-# 启动：执行 manifest 的 runtime.command，记 pid/port
-cic start <app-id>
+bp shell
 
-# 查看状态
-cic status <app-id>
-
-# 停止
-cic stop <app-id>
+personal> list
+personal> get GitHub
+personal> copy GitHub pass
+personal> trash                  # 移入回收站
+personal> exit
 ```
 
-## 扫描项目生成草稿
+## TUI（终端界面）
 
 ```bash
-# 启发式推断 package.json / Cargo.toml / git remote，输出 manifest 草稿
-cic scan ./my-project --output my-project.yaml
+bp tui --vault personal
 ```
 
-审阅后放入 Registry 的 `manifests/` 目录即可被 `cic sync` 拉取。
+快捷键：`←→` 切换面板 · `j/k` 导航 · `c` 复制密码 · `f` 收藏 · `/` 搜索 · `q` 退出
 
 ## 数据目录
 
-默认 `~/.cicbyte/byte-app/`，可用 `CICBYTE_HOME` 环境变量覆盖。
+默认 `~/.cicbyte/apps/byte-pass/`：
 
 | 路径 | 内容 |
 | --- | --- |
-| `data/store/<registry>/` | Registry 缓存（index + manifests） |
-| `data/installed/<cat>/<id>/` | git 安装的应用代码 |
-| `data/db/cicbyte.db` | SQLite（registries + installed_apps） |
-| `data/logs/<id>.log` | 应用运行日志 |
+| `vaults/*.bps` | 加密保险库文件 |
+| `vaults/vaults.json` | 保险库注册表（名称与提示） |
+| `config/config.json` | 应用配置（自动锁定等） |
+| `config/biometric/*.bin` | Windows Hello 快速解锁密钥（DPAPI 加密） |
+
+## 下一步
+
+- [CLI 命令参考](/cli) — `bp` 全部命令
+- [局域网同步](/sync) — 桌面端与移动端数据同步

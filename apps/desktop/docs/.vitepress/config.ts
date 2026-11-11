@@ -1,10 +1,10 @@
 import { defineConfig } from 'vitepress'
 
-// CICBYTE 文档站配置
+// byte-pass 文档站配置
 // base 设为 /docs/：构建产物部署到桌面端 public/docs/，经 Tauri webview 同源 iframe 加载
 export default defineConfig({
-  title: 'CICBYTE',
-  description: '协议驱动的个人开发项目应用市场',
+  title: 'byte-pass',
+  description: '本地优先的密码管理器 · 零知识 · 端到端加密',
   base: '/docs/',
   lang: 'zh-CN',
   lastUpdated: true,
@@ -12,8 +12,7 @@ export default defineConfig({
     nav: [
       { text: '指南', link: '/guide' },
       { text: 'CLI', link: '/cli' },
-      { text: 'Registry', link: '/registry' },
-      { text: 'MCP', link: '/mcp' },
+      { text: '同步', link: '/sync' },
     ],
     sidebar: [
       {
@@ -27,8 +26,7 @@ export default defineConfig({
         text: '参考',
         items: [
           { text: 'CLI 命令', link: '/cli' },
-          { text: 'Registry 协议', link: '/registry' },
-          { text: 'MCP 工具', link: '/mcp' },
+          { text: '局域网同步', link: '/sync' },
         ],
       },
     ],

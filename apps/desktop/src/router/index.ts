@@ -64,7 +64,13 @@ const routes = [
     component: () => import("@/views/tools/index.vue"),
     meta: { title: "工具箱", group: "密码", fullsize: true },
   },
-  // ===== 设置 =====
+  // ===== 文档与设置 =====
+  {
+    path: "/docs",
+    name: "docs",
+    component: () => import("@/views/docs/index.vue"),
+    meta: { title: "文档", fullsize: true },
+  },
   {
     path: "/settings",
     name: "settings",

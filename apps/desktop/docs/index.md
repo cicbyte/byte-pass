@@ -2,9 +2,9 @@
 layout: home
 
 hero:
-  name: CICBYTE
-  text: 协议驱动的应用市场
-  tagline: 用 Registry 协议统一管理你的个人开发项目 — 同步、安装、运行
+  name: byte-pass
+  text: 本地优先的密码管理器
+  tagline: 零知识 · 端到端加密 · 数据永不离开你的设备
   actions:
     - theme: brand
       text: 快速开始
@@ -14,16 +14,16 @@ hero:
       link: /cli
 
 features:
-  - title: Registry 同步
-    details: HTTP 拉取 index + 增量下载 manifest，多源按优先级合并去重。
-  - title: 一键安装
-    details: 按 manifest 执行 git clone / cargo install / docker pull，自动记录版本与路径。
-  - title: 进程管理
-    details: cic start/stop 拉起应用，记录 pid/port，日志 tee 到文件；端口冲突预检。
-  - title: MCP 集成
-    details: 内嵌 MCP 服务器，9 个工具供 Cursor / Claude Desktop 查询与安装应用。
-  - title: 项目扫描
-    details: cic scan 启发式推断 package.json / Cargo.toml / git remote，生成 manifest 草稿。
-  - title: 桌面端
-    details: Vue 3 + Tauri 桌面应用，应用商店 / 注册中心 / 已安装 可视化管理。
+  - title: 零知识架构
+    details: 无云端、无后门、无数据外泄风险。主密码仅存在于内存，关闭即销毁。
+  - title: 三端覆盖
+    details: 桌面 GUI、命令行 CLI、终端 TUI 与移动端 App 共享同一份核心逻辑。
+  - title: 多保险库
+    details: 按场景隔离密码（个人、工作、家庭），互不干扰。
+  - title: TOTP 双因素
+    details: 内置验证码生成，支持 Base32 与 otpauth:// URI，无需额外 Authenticator。
+  - title: Windows Hello
+    details: 指纹 / 人脸 / PIN 快速解锁，免输主密码（Windows）。
+  - title: 回收站与健康审计
+    details: 条目软删除可恢复；随时检查弱密码、重复使用与已知泄露。
 ---

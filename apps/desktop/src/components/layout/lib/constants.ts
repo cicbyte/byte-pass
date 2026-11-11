@@ -17,6 +17,7 @@ import {
   DeleteOutlined,
   ToolOutlined,
   ClusterOutlined,
+  FileTextOutlined,
 } from "@ant-design/icons-vue";
 
 export interface MenuItem {
@@ -65,6 +66,7 @@ export const menuGroups: MenuGroup[] = [
     label: "系统",
     icon: SettingOutlined,
     children: [
+      { key: "/docs", icon: FileTextOutlined },
       { key: "/settings", icon: SettingOutlined },
     ],
   },
@@ -80,6 +82,7 @@ export const labelOf: Record<string, string> = {
   "/tools": "工具箱",
   "/categories": "分类管理",
   "/tags": "标签管理",
+  "/docs": "文档",
   "/settings": "设置",
 };
 
