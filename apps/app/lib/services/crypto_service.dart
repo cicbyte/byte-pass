@@ -39,18 +39,22 @@ class CryptoService {
   }
 
   /// 加密 VaultData 为 VaultFile
+  ///
+  /// [nonce24]：每次推送必须传全新随机 24 字节 nonce（并配对 getSubkey(nonce16)
+  /// 派生的子密钥），杜绝同 key 同 nonce 重用；缺省沿用 header.nonce 仅为兼容。
   static Future<VaultFile> encryptVault({
     required VaultData data,
     required String subkeyB64,
     required VaultHeader header,
     int? newRevision,
+    List<int>? nonce24,
   }) async {
     final subkey = base64.decode(subkeyB64);
     final plaintext = utf8.encode(jsonEncode(data.toJson()));
-    final nonce24 = header.nonce;
+    final nonce = nonce24 ?? header.nonce;
 
     final nonce12 = List<int>.filled(12, 0);
-    nonce12.setRange(4, 12, nonce24.sublist(16, 24));
+    nonce12.setRange(4, 12, nonce.sublist(16, 24));
 
     final secretBox = await _aead.encrypt(
       plaintext,
@@ -65,7 +69,7 @@ class CryptoService {
         updatedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
         kdf: header.kdf,
         cipher: 'xchacha20poly1305',
-        nonce: nonce24,
+        nonce: List<int>.from(nonce),
         hint: header.hint,
       ),
       ciphertext: [...secretBox.cipherText, ...secretBox.mac.bytes],

@@ -5,19 +5,28 @@ library vault_provider;
 /// 流程：配对 → 拉取加密 vault + 派生密钥 → 本地解密 → 条目浏览
 
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'dart:math';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vault_models.dart';
 import 'crypto_service.dart';
 import 'sync_service.dart';
 
-class VaultProvider extends ChangeNotifier {
+class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
+  /// 加密随机源（密码学安全）
+  static final Random _random = Random.secure();
+
   SyncConfig? _syncConfig;
   SyncService? _syncService;
   VaultFile? _localVault;
   VaultInfo? _remoteInfo;
   String _status = '未连接';
   bool _isSyncing = false;
+
+  /// 后台自动锁定：切后台超过此时长即清除解密数据
+  static const backgroundLockAfter = Duration(seconds: 30);
+  DateTime? _pausedAt;
+  bool _dirty = false; // 本地有未推送修改（收藏等）
 
   // 解密状态
   String? _subkeyB64; // base64 派生密钥（内存，不持久化）
@@ -39,11 +48,44 @@ class VaultProvider extends ChangeNotifier {
   int get localRevision => _localVault?.header.revision ?? 0;
   int get remoteRevision => _remoteInfo?.revision ?? 0;
   bool get needsSync => localRevision < remoteRevision;
+  bool get hasUnsyncedChanges => _dirty;
   String get vaultName => _remoteInfo?.vaultName ?? _localVault?.header.hint ?? '';
 
   VaultProvider() {
+    WidgetsBinding.instance.addObserver(this);
     _loadConfig();
     _loadVault();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // ===== 生命周期：后台自动锁定 =====
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _pausedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed && _pausedAt != null) {
+      final away = DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
+      if (away >= backgroundLockAfter && isDecrypted) {
+        lockLocal();
+      }
+    }
+  }
+
+  /// 清除解密数据回到锁定态（密文 vault 与配对配置保留，可重新拉取解锁）
+  void lockLocal() {
+    _vaultData = null;
+    _subkeyB64 = null;
+    _filteredEntries = [];
+    _searchQuery = '';
+    _status = '已锁定（后台超时）';
+    notifyListeners();
   }
 
   // ===== 持久化 =====
@@ -162,8 +204,12 @@ class VaultProvider extends ChangeNotifier {
         vault: _localVault!,
         subkeyB64: keyB64,
       );
-      _vaultData = data;
+      // 并发写保护：本地有未推送修改时合并进拉取结果，不静默丢改动
+      final hadDirty = _dirty && _vaultData != null;
+      _vaultData = hadDirty ? _mergeLocalInto(data) : data;
       _subkeyB64 = keyB64;
+      // 合并后本地与远端仍有差异（含本地编辑），保持待推送标记
+      _dirty = hadDirty;
       _applyFilter();
       _isSyncing = false;
       _status = '已同步并解密（revision $localRevision，${data.entries.where((e) => !e.deleted).length} 条）';
@@ -178,6 +224,31 @@ class VaultProvider extends ChangeNotifier {
     }
   }
 
+  /// 拉取结果与本地未推送修改的合并（与桌面端保存合并同一规则）：
+  /// 同 id 取 updatedAt 新者、单侧新增保留、分类/标签并集。
+  VaultData _mergeLocalInto(VaultData pulled) {
+    final local = _vaultData!;
+    final entries = [...pulled.entries];
+    final categories = [...pulled.categories];
+    final tags = [...pulled.tags];
+
+    for (final le in local.entries) {
+      final idx = entries.indexWhere((e) => e.id == le.id);
+      if (idx < 0) {
+        entries.add(le); // 本地旁路新增
+      } else if (le.updatedAt > entries[idx].updatedAt) {
+        entries[idx] = le; // 本地编辑更新
+      }
+    }
+    for (final c in local.categories) {
+      if (!categories.contains(c)) categories.add(c);
+    }
+    for (final t in local.tags) {
+      if (!tags.contains(t)) tags.add(t);
+    }
+    return VaultData(entries: entries, categories: categories, tags: tags);
+  }
+
   /// 推送本地修改
   Future<String?> pushChanges() async {
     if (_syncService == null) return '未配对';
@@ -188,12 +259,28 @@ class VaultProvider extends ChangeNotifier {
     _status = '推送中...';
     notifyListeners();
 
-    // 用当前密钥重新加密
+    // 用全新随机 nonce 重新加密（子密钥按新 nonce 向桌面端现派生，
+    // 杜绝同 key 同 nonce 重用），再推送
     try {
+      final nonce24 =
+          List<int>.generate(24, (_) => _random.nextInt(256));
+      final nonce16B64 = base64Url
+          .encode(nonce24.sublist(0, 16))
+          .replaceAll('=', '');
+      final pushSubkey =
+          await _syncService!.getSubkey(nonce16B64: nonce16B64);
+      if (pushSubkey == null) {
+        _isSyncing = false;
+        _status = '获取推送密钥失败（桌面端需解锁）';
+        notifyListeners();
+        return '无法为推送派生密钥，请确认桌面端保险库已解锁';
+      }
+
       final updatedVault = await CryptoService.encryptVault(
         data: _vaultData ?? VaultData(),
-        subkeyB64: _subkeyB64!,
+        subkeyB64: pushSubkey,
         header: _localVault!.header,
+        nonce24: nonce24,
       );
 
       final blob = utf8.encode(jsonEncode(updatedVault.toJson()));
@@ -201,6 +288,8 @@ class VaultProvider extends ChangeNotifier {
 
       _isSyncing = false;
       if (result.success) {
+        _dirty = false;
+        _subkeyB64 = pushSubkey; // 与新 nonce 配对的子密钥
         await _saveVault(updatedVault);
         _remoteInfo = await _syncService!.getVaultInfo();
         _status = '已推送（revision ${updatedVault.header.revision}）';
@@ -246,6 +335,16 @@ class VaultProvider extends ChangeNotifier {
     return _vaultData?.entries.where((e) => e.id == id).firstOrNull;
   }
 
+  /// 全部分类（未删除条目去重排序，供筛选栏）
+  List<String> get categories {
+    if (_vaultData == null) return [];
+    final set = _vaultData!.entries
+        .where((e) => !e.deleted && e.category.isNotEmpty)
+        .map((e) => e.category)
+        .toSet();
+    return set.toList()..sort();
+  }
+
   /// 添加或更新条目（本地修改，需 pushChanges 推送）
   void upsertEntry(Entry entry) {
     if (_vaultData == null) return;
@@ -255,6 +354,7 @@ class VaultProvider extends ChangeNotifier {
     } else {
       _vaultData!.entries.add(entry);
     }
+    _dirty = true;
     _applyFilter();
     notifyListeners();
   }
@@ -262,6 +362,7 @@ class VaultProvider extends ChangeNotifier {
   void removeEntry(String id) {
     if (_vaultData == null) return;
     _vaultData!.entries.removeWhere((e) => e.id == id);
+    _dirty = true;
     _applyFilter();
     notifyListeners();
   }

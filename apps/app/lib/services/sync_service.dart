@@ -192,14 +192,17 @@ class SyncService {
   }
 
   /// 获取派生密钥（桌面端 master key，认证通道内传输）
-  Future<String?> getSubkey() async {
+  ///
+  /// [nonce16B64]：推送时传新 nonce 的前 16 字节（URL-safe base64 无填充），
+  /// 桌面端为该 nonce 派生子密钥——避免同 key 同 nonce 重用；不传则用当前 vault nonce。
+  Future<String?> getSubkey({String? nonce16B64}) async {
     try {
+      final url = nonce16B64 == null
+          ? '${config.baseUrl}/sync/vault/key'
+          : '${config.baseUrl}/sync/vault/key?nonce=$nonce16B64';
+      // 签名路径不带 query（桌面端路由按 ? 前路径验签）
       final headers = _authHeaders('GET', '/sync/vault/key');
-      final res = await _client
-          .get(
-            Uri.parse('${config.baseUrl}/sync/vault/key'),
-            headers: headers,
-          )
+      final res = await _client.get(Uri.parse(url), headers: headers)
           .timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;

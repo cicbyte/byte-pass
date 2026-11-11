@@ -20,11 +20,19 @@ class BytePassApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
           colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFF2563EB),
+            brightness: Brightness.light,
+          ),
+          useMaterial3: true,
+        ),
+        darkTheme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(
             seedColor: const Color(0xFF60A5FA),
             brightness: Brightness.dark,
           ),
           useMaterial3: true,
         ),
+        themeMode: ThemeMode.system,
         home: const HomeScreen(),
         routes: {
           '/sync': (ctx) => const SyncScreen(),
