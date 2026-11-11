@@ -77,6 +77,13 @@ async function copyPairingKey() {
     message.success("配对密钥已复制");
   }
 }
+
+async function copyPairingText() {
+  if (!pairing.value) return;
+  // 复制完整配对串：移动端粘贴后自动填入 IP/端口/密钥
+  await navigator.clipboard.writeText(pairing.value.qr_data);
+  message.success("配对串已复制，在移动端密钥框粘贴即可");
+}
 </script>
 
 <template>
@@ -145,10 +152,16 @@ async function copyPairingKey() {
             <span class="pairing-label">核对码</span>
             <code class="pairing-value code">{{ pairing.code }}</code>
           </div>
-          <a-button size="small" @click="copyPairingKey">
-            <template #icon><CopyOutlined /></template>
-            复制配对密钥
-          </a-button>
+          <div class="pairing-actions">
+            <a-button size="small" @click="copyPairingText">
+              <template #icon><CopyOutlined /></template>
+              复制配对串
+            </a-button>
+            <a-button size="small" @click="copyPairingKey">
+              <template #icon><CopyOutlined /></template>
+              仅复制密钥
+            </a-button>
+          </div>
         </div>
       </div>
     </div>
@@ -284,6 +297,12 @@ export default { name: "SyncSection" };
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.pairing-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
 }
 .pairing-label {
   font-size: 12px;
