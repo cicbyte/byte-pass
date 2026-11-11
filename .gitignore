@@ -126,4 +126,5 @@ dev-docs/
 .trae/
 .video_agent/
 .bc/
-out/.v2c/
+out/
+.v2c/
