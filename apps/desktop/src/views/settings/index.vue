@@ -12,6 +12,7 @@ import { ref, onMounted } from "vue";
 import {
   DatabaseOutlined,
   BgColorsOutlined,
+  ClusterOutlined,
   InfoCircleOutlined,
   SettingOutlined,
   SafetyOutlined,
@@ -25,6 +26,7 @@ import AboutSection from "./components/AboutSection.vue";
 import VaultSection from "./components/VaultSection.vue";
 import DevSection from "./components/DevSection.vue";
 import ShortcutsSection from "./components/ShortcutsSection.vue";
+import SyncSection from "./components/SyncSection.vue";
 import { useLayoutStore } from "@/stores/layout";
 
 const layout = useLayoutStore();
@@ -34,6 +36,7 @@ const tabs = [
   { key: "storage", icon: DatabaseOutlined, label: "数据" },
   { key: "preferences", icon: SettingOutlined, label: "偏好" },
   { key: "shortcuts", icon: ThunderboltOutlined, label: "快捷键" },
+  { key: "sync", icon: ClusterOutlined, label: "同步" },
   { key: "appearance", icon: BgColorsOutlined, label: "外观" },
   { key: "about", icon: InfoCircleOutlined, label: "关于" },
   { key: "dev", icon: CodeOutlined, label: "开发" },
@@ -71,6 +74,8 @@ onMounted(() => {
 
       <!-- 数据 -->
       <StorageSection v-else-if="activeTab === 'storage'" />
+
+      <SyncSection v-else-if="activeTab === 'sync'" />
 
       <!-- 偏好 -->
       <PreferencesSection v-else-if="activeTab === 'preferences'" />

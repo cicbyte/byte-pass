@@ -1,14 +1,14 @@
 library vault_provider;
 
-/// vault 本地管理：存储加密 blob + 同步 + 元信息
+/// vault 管理：同步 + 解密 + 条目状态
 ///
-/// MVP 阶段：vault 以加密 JSON 存本地（SharedPreferences），
-/// 解密功能待 Argon2id FFI 集成后开放。同步协议已完整可用。
+/// 流程：配对 → 拉取加密 vault + 派生密钥 → 本地解密 → 条目浏览
 
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vault_models.dart';
+import 'crypto_service.dart';
 import 'sync_service.dart';
 
 class VaultProvider extends ChangeNotifier {
@@ -19,6 +19,12 @@ class VaultProvider extends ChangeNotifier {
   String _status = '未连接';
   bool _isSyncing = false;
 
+  // 解密状态
+  String? _subkeyB64; // base64 派生密钥（内存，不持久化）
+  VaultData? _vaultData; // 解密后的条目数据
+  List<Entry> _filteredEntries = [];
+  String _searchQuery = '';
+
   // Getters
   SyncConfig? get syncConfig => _syncConfig;
   VaultFile? get localVault => _localVault;
@@ -26,9 +32,14 @@ class VaultProvider extends ChangeNotifier {
   String get status => _status;
   bool get isSyncing => _isSyncing;
   bool get hasVault => _localVault != null;
+  bool get isDecrypted => _vaultData != null;
+  VaultData? get vaultData => _vaultData;
+  List<Entry> get entries => _filteredEntries;
+  String get searchQuery => _searchQuery;
   int get localRevision => _localVault?.header.revision ?? 0;
   int get remoteRevision => _remoteInfo?.revision ?? 0;
   bool get needsSync => localRevision < remoteRevision;
+  String get vaultName => _remoteInfo?.vaultName ?? _localVault?.header.hint ?? '';
 
   VaultProvider() {
     _loadConfig();
@@ -78,16 +89,12 @@ class VaultProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ===== 同步操作 =====
+  // ===== 同步 =====
 
   Future<bool> register(String deviceName) async {
     if (_syncService == null) return false;
     final ok = await _syncService!.register(deviceName);
-    if (ok) {
-      _status = '配对成功';
-    } else {
-      _status = '配对失败';
-    }
+    _status = ok ? '配对成功' : '配对失败';
     notifyListeners();
     return ok;
   }
@@ -106,64 +113,161 @@ class VaultProvider extends ChangeNotifier {
     return false;
   }
 
-  /// 拉取：下载加密 vault 并存本地
-  Future<String?> pull() async {
+  /// 拉取 + 解密（一步到位）
+  Future<String?> pullAndDecrypt() async {
     if (_syncService == null) return '未配对';
     _isSyncing = true;
     _status = '拉取中...';
     notifyListeners();
 
+    // 1. 拉取加密 vault
     final result = await _syncService!.pullVault();
-    _isSyncing = false;
-
-    if (result.success && result.vaultBlob != null) {
-      try {
-        final json = utf8.decode(result.vaultBlob!);
-        final data = jsonDecode(json) as Map<String, dynamic>;
-        final vault = VaultFile.fromJson(data);
-        await _saveVault(vault);
-        _remoteInfo = await _syncService!.getVaultInfo();
-        _status = '已同步（revision ${vault.header.revision}）';
-        notifyListeners();
-        return null; // 成功
-      } catch (e) {
-        _status = '解析失败';
-        notifyListeners();
-        return 'vault 数据解析失败: $e';
-      }
+    if (!result.success || result.vaultBlob == null) {
+      _isSyncing = false;
+      _status = '拉取失败';
+      notifyListeners();
+      return result.error ?? '未知错误';
     }
 
-    _status = '拉取失败';
+    // 2. 解析 VaultFile
+    try {
+      final json = utf8.decode(result.vaultBlob!);
+      final data = jsonDecode(json) as Map<String, dynamic>;
+      final vault = VaultFile.fromJson(data);
+      await _saveVault(vault);
+      _localVault = vault;
+    } catch (e) {
+      _isSyncing = false;
+      _status = '解析失败';
+      notifyListeners();
+      return 'vault 解析失败: $e';
+    }
+
+    // 3. 获取派生密钥
+    _status = '获取密钥...';
     notifyListeners();
-    return result.error ?? '未知错误';
+    final keyB64 = await _syncService!.getSubkey();
+    if (keyB64 == null) {
+      _isSyncing = false;
+      _status = '获取密钥失败（桌面端需解锁）';
+      notifyListeners();
+      return '无法获取派生密钥，请确认桌面端保险库已解锁';
+    }
+
+    // 4. 本地解密
+    _status = '解密中...';
+    notifyListeners();
+    try {
+      final data = await CryptoService.decryptVault(
+        vault: _localVault!,
+        subkeyB64: keyB64,
+      );
+      _vaultData = data;
+      _subkeyB64 = keyB64;
+      _applyFilter();
+      _isSyncing = false;
+      _status = '已同步并解密（revision $localRevision，${data.entries.where((e) => !e.deleted).length} 条）';
+      notifyListeners();
+      return null; // 成功
+    } catch (e) {
+      _isSyncing = false;
+      _vaultData = null;
+      _status = '解密失败';
+      notifyListeners();
+      return 'vault 解密失败: $e';
+    }
   }
 
-  /// 推送：上传本地 vault 到桌面端
-  Future<String?> push() async {
+  /// 推送本地修改
+  Future<String?> pushChanges() async {
     if (_syncService == null) return '未配对';
     if (_localVault == null) return '本地无 vault 数据';
+    if (_subkeyB64 == null) return '密钥不可用，请先拉取解密';
 
     _isSyncing = true;
     _status = '推送中...';
     notifyListeners();
 
-    final blob = utf8.encode(jsonEncode(_localVault!.toJson()));
-    final result = await _syncService!.pushVault(blob);
-    _isSyncing = false;
+    // 用当前密钥重新加密
+    try {
+      final updatedVault = await CryptoService.encryptVault(
+        data: _vaultData ?? VaultData(),
+        subkeyB64: _subkeyB64!,
+        header: _localVault!.header,
+      );
 
-    if (result.success) {
-      _remoteInfo = await _syncService!.getVaultInfo();
-      _status = '已推送（revision ${_localVault!.header.revision}）';
+      final blob = utf8.encode(jsonEncode(updatedVault.toJson()));
+      final result = await _syncService!.pushVault(blob);
+
+      _isSyncing = false;
+      if (result.success) {
+        await _saveVault(updatedVault);
+        _remoteInfo = await _syncService!.getVaultInfo();
+        _status = '已推送（revision ${updatedVault.header.revision}）';
+        notifyListeners();
+        return null;
+      }
+      _status = '推送失败';
       notifyListeners();
-      return null;
+      return result.error ?? '推送失败';
+    } catch (e) {
+      _isSyncing = false;
+      _status = '推送失败';
+      notifyListeners();
+      return '加密或推送失败: $e';
     }
-
-    _status = '推送失败';
-    notifyListeners();
-    return result.error ?? '未知错误';
   }
 
-  /// 手动输入配对信息（无 QR 扫描时的备选）
+  // ===== 条目操作 =====
+
+  void setSearchQuery(String query) {
+    _searchQuery = query;
+    _applyFilter();
+    notifyListeners();
+  }
+
+  void _applyFilter() {
+    if (_vaultData == null) {
+      _filteredEntries = [];
+      return;
+    }
+    final q = _searchQuery.toLowerCase();
+    _filteredEntries = _vaultData!.entries.where((e) {
+      if (e.deleted) return false;
+      if (q.isEmpty) return true;
+      return e.title.toLowerCase().contains(q) ||
+          e.username.toLowerCase().contains(q) ||
+          e.url.toLowerCase().contains(q) ||
+          e.category.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  Entry? getEntryById(String id) {
+    return _vaultData?.entries.where((e) => e.id == id).firstOrNull;
+  }
+
+  /// 添加或更新条目（本地修改，需 pushChanges 推送）
+  void upsertEntry(Entry entry) {
+    if (_vaultData == null) return;
+    final idx = _vaultData!.entries.indexWhere((e) => e.id == entry.id);
+    if (idx >= 0) {
+      _vaultData!.entries[idx] = entry;
+    } else {
+      _vaultData!.entries.add(entry);
+    }
+    _applyFilter();
+    notifyListeners();
+  }
+
+  void removeEntry(String id) {
+    if (_vaultData == null) return;
+    _vaultData!.entries.removeWhere((e) => e.id == id);
+    _applyFilter();
+    notifyListeners();
+  }
+
+  // ===== 配对管理 =====
+
   void configureManual({
     required String host,
     required int port,
@@ -187,6 +291,9 @@ class VaultProvider extends ChangeNotifier {
     _syncService = null;
     _localVault = null;
     _remoteInfo = null;
+    _vaultData = null;
+    _subkeyB64 = null;
+    _filteredEntries = [];
     _status = '未连接';
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('sync_config');

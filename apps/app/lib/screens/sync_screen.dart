@@ -224,7 +224,7 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   Future<void> _pull(BuildContext ctx, VaultProvider vault) async {
-    final err = await vault.pull();
+    final err = await vault.pullAndDecrypt();
     if (!mounted) return;
     if (err == null) {
       _snack(ctx, '拉取成功');
@@ -234,7 +234,7 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   Future<void> _push(BuildContext ctx, VaultProvider vault) async {
-    final err = await vault.push();
+    final err = await vault.pushChanges();
     if (!mounted) return;
     if (err == null) {
       _snack(ctx, '推送成功');

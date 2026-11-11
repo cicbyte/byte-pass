@@ -606,3 +606,40 @@ export async function checkLeaks(): Promise<{ leaked?: AuditItem[]; error?: stri
   const res: ApiResponse<AuditItem[]> = await invoke("check_leaks");
   return { leaked: res.data, error: res.error };
 }
+
+// ===== 局域网同步 =====
+
+export interface SyncStatus {
+  running: boolean;
+  port: number;
+  local_ip: string | null;
+  vault_name: string;
+  paired_devices: { device_id: string; device_name: string; paired_at: number }[];
+}
+
+export interface PairingQR {
+  qr_data: string;
+  host: string;
+  port: number;
+  code: string;
+}
+
+export async function startSync(port?: number): Promise<SyncStatus | null> {
+  const res: ApiResponse<SyncStatus> = await invoke("start_sync", { port });
+  return res.success ? res.data ?? null : null;
+}
+
+export async function stopSync(): Promise<boolean> {
+  const res: ApiResponse<null> = await invoke("stop_sync");
+  return res.success;
+}
+
+export async function getSyncStatus(): Promise<SyncStatus | null> {
+  const res: ApiResponse<SyncStatus> = await invoke("get_sync_status");
+  return res.success ? res.data ?? null : null;
+}
+
+export async function getPairingQR(): Promise<PairingQR | null> {
+  const res: ApiResponse<PairingQR> = await invoke("get_pairing_qr");
+  return res.success ? res.data ?? null : null;
+}

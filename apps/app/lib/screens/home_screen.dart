@@ -1,16 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../models/vault_models.dart';
 import '../services/vault_provider.dart';
+import 'entry_detail_screen.dart';
+import 'sync_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('byte-pass'),
-        backgroundColor: Theme.of(context).colorScheme.surface,
+        title: Consumer<VaultProvider>(
+          builder: (_, v, __) => Text(
+            v.isDecrypted ? '${v.vaultName}（${v.entries.length}）' : 'byte-pass',
+          ),
+        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.sync),
@@ -22,37 +34,35 @@ class HomeScreen extends StatelessWidget {
       body: Consumer<VaultProvider>(
         builder: (ctx, vault, _) {
           if (!vault.hasVault) {
-            return _buildEmpty(ctx, vault);
+            return _emptyState(ctx);
           }
-          return _buildVaultInfo(ctx, vault);
+          if (!vault.isDecrypted) {
+            return _lockedState(ctx, vault);
+          }
+          return _entryList(ctx, vault);
         },
       ),
     );
   }
 
-  Widget _buildEmpty(BuildContext ctx, VaultProvider vault) {
+  Widget _emptyState(BuildContext ctx) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(Icons.lock_outline, size: 72, color: Colors.grey.shade600),
           const SizedBox(height: 16),
-          Text(
-            '尚未同步保险库',
-            style: Theme.of(ctx).textTheme.headlineSmall,
-          ),
+          Text('尚未同步保险库', style: Theme.of(ctx).textTheme.headlineSmall),
           const SizedBox(height: 8),
           Text(
-            '在桌面端开启同步服务器\n然后扫码或手动输入配对信息',
+            '在桌面端开启同步服务器\n然后配对并拉取',
             textAlign: TextAlign.center,
-            style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                  color: Colors.grey,
-                ),
+            style: TextStyle(color: Colors.grey.shade400),
           ),
           const SizedBox(height: 24),
           FilledButton.icon(
             icon: const Icon(Icons.sync),
-            label: const Text('去配对'),
+            label: const Text('去同步'),
             onPressed: () => Navigator.pushNamed(ctx, '/sync'),
           ),
         ],
@@ -60,76 +70,124 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildVaultInfo(BuildContext ctx, VaultProvider vault) {
-    final v = vault.localVault!;
-    return ListView(
-      padding: const EdgeInsets.all(16),
+  Widget _lockedState(BuildContext ctx, VaultProvider vault) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.lock_clock, size: 72, color: Colors.grey.shade600),
+          const SizedBox(height: 16),
+          Text('vault 已同步但未解密', style: Theme.of(ctx).textTheme.headlineSmall),
+          const SizedBox(height: 8),
+          Text(
+            'revision ${vault.localRevision}\n点击下方拉取并解密',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.grey.shade400),
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            icon: const Icon(Icons.lock_open),
+            label: const Text('拉取并解密'),
+            onPressed: () async {
+              final err = await vault.pullAndDecrypt();
+              if (err != null && ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(err)));
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _entryList(BuildContext ctx, VaultProvider vault) {
+    return Column(
       children: [
-        _infoCard(
-          '保险库信息',
-          [
-            _row('版本', 'v${v.header.version}'),
-            _row('修订号', '${v.header.revision}'),
-            _row('加密算法', v.header.cipher),
-            _row('KDF', v.header.kdf.algorithm),
-            if (v.header.hint.isNotEmpty) _row('提示', v.header.hint),
-          ],
+        // 搜索栏
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: TextField(
+            onChanged: vault.setSearchQuery,
+            decoration: InputDecoration(
+              hintText: '搜索标题、用户名、URL...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: vault.searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        vault.setSearchQuery('');
+                      },
+                    )
+                  : null,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              isDense: true,
+            ),
+          ),
         ),
-        const SizedBox(height: 12),
-        _infoCard(
-          '同步状态',
-          [
-            _row('状态', vault.status),
-            _row('本地 revision', '${vault.localRevision}'),
-            _row('远端 revision', '${vault.remoteRevision}'),
-            if (vault.needsSync)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  '远端有新版本，请拉取',
-                  style: TextStyle(color: Colors.orange.shade300, fontSize: 13),
+        // 状态条（仅同步中显示）
+        if (vault.isSyncing)
+          LinearProgressIndicator(
+            backgroundColor: Colors.transparent,
+            valueColor: AlwaysStoppedAnimation(Theme.of(ctx).colorScheme.primary),
+          ),
+        // 条目列表
+        Expanded(
+          child: vault.entries.isEmpty
+              ? Center(
+                  child: Text(
+                    vault.searchQuery.isNotEmpty ? '无匹配结果' : '暂无条目',
+                    style: TextStyle(color: Colors.grey.shade500),
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  itemCount: vault.entries.length,
+                  itemBuilder: (ctx, i) {
+                    final entry = vault.entries[i];
+                    return _entryTile(ctx, entry);
+                  },
                 ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        Text(
-          ' vault 数据已加密存储于本地。\n'
-          '条目浏览功能需要集成 Argon2id 解密（开发中）。\n'
-          '当前版本专注于同步协议验证。',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
         ),
       ],
     );
   }
 
-  Widget _infoCard(String title, List<Widget> children) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            ...children,
-          ],
+  Widget _entryTile(BuildContext ctx, Entry entry) {
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: Theme.of(ctx).colorScheme.primaryContainer,
+        child: Icon(
+          entry.url.contains('github') ? Icons.code
+          : entry.url.contains('mail') ? Icons.email
+          : entry.url.isNotEmpty ? Icons.language
+          : Icons.vpn_key,
+          color: Theme.of(ctx).colorScheme.onPrimaryContainer,
+          size: 20,
         ),
       ),
-    );
-  }
-
-  Widget _row(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: const TextStyle(color: Colors.grey)),
-          Text(value),
-        ],
+      title: Text(
+        entry.title,
+        style: const TextStyle(fontWeight: FontWeight.w500),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
+      subtitle: Text(
+        entry.username.isEmpty ? entry.url : entry.username,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: Colors.grey.shade500, fontSize: 13),
+      ),
+      trailing: entry.favorite
+          ? Icon(Icons.star, size: 18, color: Colors.amber.shade400)
+          : null,
+      onTap: () {
+        Navigator.push(
+          ctx,
+          MaterialPageRoute(
+            builder: (_) => EntryDetailScreen(entryId: entry.id),
+          ),
+        );
+      },
     );
   }
 }

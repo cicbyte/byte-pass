@@ -191,6 +191,26 @@ class SyncService {
     }
   }
 
+  /// 获取派生密钥（桌面端 master key，认证通道内传输）
+  Future<String?> getSubkey() async {
+    try {
+      final headers = _authHeaders('GET', '/sync/vault/key');
+      final res = await _client
+          .get(
+            Uri.parse('${config.baseUrl}/sync/vault/key'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        return data['subkey'] as String?;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 拉取加密 vault（原始 .bps 文件字节）
   Future<SyncResult> pullVault() async {
     try {

@@ -295,6 +295,70 @@ fn route_request(
             }
         }
 
+        ("GET", "/sync/vault/key") => {
+            if !authenticate(server, method, path, &mut request) {
+                return respond_json(request, 401, &json!({"error": "认证失败"}));
+            }
+
+            let state = app.state::<crate::state::AppState>();
+            let key = {
+                let v = match state.vault.lock() {
+                    Ok(v) => v,
+                    Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
+                };
+                if v.is_locked {
+                    return respond_json(request, 423, &json!({"error": "保险库已锁定，请先在桌面端解锁"}));
+                }
+                v.master_key.as_ref().map(|k| k.to_vec())
+            };
+
+            match key {
+                Some(k) => {
+                    use base64::Engine;
+                    let engine = base64::engine::general_purpose::STANDARD;
+
+                    // 获取 vault nonce 用于派生子密钥
+                    let state2 = app.state::<crate::state::AppState>();
+                    let vault_name = state2.vault.lock().ok()
+                        .filter(|v| !v.is_locked)
+                        .map(|v| v.vault_name.clone())
+                        .unwrap_or_default();
+                    drop(state2);
+
+                    let nonce16: Vec<u8> = vault::list_vaults()
+                        .into_iter()
+                        .find(|v| v.name == vault_name)
+                        .and_then(|e| vault::load_vault(&e.file).ok())
+                        .map(|vf| vf.header.nonce[..16.min(vf.header.nonce.len())].to_vec())
+                        .unwrap_or_default();
+
+                    // HChaCha20 派生子密钥（Rust 端算好，移动端直接用标准 ChaCha20-Poly1305）
+                    let subkey: Vec<u8> = if nonce16.len() == 16 {
+                        use chacha20::hchacha;
+                        {
+                        {
+                        use generic_array::typenum::{U16, U32};
+                        let key_ga: &generic_array::GenericArray<u8, U32> = generic_array::GenericArray::from_slice(&k);
+                        let nonce_ga: &generic_array::GenericArray<u8, U16> = generic_array::GenericArray::from_slice(&nonce16);
+                        {
+                            let r = hchacha::<generic_array::typenum::U32>(key_ga, nonce_ga);
+                            r.to_vec()
+                        }
+                    }
+                    }
+                    } else {
+                        Vec::new()
+                    };
+
+                    respond_json(request, 200, &json!({
+                        // 32 字节 HChaCha20 子密钥：移动端用它 + 12 字节 nonce 做 ChaCha20-Poly1305
+                        "subkey": engine.encode(&subkey),
+                    }))
+                }
+                None => respond_json(request, 423, &json!({"error": "主密钥不可用"})),
+            }
+        }
+
         ("GET", "/sync/vault/pull") => {
             if !authenticate(server, method, path, &mut request) {
                 return respond_json(request, 401, &json!({"error": "认证失败"}));
