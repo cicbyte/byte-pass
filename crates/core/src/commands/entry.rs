@@ -34,20 +34,27 @@ pub fn update_entry(entries: &mut Vec<Entry>, id: &str, input: EntryInput) -> Re
 }
 
 /// 删除条目（软删除：移入回收站，可恢复）
+///
+/// 同时推进 updated_at：并发写合并按 updated_at 判新旧，删除必须比
+/// 之前的最后一次编辑"更新"，才能在他端旧内存保存时胜出。
 pub fn delete_entry(entries: &mut Vec<Entry>, id: &str) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
     let entry = entries.iter_mut().find(|e| e.id == id)
         .ok_or_else(|| Error::EntryNotFound(id.to_string()))?;
     entry.deleted = true;
-    entry.deleted_at = Some(chrono::Utc::now().timestamp());
+    entry.deleted_at = Some(now);
+    entry.updated_at = now;
     Ok(())
 }
 
-/// 从回收站恢复条目
+/// 从回收站恢复条目（同样推进 updated_at，压过删除时间戳）
 pub fn restore_entry(entries: &mut Vec<Entry>, id: &str) -> Result<()> {
+    let now = chrono::Utc::now().timestamp();
     let entry = entries.iter_mut().find(|e| e.id == id)
         .ok_or_else(|| Error::EntryNotFound(id.to_string()))?;
     entry.deleted = false;
     entry.deleted_at = None;
+    entry.updated_at = now;
     Ok(())
 }
 

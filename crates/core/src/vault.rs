@@ -286,11 +286,58 @@ pub fn unlock_vault_with_key(name: &str, key: &[u8]) -> Result<VaultData> {
     parse_vault_data(&plaintext)
 }
 
+/// 保存前合并：把盘上（其它客户端/CLI 写入）的新变化并入内存数据。
+///
+/// 规则（按条目对齐，避免整库覆盖丢改动）：
+/// - 同 id 双方都有：`updated_at` 新者胜
+/// - 仅盘上有：保留（旁路新增，如 CLI 在桌面解锁期间添加的条目）
+/// - 仅内存有：保留（本次新增）
+/// - categories / tags：并集
+///
+/// 解密或解析失败（老格式/异常文件）时原样返回，退回整体覆盖的旧行为。
+fn merge_with_disk(data: &VaultData, vault_file: &VaultFile, key: &[u8]) -> VaultData {
+    let disk: Option<VaultData> = crypto::decrypt(key, &vault_file.header.nonce, &vault_file.ciphertext)
+        .ok()
+        .and_then(|p| serde_json::from_slice(&p).ok());
+    let disk = match disk {
+        Some(d) => d,
+        None => return data.clone(),
+    };
+
+    let mut merged = data.clone();
+    for c in disk.categories {
+        if !merged.categories.contains(&c) {
+            merged.categories.push(c);
+        }
+    }
+    for t in disk.tags {
+        if !merged.tags.contains(&t) {
+            merged.tags.push(t);
+        }
+    }
+    for de in disk.entries {
+        match merged.entries.iter_mut().find(|e| e.id == de.id) {
+            // 旁路新增：解锁期间别处添加的条目，保留
+            None => merged.entries.push(de),
+            // 盘上版本更新（别处的编辑/删除，删除同样以 updated_at 判新）：采用盘上版本
+            Some(e) => {
+                if de.updated_at > e.updated_at {
+                    *e = de;
+                }
+            }
+        }
+    }
+    merged
+}
+
 /// 保存 vault（加密后写入文件，使用原子写入防止数据损坏）
 pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
     let entry = find_vault(name)?;
     let vault_file = load_vault(&entry.file)?;
     let nonce = crypto::generate_nonce();
+
+    // 并发写保护：保存前合并盘上其它客户端的变更，避免整库覆盖
+    let data = &merge_with_disk(data, &vault_file, key);
 
     // 序列化数据
     let plaintext = serde_json::to_vec(data)?;
@@ -338,9 +385,24 @@ pub fn save_vault(name: &str, data: &VaultData, key: &[u8]) -> Result<()> {
         guard.sync_all().map_err(|e| Error::FileLock(format!("同步磁盘失败: {}", e)))?;
     }
     // guard 和 lock 在此释放，然后原子替换
+    // 覆盖前轮换备份（bak1=上一版，三代滚动），失败不阻断保存
+    rotate_backups(&path);
     fs::rename(&tmp_path, &path)?;
 
     Ok(())
+}
+
+/// 保存前的备份轮换：<file>.bak1/.bak2/.bak3 三代滚动
+/// （bak1 ← 当前文件，bak2 ← bak1，bak3 ← bak2，原 bak3 淘汰）。
+/// 任一步失败静默跳过——备份是保护措施，不应阻断正常保存。
+fn rotate_backups(path: &std::path::Path) {
+    let bak3 = path.with_extension("bps.bak3");
+    let bak2 = path.with_extension("bps.bak2");
+    let bak1 = path.with_extension("bps.bak1");
+    let _ = fs::remove_file(&bak3);
+    let _ = fs::rename(&bak2, &bak3);
+    let _ = fs::rename(&bak1, &bak2);
+    let _ = fs::copy(path, &bak1);
 }
 
 /// 检查指定保险库是否存在
@@ -532,5 +594,103 @@ mod tests {
     fn test_sanitize_filename() {
         assert_eq!(sanitize_filename("个人"), "个人");
         assert_eq!(sanitize_filename("a/b:c"), "a_b_c");
+    }
+
+    fn entry(id: &str, title: &str, updated_at: i64, deleted: bool) -> Entry {
+        Entry {
+            id: id.into(),
+            title: title.into(),
+            username: String::new(),
+            password: String::new(),
+            url: String::new(),
+            note: String::new(),
+            totp_secret: String::new(),
+            category: String::new(),
+            tags: vec![],
+            favorite: false,
+            archived: false,
+            deleted,
+            deleted_at: if deleted { Some(updated_at) } else { None },
+            created_at: 0,
+            updated_at,
+        }
+    }
+
+    /// 构造一个加密后的盘上 VaultFile（与 save_vault 的文件布局一致）
+    fn encrypted_disk(data: &VaultData, key: &[u8]) -> VaultFile {
+        let nonce = crypto::generate_nonce();
+        let ciphertext = crypto::encrypt(key, &nonce, &serde_json::to_vec(data).unwrap()).unwrap();
+        VaultFile {
+            header: VaultHeader {
+                version: 1,
+                revision: 5,
+                updated_at: 0,
+                kdf: KdfParams {
+                    algorithm: "argon2id".into(),
+                    salt: vec![],
+                    mem_cost: 0,
+                    time_cost: 0,
+                    parallelism: 0,
+                },
+                cipher: "xchacha20poly1305".into(),
+                nonce,
+                hint: String::new(),
+            },
+            ciphertext,
+        }
+    }
+
+    /// 并发写合并：内存编辑胜过盘上旧值、旁路新增保留、盘上删除让位、并集
+    #[test]
+    fn test_merge_with_disk() {
+        let key = [7u8; 32];
+        let mem = VaultData {
+            entries: vec![
+                entry("a", "A-内存新编辑", 100, false),
+                entry("c", "C-仅内存新增", 10, false),
+                entry("d", "D-内存旧值", 50, false),
+            ],
+            categories: vec!["工作".into()],
+            tags: vec!["t1".into()],
+        };
+        let disk = VaultData {
+            entries: vec![
+                entry("a", "A-盘上旧编辑", 50, false),
+                entry("b", "B-旁路新增", 60, false),
+                entry("d", "D-盘上已删除", 90, true),
+            ],
+            categories: vec!["生活".into()],
+            tags: vec!["t2".into()],
+        };
+        let disk_file = encrypted_disk(&disk, &key);
+
+        let merged = merge_with_disk(&mem, &disk_file, &key);
+        let find = |id: &str| merged.entries.iter().find(|e| e.id == id).unwrap();
+
+        // 同 id：updated_at 新者胜
+        assert_eq!(find("a").title, "A-内存新编辑");
+        // 仅盘上有：旁路新增保留
+        assert_eq!(find("b").title, "B-旁路新增");
+        // 仅内存有：保留
+        assert_eq!(find("c").title, "C-仅内存新增");
+        // 盘上删除（90 > 50）：内存旧值让位为已删除
+        assert!(find("d").deleted, "盘上更新的删除应胜过内存旧值");
+        // categories/tags 并集
+        assert!(merged.categories.contains(&"工作".to_string()));
+        assert!(merged.categories.contains(&"生活".to_string()));
+        assert!(merged.tags.contains(&"t1".to_string()));
+        assert!(merged.tags.contains(&"t2".to_string()));
+        assert_eq!(merged.entries.len(), 4);
+    }
+
+    /// 盘上文件解不开（密钥不符/损坏）：退回整库覆盖行为，不 panic
+    #[test]
+    fn test_merge_with_disk_undecryptable_falls_back() {
+        let key = [7u8; 32];
+        let mem = VaultData { entries: vec![entry("a", "A", 1, false)], categories: vec![], tags: vec![] };
+        let disk_file = encrypted_disk(&mem, &[9u8; 32]); // 用别的钥匙加密
+        let merged = merge_with_disk(&mem, &disk_file, &key);
+        assert_eq!(merged.entries.len(), 1);
+        assert_eq!(merged.entries[0].title, "A");
     }
 }
