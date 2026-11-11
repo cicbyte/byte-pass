@@ -1,7 +1,9 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../services/sync_service.dart';
 import '../services/vault_provider.dart';
+import 'pairing_scan_screen.dart';
 
 class SyncScreen extends StatefulWidget {
   const SyncScreen({super.key});
@@ -15,6 +17,11 @@ class _SyncScreenState extends State<SyncScreen> {
   final _portCtrl = TextEditingController(text: '8765');
   final _keyCtrl = TextEditingController();
   bool _isRegistering = false;
+
+  /// 扫码/粘贴配对串解析出的配置（含桌面端 device id）；
+  /// 手动改动输入框后失效，回落到手工拼接
+  SyncConfig? _pendingFromQr;
+  bool _applying = false; // 程序化回填输入框时跳过 onChanged 判定
 
   @override
   void dispose() {
@@ -84,12 +91,35 @@ class _SyncScreenState extends State<SyncScreen> {
             const Text('配对桌面端', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             const SizedBox(height: 4),
             Text(
-              '在桌面端 设置 → 同步 中开启服务器，\n复制配对信息填入下方（QR 扫码功能开发中）',
+              '在桌面端 设置 → 同步 中开启服务器，\n扫码或输入配对信息',
               style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            // 扫码配对（首选）
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('扫码配对'),
+                onPressed: () => _scan(ctx),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Expanded(child: Divider()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text('或 手动输入',
+                      style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                ),
+                const Expanded(child: Divider()),
+              ],
             ),
             const SizedBox(height: 16),
             TextField(
               controller: _hostCtrl,
+              onChanged: (_) => _onManualChanged(),
               decoration: const InputDecoration(
                 labelText: '桌面端 IP',
                 hintText: '例如 192.168.1.100',
@@ -101,6 +131,7 @@ class _SyncScreenState extends State<SyncScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _portCtrl,
+              onChanged: (_) => _onManualChanged(),
               decoration: const InputDecoration(
                 labelText: '端口',
                 prefixIcon: Icon(Icons.numbers),
@@ -111,9 +142,11 @@ class _SyncScreenState extends State<SyncScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _keyCtrl,
+              onChanged: _onKeyChanged,
               decoration: const InputDecoration(
                 labelText: '配对密钥（Base64URL）',
-                hintText: '从桌面端复制',
+                hintText: '扫码自动填入，或从桌面端复制',
+                helperText: '也支持直接粘贴完整配对串（bp-sync://…）',
                 prefixIcon: Icon(Icons.key),
                 border: OutlineInputBorder(),
               ),
@@ -134,6 +167,49 @@ class _SyncScreenState extends State<SyncScreen> {
         ),
       ),
     );
+  }
+
+  /// 打开扫码页，识别成功后回填表单
+  Future<void> _scan(BuildContext ctx) async {
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => const PairingScanScreen()),
+    );
+    if (!mounted || result == null) return;
+    _applyPairingData(result);
+  }
+
+  /// 解析配对串（扫码原文或粘贴的 bp-sync:// URI）并回填
+  void _applyPairingData(String uri) {
+    final cfg = SyncConfig.fromQrData(uri, _genDeviceId());
+    if (cfg == null) {
+      _snack(context, '配对码无法识别：不是 byte-pass 配对串');
+      return;
+    }
+    _applying = true;
+    _hostCtrl.text = cfg.host;
+    _portCtrl.text = cfg.port.toString();
+    _keyCtrl.text = cfg.pairingKey;
+    _applying = false;
+    setState(() => _pendingFromQr = cfg);
+    _snack(context, '已识别 ${cfg.host}:${cfg.port}，点击配对');
+  }
+
+  /// 手动改动任一输入框 → 配对串解析结果作废
+  void _onManualChanged() {
+    if (_applying) return;
+    if (_pendingFromQr != null) setState(() => _pendingFromQr = null);
+  }
+
+  /// 密钥框特殊：粘贴完整配对串时自动拆解填入三项
+  void _onKeyChanged(String text) {
+    if (_applying) return;
+    final t = text.trim();
+    if (t.startsWith('bp-sync://')) {
+      _applyPairingData(t);
+    } else {
+      _onManualChanged();
+    }
   }
 
   Widget _syncActions(BuildContext ctx, VaultProvider vault) {
@@ -187,27 +263,27 @@ class _SyncScreenState extends State<SyncScreen> {
   }
 
   Future<void> _pair(BuildContext ctx, VaultProvider vault) async {
-    final host = _hostCtrl.text.trim();
-    final port = int.tryParse(_portCtrl.text.trim()) ?? 8765;
-    final key = _keyCtrl.text.trim();
-
-    if (host.isEmpty || key.isEmpty) {
-      _snack(ctx, '请填写完整');
-      return;
+    // 优先用配对串解析结果（含桌面端 device id）；否则手工拼接
+    SyncConfig? cfg = _pendingFromQr;
+    if (cfg == null) {
+      final host = _hostCtrl.text.trim();
+      final port = int.tryParse(_portCtrl.text.trim()) ?? 0;
+      final key = _keyCtrl.text.trim();
+      if (host.isEmpty || key.isEmpty || port <= 0) {
+        _snack(ctx, '请填写完整');
+        return;
+      }
+      cfg = SyncConfig(
+        host: host,
+        port: port,
+        pairingKey: key,
+        serverDeviceId: 'desktop',
+        mobileDeviceId: _genDeviceId(),
+      );
     }
 
     setState(() => _isRegistering = true);
-
-    // 生成移动端设备 ID
-    final mobileId = _genDeviceId();
-
-    vault.configureManual(
-      host: host,
-      port: port,
-      pairingKey: key,
-      serverDeviceId: 'desktop', // 从 server info 获取
-      mobileDeviceId: mobileId,
-    );
+    await vault.saveConfig(cfg);
 
     // 尝试注册
     final ok = await vault.register('Android Phone');
@@ -216,10 +292,11 @@ class _SyncScreenState extends State<SyncScreen> {
 
     if (!mounted) return;
     if (ok) {
-      _snack(ctx, '配对成功！');
+      _pendingFromQr = null;
+      _snack(context, '配对成功！');
       await vault.checkRemote();
     } else {
-      _snack(ctx, '配对失败，请检查 IP/端口/密钥');
+      _snack(context, '配对失败，请检查 IP/端口/密钥');
     }
   }
 
@@ -227,9 +304,9 @@ class _SyncScreenState extends State<SyncScreen> {
     final err = await vault.pullAndDecrypt();
     if (!mounted) return;
     if (err == null) {
-      _snack(ctx, '拉取成功');
+      _snack(context, '拉取成功');
     } else {
-      _snack(ctx, '拉取失败: $err');
+      _snack(context, '拉取失败: $err');
     }
   }
 
@@ -237,9 +314,9 @@ class _SyncScreenState extends State<SyncScreen> {
     final err = await vault.pushChanges();
     if (!mounted) return;
     if (err == null) {
-      _snack(ctx, '推送成功');
+      _snack(context, '推送成功');
     } else {
-      _snack(ctx, '推送失败: $err');
+      _snack(context, '推送失败: $err');
     }
   }
 

@@ -1,4 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 扫码配对需要相机；声明为非必需，无相机设备仍可安装（走手动输入） -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false"/>
     <application
         android:label="byte_pass_app"
         android:name="${applicationName}"

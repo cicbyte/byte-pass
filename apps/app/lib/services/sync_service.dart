@@ -46,21 +46,40 @@ class SyncConfig {
     );
   }
 
-  /// 解析 QR 码配对 URI
+  /// 解析 QR 码配对 URI（字段不完整或密钥不合法时返回 null）
   /// 格式: bp-sync://pair?host=192.168.1.100&port=8765&key=BASE64&device=UUID
   static SyncConfig? fromQrData(String uri, String mobileDeviceId) {
-    if (!uri.startsWith('bp-sync://pair?')) return null;
-    final query = uri.substring('bp-sync://pair?'.length);
+    const prefix = 'bp-sync://pair?';
+    final trimmed = uri.trim();
+    if (!trimmed.startsWith(prefix)) return null;
+    final query = trimmed.substring(prefix.length);
     final params = Uri.splitQueryString(query);
+    final host = params['host'] ?? '';
+    final port = int.tryParse(params['port'] ?? '') ?? 0;
+    final key = params['key'] ?? '';
+    final device = params['device'] ?? '';
+    if (host.isEmpty || port <= 0 || port > 65535 || device.isEmpty) {
+      return null;
+    }
+    // 配对密钥是 HMAC-SHA256 密钥字节（URL-safe base64，至少 16 字节）
+    try {
+      final keyBytes = decodeB64UrlNoPad(key);
+      if (keyBytes.length < 16) return null;
+    } catch (_) {
+      return null;
+    }
     return SyncConfig(
-      host: params['host'] ?? '',
-      port: int.tryParse(params['port'] ?? '') ?? 0,
-      pairingKey: params['key'] ?? '',
-      serverDeviceId: params['device'] ?? '',
+      host: host,
+      port: port,
+      pairingKey: key,
+      serverDeviceId: device,
       mobileDeviceId: mobileDeviceId,
     );
   }
 }
+
+/// URL-safe base64 解码，容忍缺省填充（桌面端统一以无填充格式编码密钥）
+List<int> decodeB64UrlNoPad(String s) => base64Url.decode(base64Url.normalize(s));
 
 class VaultInfo {
   final int revision;
@@ -94,7 +113,7 @@ class SyncService {
   // ===== HMAC 签名 =====
 
   String _hmac(String method, String path, String timestamp, String bodyHash) {
-    final key = base64Url.decode(config.pairingKey);
+    final key = decodeB64UrlNoPad(config.pairingKey);
     final message = '$method|$path|$timestamp|$bodyHash';
     final hmac = crypto.Hmac(crypto.sha256, key);
     final digest = hmac.convert(utf8.encode(message));

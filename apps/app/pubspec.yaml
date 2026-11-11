@@ -20,6 +20,8 @@ dependencies:
   shared_preferences: ^2.3.0
   # 状态管理
   provider: ^6.1.0
+  # 扫码配对（桌面端二维码 → host/port/key）
+  mobile_scanner: ^7.4.3
 
 dev_dependencies:
   flutter_test:
