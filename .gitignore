@@ -124,3 +124,5 @@ venv.bak/
 dev-docs/
 .scratch/
 .trae/
+.video_agent/
+.bc/

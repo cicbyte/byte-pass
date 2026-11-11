@@ -1,25 +1,22 @@
 /**
  * 侧边栏静态菜单数据（byte-pass 密码管理器导航结构）
  *
- * 顶层独立项 topItems + 分组菜单 menuGroups。key 即路由 path，
- * icon 为 ant-design 图标组件。labelOf 提供 key→中文标签，
- * groupOf 由 path 反查所属分组（用于折叠态高亮）。
+ * 全部菜单项常显直达，小标题仅作视觉分隔，不折叠——
+ * 分组折叠只增加点击成本且收起时当前路由高亮不可见。
  *
- * 导航：密码（列表/收藏/归档/工具箱） ｜ 基础数据 ｜ 系统（设置）
+ * 导航：密码列表/健康审计（独立项） ｜ 管理 ｜ 数据 ｜ 系统
  */
 import type { Component } from "vue";
 import {
   LockOutlined,
-  KeyOutlined,
   SettingOutlined,
-  DatabaseOutlined,
   TagsOutlined,
   StarOutlined,
   InboxOutlined,
-  SafetyOutlined,
-  ToolOutlined,
   AuditOutlined,
   DeleteOutlined,
+  ToolOutlined,
+  ClusterOutlined,
 } from "@ant-design/icons-vue";
 
 export interface MenuItem {
@@ -35,30 +32,31 @@ export interface MenuGroup {
   children: MenuItem[];
 }
 
-/** 顶层独立项（不属任何分组，展开态常驻顶部） */
-export const topItems: MenuItem[] = [];
+/** 顶层独立项（常驻顶部，视觉更重，相当于快捷入口） */
+export const topItems: MenuItem[] = [
+  { key: "/list", icon: LockOutlined },
+  { key: "/audit", icon: AuditOutlined },
+];
 
-/** 分组菜单 */
+/** 分组菜单（分组标题为静态文字标签，不可点击不折叠） */
 export const menuGroups: MenuGroup[] = [
   {
-    key: "passwords",
-    label: "密码",
-    icon: LockOutlined,
+    key: "organize",
+    label: "管理",
+    icon: StarOutlined,
     children: [
-      { key: "/list", icon: LockOutlined },
       { key: "/favorites", icon: StarOutlined },
       { key: "/archive", icon: InboxOutlined },
       { key: "/trash", icon: DeleteOutlined },
       { key: "/tools", icon: ToolOutlined },
-      { key: "/audit", icon: AuditOutlined },
     ],
   },
   {
-    key: "basic",
-    label: "基础数据",
-    icon: DatabaseOutlined,
+    key: "data",
+    label: "数据",
+    icon: ClusterOutlined,
     children: [
-      { key: "/categories", icon: DatabaseOutlined },
+      { key: "/categories", icon: ClusterOutlined },
       { key: "/tags", icon: TagsOutlined },
     ],
   },
@@ -74,19 +72,20 @@ export const menuGroups: MenuGroup[] = [
 
 /** key → 中文标签（顶层项 + 所有分组子项） */
 export const labelOf: Record<string, string> = {
-  "/list": "密码",
+  "/list": "密码列表",
+  "/audit": "健康审计",
   "/favorites": "收藏夹",
   "/archive": "归档",
   "/trash": "回收站",
+  "/tools": "工具箱",
   "/categories": "分类管理",
   "/tags": "标签管理",
-  "/tools": "工具箱",
-  "/audit": "健康审计",
   "/settings": "设置",
 };
 
 /** 由当前 path 反查所属分组 key（无匹配返回 undefined） */
 export function groupOf(path: string): string | undefined {
+  if (topItems.some((t) => t.key === path)) return undefined;
   for (const g of menuGroups) {
     if (g.children.some((c) => c.key === path)) return g.key;
   }
