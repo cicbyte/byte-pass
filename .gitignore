@@ -128,3 +128,4 @@ dev-docs/
 .bc/
 out/
 .v2c/
+.local
