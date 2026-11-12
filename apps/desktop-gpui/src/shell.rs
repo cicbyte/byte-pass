@@ -232,13 +232,17 @@ impl App {
     }
 
     fn toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.prefs.mode = if self.prefs.mode == "light" { "dark".into() } else { "light".into() };
+        // 明暗按钮总是落到显式值（auto 时按当前解析结果取反）
+        let now_dark = self.prefs.mode() == Mode::Dark;
+        self.prefs.mode = if now_dark { "light" } else { "dark" }.into();
         self.save_prefs();
         self.retheme(cx);
     }
 
     fn retheme(&mut self, cx: &mut Context<Self>) {
         theme::apply(cx, &theme::palette_for(&self.prefs));
+        // 内嵌文档站跟随明暗
+        crate::webview::set_theme(self.prefs.mode() == Mode::Dark);
         cx.refresh_windows();
     }
 
@@ -307,6 +311,10 @@ impl App {
     }
 
     fn check_auto_lock(&mut self, cx: &mut Context<Self>) {
+        // 跨源数据变更（快速添加 / 同步推送）：置脏即刷新
+        if self.state.take_dirty() {
+            cx.notify();
+        }
         if self.locked() {
             // 外部锁定（系统锁屏等）：切回解锁页
             if !self.route.is_focus() {
@@ -585,7 +593,7 @@ impl App {
         }
 
         let width = if collapsed { SIDEBAR_W } else { SIDEBAR_W_EXPANDED };
-        shell_panel(&p, self.zen, p.bg_surface)
+        shell_panel(&p, self.zen, p.sider_bg)
             .w(px(width))
             .flex_none()
             .flex()
@@ -612,7 +620,7 @@ impl App {
                             text("byte-pass")
                                 .text_size(px(14.))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(p.text_primary),
+                                .text_color(p.sider_text),
                         )
                     }),
             )
@@ -633,7 +641,7 @@ impl App {
                             text(VERSION)
                                 .text_size(px(11.))
                                 .font_family(MONO)
-                                .text_color(p.text_tertiary),
+                                .text_color(p.footer_text),
                         )
                     }),
             )
@@ -756,7 +764,7 @@ impl App {
         let p = cx.palette();
         let collapsed = self.prefs.sidebar_collapsed;
 
-        shell_panel(&p, self.zen, p.bg_surface)
+        shell_panel(&p, self.zen, p.header_bg)
             .h(px(NAVBAR_H))
             .flex_none()
             .flex()
@@ -893,7 +901,7 @@ impl App {
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = cx.palette();
         let route = self.route.clone();
-        let panel = shell_panel(&p, self.zen, p.bg_surface)
+        let panel = shell_panel(&p, self.zen, p.content_bg)
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -965,7 +973,7 @@ impl Render for App {
             .flex()
             .size_full()
             .bg(p.bg_base)
-            .text_color(p.text_primary)
+            .text_color(p.content_text)
             .text_size(px(14.))
             .line_height(relative(1.32))
             // 画布留缝：padding 8px 10px 10px；gap 8

@@ -31,7 +31,12 @@ enum Cmd {
     /// 显示（首次即创建）到指定物理像素矩形
     Place { rect: (i32, i32, i32, i32), url: String },
     Hide,
+    /// 同步深浅主题到 VitePress（documentElement class + localStorage）
+    Theme(bool),
 }
+
+/// 当前深浅（创建 webview 时也按它注入）
+static THEME_DARK: AtomicBool = AtomicBool::new(true);
 
 static TX: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
 static FAILED: AtomicBool = AtomicBool::new(false);
@@ -76,6 +81,21 @@ pub fn hide() {
     send(Cmd::Hide);
 }
 
+/// 应用主题切换（壳层 retheme 时调用）
+pub fn set_theme(dark: bool) {
+    THEME_DARK.store(dark, Ordering::SeqCst);
+    send(Cmd::Theme(dark));
+}
+
+/// 注入 VitePress 明暗的脚本
+fn theme_js(dark: bool) -> String {
+    format!(
+        "try{{localStorage.setItem('vitepress-theme-appearance','{}');document.documentElement.classList.toggle('dark',{});}}catch(e){{}}",
+        if dark { "dark" } else { "light" },
+        dark
+    )
+}
+
 fn rect_of((x, y, w, h): (i32, i32, i32, i32)) -> wry::Rect {
     wry::Rect {
         position: wry::dpi::PhysicalPosition::new(x, y).into(),
@@ -100,6 +120,7 @@ fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
                         .build_as_child(&parent)
                     {
                         Ok(wv) => {
+                            let _ = wv.evaluate_script(&theme_js(THEME_DARK.load(Ordering::SeqCst)));
                             webview = Some(wv);
                             visible = true;
                             last_rect = rect;
@@ -128,6 +149,11 @@ fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
                         let _ = wv.set_visible(false);
                     }
                     visible = false;
+                }
+            }
+            Ok(Cmd::Theme(dark)) => {
+                if let Some(wv) = webview.as_ref() {
+                    let _ = wv.evaluate_script(&theme_js(dark));
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
