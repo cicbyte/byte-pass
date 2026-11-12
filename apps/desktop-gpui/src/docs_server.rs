@@ -1,0 +1,196 @@
+//! docs_server —— 本地静态服务：把 VitePress 构建产物（apps/desktop/public/docs）按
+//! 站点配置的 `/docs/` 基路径提供给系统浏览器（GPUI 无 webview，文档在浏览器里看）。
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+const PORT: u16 = 8767;
+const BASE: &str = "/docs/";
+
+struct Running {
+    port: u16,
+    shutdown: Arc<AtomicBool>,
+}
+
+static RUNNING: OnceLock<Mutex<Option<Running>>> = OnceLock::new();
+
+/// VitePress 构建产物目录（源码树里的 desktop/public/docs）。
+/// shortcut: 打包分发时需把该目录放到 exe 旁并改为运行时探测，当前只覆盖开发构建。
+pub fn docs_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/public/docs")
+}
+
+/// 确保服务在跑；返回基址（如 `http://127.0.0.1:8767/docs/`）。构建产物缺失返回 None。
+/// 绑定失败（端口被占）返回 None，下次调用自动重试——绝不标记「在跑」却没真在服务。
+pub fn ensure_running() -> Option<String> {
+    let root = docs_root();
+    if !root.join("index.html").exists() {
+        return None;
+    }
+    let cell = RUNNING.get_or_init(|| Mutex::new(None));
+    let mut guard = cell.lock().ok()?;
+    if guard.is_none() {
+        // 同步绑定：成功才把服务线程拉起来
+        let listener = match tiny_http::Server::http(format!("127.0.0.1:{PORT}")) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("[byte-pass] 文档服务绑定 {PORT} 失败（下次调用重试）：{e}");
+                return None;
+            }
+        };
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown2 = shutdown.clone();
+        std::thread::spawn(move || serve(listener, root, shutdown2));
+        *guard = Some(Running { port: PORT, shutdown });
+    }
+    Some(format!("http://127.0.0.1:{PORT}{BASE}"))
+}
+
+/// 打开文档站首页；产物未构建返回错误说明
+pub fn open_docs() -> Result<String, String> {
+    match ensure_running() {
+        Some(base) => {
+            crate::win32::open_url(&base);
+            Ok(format!("文档站在浏览器打开：{base}"))
+        }
+        None => Err("文档未构建：在 apps/desktop 执行 `pnpm docs:build`".into()),
+    }
+}
+
+/// 打开某一页（如 `guide` / `cli` / `sync`）
+pub fn open_page(page: &str) -> Result<String, String> {
+    match ensure_running() {
+        Some(base) => {
+            let url = format!("{base}{page}.html");
+            crate::win32::open_url(&url);
+            Ok(format!("已在浏览器打开：{url}"))
+        }
+        None => Err("文档未构建：在 apps/desktop 执行 `pnpm docs:build`".into()),
+    }
+}
+
+fn serve(listener: tiny_http::Server, root: PathBuf, shutdown: Arc<AtomicBool>) {
+    eprintln!("[byte-pass] 文档服务已启动: http://127.0.0.1:{PORT}{BASE}");
+    for request in listener.incoming_requests() {
+        if shutdown.load(Ordering::SeqCst) {
+            break;
+        }
+        let url = request.url().to_string();
+        let path = url.split('?').next().unwrap_or("/");
+        let rel = path.strip_prefix(BASE).or_else(|| path.strip_prefix("/docs")).unwrap_or("");
+        let rel = rel.trim_start_matches('/');
+        let mut file = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if rel.is_empty() || rel.ends_with('/') {
+            file = file.join("index.html");
+        }
+        // 目录补 index.html；无扩展名补 .html（美化链接）；防目录穿越
+        if file.is_dir() {
+            file = file.join("index.html");
+        }
+        if file.extension().is_none() {
+            file.set_extension("html");
+        }
+        if !file.starts_with(&root) {
+            let _ = request.respond(tiny_http::Response::empty(403));
+            continue;
+        }
+        match std::fs::read(&file) {
+            Ok(data) => {
+                let ctype = content_type(&file);
+                let resp = tiny_http::Response::from_data(data).with_header(
+                    tiny_http::Header::from_bytes(&b"Content-Type"[..], ctype.as_bytes()).unwrap(),
+                );
+                let _ = request.respond(resp);
+            }
+            Err(_) => {
+                let _ = request.respond(tiny_http::Response::empty(404));
+            }
+        }
+    }
+}
+
+fn content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("mjs") => "text/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("woff") => "font/woff",
+        Some("woff2") => "font/woff2",
+        Some("ttf") => "font/ttf",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("xml") => "application/xml",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 测试辅助：解析请求路径到磁盘文件
+#[allow(dead_code)]
+fn map_file(root: &Path, url_path: &str) -> Option<PathBuf> {
+    let rel = url_path.strip_prefix(BASE)?;
+    let mut file = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if rel.is_empty() || rel.ends_with('/') {
+        file = file.join("index.html");
+    }
+    if file.is_dir() {
+        file = file.join("index.html");
+    }
+    file.starts_with(root).then_some(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_docs_urls_to_files() {
+        let root = PathBuf::from("/site/docs");
+        assert_eq!(
+            map_file(&root, "/docs/"),
+            Some(PathBuf::from("/site/docs").join("index.html"))
+        );
+        assert_eq!(
+            map_file(&root, "/docs/guide.html"),
+            Some(PathBuf::from("/site/docs").join("guide.html"))
+        );
+        assert_eq!(map_file(&root, "/other"), None);
+    }
+
+    #[test]
+    fn docs_root_exists() {
+        let root = docs_root();
+        let idx = root.join("index.html");
+        assert!(idx.exists(), "missing {}", idx.display());
+    }
+
+    #[test]
+    fn server_serves_index() {
+        let base = ensure_running().expect("server should start");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut stream = std::net::TcpStream::connect("127.0.0.1:8767").expect("connect");
+        use std::io::{Read as _, Write as _};
+        stream
+            .write_all(b"GET /docs/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut buf = String::new();
+        stream.read_to_string(&mut buf).unwrap();
+        assert!(buf.contains("200"), "resp: {}", &buf[..buf.len().min(200)]);
+        assert!(base.contains("/docs/"));
+    }
+
+    #[test]
+    fn content_types_cover_vitepress_assets() {
+        assert_eq!(content_type(Path::new("a.html")), "text/html; charset=utf-8");
+        assert_eq!(content_type(Path::new("a.woff2")), "font/woff2");
+        assert_eq!(content_type(Path::new("a.js")), "text/javascript; charset=utf-8");
+    }
+}

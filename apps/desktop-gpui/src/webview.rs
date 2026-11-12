@@ -1,0 +1,152 @@
+//! webview —— 文档站内嵌浏览器（wry / WebView2 子窗口）。
+//!
+//! GPUI 无 webview，文档页把 wry 的子窗口盖到内容面板上（与 Tauri 版 iframe 同体验）。
+//!
+//! **关键设计**：WebView2 的创建/维护全部放在独立线程（自带消息泵）——
+//! 在 UI 线程创建会触发重入消息泵，把 gpui 的异步任务在渲染期调度进来，
+//! 造成 App 双重借用 panic。主线程只经 channel 发命令。
+//! 坐标是物理像素（子窗口相对父窗口客户区）。
+
+use std::num::NonZeroIsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use raw_window_handle::{HasWindowHandle, HandleError, RawWindowHandle, WindowHandle};
+
+struct HwndParent(crate::win32::Hwnd);
+
+impl HasWindowHandle for HwndParent {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let Some(v) = NonZeroIsize::new(self.0) else {
+            return Err(HandleError::Unavailable);
+        };
+        let raw = raw_window_handle::Win32WindowHandle::new(v);
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(raw)) })
+    }
+}
+
+enum Cmd {
+    /// 显示（首次即创建）到指定物理像素矩形
+    Place { rect: (i32, i32, i32, i32), url: String },
+    Hide,
+}
+
+static TX: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// 创建失败（如 WebView2 运行时缺失）——调用方回退到引导页
+pub fn is_unavailable() -> bool {
+    FAILED.load(Ordering::SeqCst)
+}
+
+fn send(cmd: Cmd) {
+    if let Ok(tx) = TX.lock() {
+        if let Some(tx) = tx.as_ref() {
+            let _ = tx.send(cmd);
+        }
+    }
+}
+
+fn ensure_worker(hwnd: crate::win32::Hwnd) {
+    let mut guard = TX.lock().unwrap();
+    if guard.is_some() || FAILED.load(Ordering::SeqCst) {
+        return;
+    }
+    let (tx, rx) = channel();
+    std::thread::Builder::new()
+        .name("bp-docs-webview".into())
+        .spawn(move || worker(hwnd, rx))
+        .expect("webview worker spawn");
+    *guard = Some(tx);
+}
+
+/// 显示（或移动）文档 webview 到给定物理像素矩形；首次调用时创建
+pub fn place(hwnd: crate::win32::Hwnd, rect: (i32, i32, i32, i32), url: &str) {
+    if is_unavailable() {
+        return;
+    }
+    ensure_worker(hwnd);
+    send(Cmd::Place { rect, url: url.to_string() });
+}
+
+/// 隐藏（保留实例，切回文档页时复用）
+pub fn hide() {
+    send(Cmd::Hide);
+}
+
+fn rect_of((x, y, w, h): (i32, i32, i32, i32)) -> wry::Rect {
+    wry::Rect {
+        position: wry::dpi::PhysicalPosition::new(x, y).into(),
+        size: wry::dpi::PhysicalSize::new(w.max(1), h.max(1)).into(),
+    }
+}
+
+/// webview 工作线程：自己的消息泵 + 命令循环
+fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
+    let mut webview: Option<wry::WebView> = None;
+    let mut visible = false;
+    let mut last_rect = (0, 0, 0, 0);
+    loop {
+        pump_messages();
+        match rx.recv_timeout(Duration::from_millis(30)) {
+            Ok(Cmd::Place { rect, url }) => {
+                if webview.is_none() {
+                    let parent = HwndParent(hwnd);
+                    match wry::WebViewBuilder::new()
+                        .with_url(&url)
+                        .with_bounds(rect_of(rect))
+                        .build_as_child(&parent)
+                    {
+                        Ok(wv) => {
+                            webview = Some(wv);
+                            visible = true;
+                            last_rect = rect;
+                        }
+                        Err(e) => {
+                            eprintln!("[byte-pass] 文档内嵌浏览器创建失败：{e}");
+                            FAILED.store(true, Ordering::SeqCst);
+                            return;
+                        }
+                    }
+                } else if let Some(wv) = webview.as_ref() {
+                    if last_rect != rect {
+                        if wv.set_bounds(rect_of(rect)).is_ok() {
+                            last_rect = rect;
+                        }
+                    }
+                    if !visible {
+                        let _ = wv.set_visible(true);
+                        visible = true;
+                    }
+                }
+            }
+            Ok(Cmd::Hide) => {
+                if visible {
+                    if let Some(wv) = webview.as_ref() {
+                        let _ = wv.set_visible(false);
+                    }
+                    visible = false;
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+/// 泵掉本线程的 Win32 消息（WebView2 需要）
+fn pump_messages() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, PeekMessageW, TranslateMessage, PM_REMOVE, MSG,
+        };
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
