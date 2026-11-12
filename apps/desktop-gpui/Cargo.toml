@@ -1,0 +1,71 @@
+[package]
+name = "byte-pass-gpui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "byte-pass 原生桌面端（GPUI）——长期替代 Tauri 版"
+
+[[bin]]
+name = "byte-pass-gpui"
+path = "src/main.rs"
+# 整个界面的 test 构建会让 rustc 栈溢出（gpui 样式宏层层展开）；纯逻辑单测走 tests/
+test = false
+
+[dependencies]
+# 业务逻辑单一真相源（与 CLI / Tauri 版同一份 core）
+byte-pass-core = { path = "../../crates/core" }
+# UI 框架：锁定版本（0.x，gpui-kit 内部钉住配套 gpui-pre 快照，勿单独升级 gpui）
+gpui-kit = { version = "=0.13.0" }
+# 界面偏好（明暗 / 侧栏折叠 / 窗口位置 / 壁纸 / 动画）落盘
+serde = { workspace = true }
+serde_json = { workspace = true }
+# 壁纸解码 / 模糊 / 缩略图（AVIF 只有编码器，不支持）
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+# 自动锁定定时、同步服务跑在 tokio 上
+tokio = { workspace = true }
+chrono = "0.4"
+rand = "0.8"
+# 局域网同步（与 Tauri 版 sync_server 同协议）：tiny_http 服务 + HMAC 配对认证 + HChaCha20 子密钥
+tiny_http = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+chacha20 = "0.9"
+generic-array = "0.14"
+local-ip-address = "0.6"
+# 同步配对二维码渲染
+qrcode = "0.14"
+# DPAPI 存快速解锁密钥副本用（与 core 的 zeroize 一致）
+zeroize = { version = "1", features = ["derive"] }
+# 托盘 / 全局快捷键 / 置顶 / 单实例：GPUI 未包住的 Win32 能力
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Security_Credentials_UI",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Memory",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+raw-window-handle = "0.6"
+windows-future = "0.2"
+# 文档站内嵌浏览器（WebView2 子窗口，同 Tauri 底层）
+wry = "0.58"
+# Windows Hello（UserConsentVerifier）走 0.61：与 Tauri 版同一套异步 API（.get() 可用）
+windows061 = { package = "windows", version = "0.61", features = [
+    "Foundation",
+    "Security_Credentials_UI",
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_System_Memory",
+] }

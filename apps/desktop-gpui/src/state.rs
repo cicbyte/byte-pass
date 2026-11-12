@@ -1,0 +1,203 @@
+//! 应用状态
+
+use byte_pass_core::model::Entry;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Instant;
+use zeroize::Zeroizing;
+
+/// 内存中的 Vault 状态
+pub struct VaultState {
+    pub vault_name: String,
+    pub entries: Vec<Entry>,
+    pub categories: Vec<String>,
+    pub tags: Vec<String>,
+    pub master_key: Option<Zeroizing<Vec<u8>>>,
+    pub is_locked: bool,
+    pub last_activity: Instant,
+}
+
+impl VaultState {
+    pub fn new() -> Self {
+        Self {
+            vault_name: String::new(),
+            entries: Vec::new(),
+            categories: Vec::new(),
+            tags: Vec::new(),
+            master_key: None,
+            is_locked: true,
+            last_activity: Instant::now(),
+        }
+    }
+
+    /// 更新最后活动时间
+    pub fn record_activity(&mut self) {
+        self.last_activity = Instant::now();
+    }
+
+    /// 检查是否应该自动锁定（基于配置的超时时间）
+    pub fn should_auto_lock(&self, timeout_minutes: u32) -> bool {
+        if timeout_minutes == 0 || self.is_locked {
+            return false;
+        }
+        self.last_activity.elapsed().as_secs() > (timeout_minutes as u64 * 60)
+    }
+
+    /// 锁定 vault，清除敏感数据（Zeroizing 密钥 drop 时自动清零）
+    pub fn lock(&mut self) {
+        self.vault_name.clear();
+        self.entries.clear();
+        self.categories.clear();
+        self.tags.clear();
+        self.master_key = None; // drop 触发 Zeroizing 自动清零
+        self.is_locked = true;
+    }
+}
+
+impl Default for VaultState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// 同步服务器句柄（控制启停）
+pub struct SyncServerHandle {
+    pub port: u16,
+    pub shutdown: Arc<std::sync::atomic::AtomicBool>,
+    pub server: Arc<crate::sync_server::SyncServer>,
+}
+
+/// 应用状态
+pub struct AppState {
+    pub vault: Mutex<VaultState>,
+    /// 启动时注册失败的全局快捷键（界面启动后拉取展示，取后清空）
+    pub shortcut_warnings: Mutex<Vec<String>>,
+    /// 同步服务器（局域网，供移动端配对与同步）
+    pub sync_server: Mutex<Option<SyncServerHandle>>,
+    /// 保险库数据被同步推送替换后回调（通知界面刷新），setup 时注入
+    pub on_vault_replaced: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// 保险库被锁定后回调（界面切回解锁页），setup 时注入
+    pub on_locked: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self {
+            vault: Mutex::new(VaultState::new()),
+            shortcut_warnings: Mutex::new(Vec::new()),
+            sync_server: Mutex::new(None),
+            on_vault_replaced: Mutex::new(None),
+            on_locked: Mutex::new(None),
+        }
+    }
+
+    /// 注入「保险库被替换」回调（幂等覆盖）
+    pub fn set_on_vault_replaced(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        *self.on_vault_replaced.lock().unwrap() = Some(f);
+    }
+
+    /// 注入「保险库被锁定」回调（幂等覆盖）
+    pub fn set_on_locked(&self, f: Arc<dyn Fn() + Send + Sync>) {
+        *self.on_locked.lock().unwrap() = Some(f);
+    }
+
+    /// 保险库被同步推送替换后调用回调
+    pub fn notify_vault_replaced(&self) {
+        if let Some(f) = self.on_vault_replaced.lock().unwrap().as_ref() {
+            f();
+        }
+    }
+
+    /// 保险库被锁定后调用回调
+    pub fn notify_locked(&self) {
+        if let Some(f) = self.on_locked.lock().unwrap().as_ref() {
+            f();
+        }
+    }
+
+    /// 记录一条快捷键注册警告
+    pub fn push_shortcut_warning(&self, msg: String) {
+        if let Ok(mut warnings) = self.shortcut_warnings.lock() {
+            warnings.push(msg);
+        }
+    }
+
+    /// 取走全部快捷键警告（取后清空）
+    pub fn take_shortcut_warnings(&self) -> Vec<String> {
+        self.shortcut_warnings
+            .lock()
+            .map(|mut w| std::mem::take(&mut *w))
+            .unwrap_or_default()
+    }
+
+    /// 锁定 vault
+    pub fn lock(&self) {
+        if let Ok(mut vault) = self.vault.lock() {
+            vault.lock();
+        }
+    }
+
+    /// 把内存中的条目数据写回加密文件（每次变更后调用，对齐 Tauri 版自动保存）
+    pub fn save_now(&self) -> Result<(), String> {
+        let v = self.vault.lock().unwrap();
+        if v.is_locked {
+            return Err("保险库已锁定".into());
+        }
+        let name = v.vault_name.clone();
+        let key = v.master_key.clone().ok_or("主密钥不可用")?;
+        let data = byte_pass_core::model::VaultData {
+            entries: v.entries.clone(),
+            categories: v.categories.clone(),
+            tags: v.tags.clone(),
+        };
+        drop(v);
+        byte_pass_core::vault::save_vault(&name, &data, &key).map_err(|e| e.to_string())
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lock_clears_sensitive_data() {
+        let mut v = VaultState::new();
+        v.vault_name = "personal".into();
+        v.entries.push(byte_pass_core::model::Entry {
+            id: "1".into(),
+            title: "t".into(),
+            username: String::new(),
+            password: "p".into(),
+            url: String::new(),
+            note: String::new(),
+            totp_secret: String::new(),
+            category: String::new(),
+            tags: vec![],
+            favorite: false,
+            archived: false,
+            deleted: false,
+            deleted_at: None,
+            created_at: 0,
+            updated_at: 0,
+        });
+        v.master_key = Some(zeroize::Zeroizing::new(vec![1u8; 32]));
+        v.is_locked = false;
+        v.lock();
+        assert!(v.is_locked);
+        assert!(v.entries.is_empty());
+        assert!(v.master_key.is_none());
+        assert!(v.vault_name.is_empty());
+    }
+
+    #[test]
+    fn auto_lock_only_when_enabled_and_idle() {
+        let v = VaultState::new(); // is_locked = true
+        assert!(!v.should_auto_lock(5), "已锁定时不再判定");
+    }
+}
