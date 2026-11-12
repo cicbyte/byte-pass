@@ -81,6 +81,12 @@ pub struct Palette {
     pub info_bg: Hsla,
     /// 输入框占位符（antd colorTextPlaceholder）
     pub placeholder: Hsla,
+    // ===== 区域覆盖（header/sider/footer/content/card × bg/text/sub；默认回指主题）=====
+    pub header_bg: Hsla, pub header_text: Hsla, pub header_sub: Hsla,
+    pub sider_bg: Hsla, pub sider_text: Hsla, pub sider_sub: Hsla,
+    pub footer_bg: Hsla, pub footer_text: Hsla, pub footer_sub: Hsla,
+    pub content_bg: Hsla, pub content_text: Hsla, pub content_sub: Hsla,
+    pub card_bg: Hsla, pub card_text: Hsla, pub card_sub: Hsla,
 }
 
 fn hx(v: u32) -> Hsla {
@@ -130,7 +136,23 @@ impl Palette {
             danger_bg: hxa(0xef444424),
             info_bg: hxa(0x06b6d424),
             placeholder: hsla(0., 0., 1., 0.25),
+            header_bg: hsla(0., 0., 0., 0.),
+            header_text: hsla(0., 0., 0., 0.),
+            header_sub: hsla(0., 0., 0., 0.),
+            sider_bg: hsla(0., 0., 0., 0.),
+            sider_text: hsla(0., 0., 0., 0.),
+            sider_sub: hsla(0., 0., 0., 0.),
+            footer_bg: hsla(0., 0., 0., 0.),
+            footer_text: hsla(0., 0., 0., 0.),
+            footer_sub: hsla(0., 0., 0., 0.),
+            content_bg: hsla(0., 0., 0., 0.),
+            content_text: hsla(0., 0., 0., 0.),
+            content_sub: hsla(0., 0., 0., 0.),
+            card_bg: hsla(0., 0., 0., 0.),
+            card_text: hsla(0., 0., 0., 0.),
+            card_sub: hsla(0., 0., 0., 0.),
         }
+        .with_region_defaults()
     }
 
     pub fn light() -> Self {
@@ -164,7 +186,23 @@ impl Palette {
             danger_bg: hxa(0xdc26261a),
             info_bg: hxa(0x0891b21a),
             placeholder: hsla(0., 0., 0., 0.25),
+            header_bg: hsla(0., 0., 0., 0.),
+            header_text: hsla(0., 0., 0., 0.),
+            header_sub: hsla(0., 0., 0., 0.),
+            sider_bg: hsla(0., 0., 0., 0.),
+            sider_text: hsla(0., 0., 0., 0.),
+            sider_sub: hsla(0., 0., 0., 0.),
+            footer_bg: hsla(0., 0., 0., 0.),
+            footer_text: hsla(0., 0., 0., 0.),
+            footer_sub: hsla(0., 0., 0., 0.),
+            content_bg: hsla(0., 0., 0., 0.),
+            content_text: hsla(0., 0., 0., 0.),
+            content_sub: hsla(0., 0., 0., 0.),
+            card_bg: hsla(0., 0., 0., 0.),
+            card_text: hsla(0., 0., 0., 0.),
+            card_sub: hsla(0., 0., 0., 0.),
         }
+        .with_region_defaults()
     }
 
     /// 由一份完整色值表 + 明暗派生调色板（预设 / 自定义共用；纸墨预设下与
@@ -213,7 +251,24 @@ impl Palette {
             danger_bg: col(&c.danger_bg, base.danger_bg),
             info_bg: col(&c.info_bg, base.info_bg),
             placeholder: base.placeholder,
+            header_bg: hsla(0., 0., 0., 0.),
+            header_text: hsla(0., 0., 0., 0.),
+            header_sub: hsla(0., 0., 0., 0.),
+            sider_bg: hsla(0., 0., 0., 0.),
+            sider_text: hsla(0., 0., 0., 0.),
+            sider_sub: hsla(0., 0., 0., 0.),
+            footer_bg: hsla(0., 0., 0., 0.),
+            footer_text: hsla(0., 0., 0., 0.),
+            footer_sub: hsla(0., 0., 0., 0.),
+            content_bg: hsla(0., 0., 0., 0.),
+            content_text: hsla(0., 0., 0., 0.),
+            content_sub: hsla(0., 0., 0., 0.),
+            card_bg: hsla(0., 0., 0., 0.),
+            card_text: hsla(0., 0., 0., 0.),
+            card_sub: hsla(0., 0., 0., 0.),
+            ..base
         }
+        .with_region_defaults()
     }
 
     pub fn mode(&self) -> Mode {
@@ -236,6 +291,26 @@ impl Palette {
             Status::Danger => self.danger_bg,
             Status::Info => self.info_bg,
         }
+    }
+
+    /// 区域默认值：header/sider/footer/card 回 surface，content 回 base
+    pub fn with_region_defaults(mut self) -> Self {
+        self.header_bg = self.bg_surface;
+        self.header_text = self.text_primary;
+        self.header_sub = self.text_secondary;
+        self.sider_bg = self.bg_surface;
+        self.sider_text = self.text_primary;
+        self.sider_sub = self.text_secondary;
+        self.footer_bg = self.bg_surface;
+        self.footer_text = self.text_tertiary;
+        self.footer_sub = self.text_tertiary;
+        self.content_bg = self.bg_base;
+        self.content_text = self.text_primary;
+        self.content_sub = self.text_secondary;
+        self.card_bg = self.bg_surface;
+        self.card_text = self.text_primary;
+        self.card_sub = self.text_secondary;
+        self
     }
 
     /// 导航悬浮（--color-nav-hover）

@@ -122,6 +122,9 @@ pub struct Prefs {
     /// 自定义色板（深 / 浅各一套；「外观 → 自定义」编辑的就是这两份）
     #[serde(default)]
     pub custom_dark: ThemeColors,
+    /// 区域覆盖（header/sider/footer/content/card × bg/text/textSub，跨预设保留）
+    #[serde(default)]
+    pub regions: crate::theme_colors::RegionSet,
     #[serde(default = "default_custom_light")]
     pub custom_light: ThemeColors,
     #[serde(default)]
@@ -151,6 +154,7 @@ impl Default for Prefs {
             theme_preset: default_preset(),
             custom_dark: ThemeColors::default(),
             custom_light: default_custom_light(),
+            regions: crate::theme_colors::RegionSet::default(),
             wallpaper: WallpaperPrefs::default(),
             motion: MotionPrefs::default(),
         }
@@ -177,7 +181,18 @@ impl Prefs {
         }
     }
 
+    /// 解析明暗："auto" 跟随系统，其余按显式值
     pub fn mode(&self) -> Mode {
-        if self.mode == "light" { Mode::Light } else { Mode::Dark }
+        match self.mode.as_str() {
+            "light" => Mode::Light,
+            "dark" => Mode::Dark,
+            _ => {
+                if crate::win32::system_is_dark() {
+                    Mode::Dark
+                } else {
+                    Mode::Light
+                }
+            }
+        }
     }
 }

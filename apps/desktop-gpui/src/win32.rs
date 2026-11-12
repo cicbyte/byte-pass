@@ -709,6 +709,28 @@ mod imp {
         }
     }
 
+    /// 系统是否为深色模式（读 HKCU ...\Personalize\AppsUseLightTheme，0 = 深色）
+    pub fn system_is_dark() -> bool {
+        use windows::core::w;
+        use windows::Win32::System::Registry::{
+            RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+        };
+        let mut val = 0u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+                w!("AppsUseLightTheme"),
+                RRF_RT_REG_DWORD,
+                None,
+                Some(&mut val as *mut u32 as *mut _),
+                Some(&mut size),
+            )
+        };
+        ok.is_ok() && val == 0
+    }
+
     /// 用系统默认浏览器打开 URL
     pub fn open_url(url: &str) {
         use windows::core::HSTRING;
@@ -849,6 +871,28 @@ mod stub {
 
     /// 非 Windows 无凭据弹窗
     pub fn raise_new_credential_dialog(_known: &[u32]) {}
+
+    /// 系统是否为深色模式（读 HKCU ...\Personalize\AppsUseLightTheme，0 = 深色）
+    pub fn system_is_dark() -> bool {
+        use windows::core::w;
+        use windows::Win32::System::Registry::{
+            RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+        };
+        let mut val = 0u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+                w!("AppsUseLightTheme"),
+                RRF_RT_REG_DWORD,
+                None,
+                Some(&mut val as *mut u32 as *mut _),
+                Some(&mut size),
+            )
+        };
+        ok.is_ok() && val == 0
+    }
 
     /// 用系统默认浏览器打开 URL
     pub fn open_url(url: &str) {

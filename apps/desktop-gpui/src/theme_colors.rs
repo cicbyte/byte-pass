@@ -442,8 +442,35 @@ impl Default for ThemePair {
     }
 }
 
+/// 单个区域的三项覆盖（十六进制；空串 = 跟随主题默认）
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RegionOverride {
+    pub bg: String,
+    pub text: String,
+    pub text_sub: String,
+}
+
+/// 区域覆盖集合（深浅各一套，跨预设保留；对齐 stores/theme.ts 的 regions）
+pub type RegionMap = std::collections::BTreeMap<String, RegionOverride>;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RegionSet {
+    pub light: RegionMap,
+    pub dark: RegionMap,
+}
+
+/// 区域键与中文名（顺序即编辑器行序）
+pub const REGION_KEYS: [(&str, &str); 5] = [
+    ("header", "顶部栏"),
+    ("sider", "侧边栏"),
+    ("footer", "底部栏"),
+    ("content", "内容区"),
+    ("card", "卡片/面板"),
+];
+
 /// 主题导入 / 导出格式（对齐 stores/theme.ts 的 ThemeState）。
-/// `regions`（区域覆盖）原样保留，原生版暂不消费。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ThemeState {
@@ -453,7 +480,7 @@ pub struct ThemeState {
     pub mode: String,
     pub custom: ThemePair,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub regions: Option<serde_json::Value>,
+    pub regions: Option<RegionSet>,
 }
 
 impl Default for ThemeState {

@@ -43,6 +43,7 @@ pub struct ThemeSelection {
     pub custom_light: ThemeColors,
     pub custom_dark: ThemeColors,
     pub mode: Option<String>,
+    pub regions: crate::theme_colors::RegionSet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,10 +66,14 @@ pub struct AppearanceSection {
     dark: ThemeColors,
     /// 正在编辑（也正在预览）的变体是否为深色
     edit_dark: bool,
+    /// 明暗跟随系统（三态：跟随系统 / 浅色 / 深色）
+    follow_system: bool,
     /// 自定义编辑器：可视化 / JSON 代码
     json_mode: bool,
-    /// 导入的主题文件里的区域覆盖（原生版不消费，导出时原样带回）
-    regions: Option<serde_json::Value>,
+    /// 区域覆盖（header/sider/footer/content/card × bg/text/textSub，深浅两套）
+    regions: crate::theme_colors::RegionSet,
+    /// 区域覆盖的 15 个十六进制输入（顺序：5 区 × bg/text/textSub，随变体同步）
+    region_inputs: Vec<Entity<InputState>>,
     /// 十六进制输入框获得焦点的 token 下标（描边高亮）
     focused_hex: Option<usize>,
     json: Entity<TextareaState>,
@@ -123,6 +128,8 @@ fn with_ext(mut path: PathBuf, ext: &str) -> PathBuf {
 impl AppearanceSection {
     pub fn new(theme: ThemeSelection, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (preset, light, dark) = (theme.preset, theme.custom_light, theme.custom_dark);
+        let theme_regions = theme.regions;
+        let follow_system = theme.mode.as_deref() == Some("auto");
         let edit_dark = theme.mode.as_deref() != Some("light");
 
         let mut pickers = Vec::new();
@@ -135,6 +142,15 @@ impl AppearanceSection {
             subs.push(cx.subscribe_in(&hex, window, move |this, _, ev: &InputEvent, window, cx| this.on_hex_event(ix, ev, window, cx)));
             subs.push(cx.subscribe_in(&color, window, move |this, _, ev: &ColorPickerEvent, window, cx| this.on_color_event(ix, ev, window, cx)));
             pickers.push(Picker { color, hex });
+        }
+        // 区域覆盖输入（5 区 × bg/text/textSub）
+        let mut region_inputs = Vec::new();
+        for ix in 0..15 {
+            let inp = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
+            subs.push(cx.subscribe_in(&inp, window, move |this, _, ev: &InputEvent, window, cx| {
+                this.on_region_hex(ix, ev, window, cx)
+            }));
+            region_inputs.push(inp);
         }
         let json = cx.new(|cx| TextareaState::new(window, cx).placeholder("主题 JSON").rows(14));
         let f_json = cx.new(|cx| TextareaInput::new(json.clone(), window, cx));
@@ -157,8 +173,10 @@ impl AppearanceSection {
             light,
             dark,
             edit_dark,
+            follow_system,
             json_mode: false,
-            regions: None,
+            regions: theme_regions,
+            region_inputs,
             focused_hex: None,
             json,
             f_json,
@@ -188,6 +206,41 @@ impl AppearanceSection {
         if self.edit_dark { "dark" } else { "light" }
     }
 
+    /// 跟随系统时不动应用明暗（None = 不切模式）
+    fn push_mode(&self) -> Option<&'static str> {
+        if self.follow_system {
+            None
+        } else {
+            Some(self.edited_mode())
+        }
+    }
+
+    /// 明暗三态：0 跟随系统 / 1 浅色 / 2 深色（选显式项顺带切编辑变体）
+    fn on_mode_pick(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match ix {
+            0 => {
+                self.follow_system = true;
+                self.push(Some("auto"), cx);
+            }
+            1 => {
+                self.follow_system = false;
+                if self.edit_dark {
+                    self.edit_dark = false;
+                    self.sync_pickers(window, cx);
+                }
+                self.push(Some("light"), cx);
+            }
+            _ => {
+                self.follow_system = false;
+                if !self.edit_dark {
+                    self.edit_dark = true;
+                    self.sync_pickers(window, cx);
+                }
+                self.push(Some("dark"), cx);
+            }
+        }
+    }
+
     /// 整份回传：外壳落盘并按当前预设 + 明暗重刷
     fn push(&mut self, mode: Option<&str>, cx: &mut Context<Self>) {
         cx.emit(AppearanceEvent::Theme(ThemeSelection {
@@ -195,6 +248,7 @@ impl AppearanceSection {
             custom_light: self.light.clone(),
             custom_dark: self.dark.clone(),
             mode: mode.map(str::to_string),
+            regions: self.regions.clone(),
         }));
         cx.notify();
     }
@@ -221,7 +275,7 @@ impl AppearanceSection {
             preset: self.preset.clone(),
             mode: self.edited_mode().into(),
             custom: ThemePair { light: self.light.clone(), dark: self.dark.clone() },
-            regions: self.regions.clone(),
+            regions: Some(self.regions.clone()),
             ..ThemeState::default()
         }
     }
@@ -238,7 +292,8 @@ impl AppearanceSection {
         self.preset = s.preset;
         self.light = s.custom.light;
         self.dark = s.custom.dark;
-        self.regions = s.regions;
+        self.regions = s.regions.unwrap_or_default();
+        self.sync_region_inputs(window, cx);
         self.sync_pickers(window, cx);
         self.push(mode.as_deref(), cx);
     }
@@ -275,7 +330,8 @@ impl AppearanceSection {
         if dark != self.edit_dark {
             self.edit_dark = dark;
             self.sync_pickers(window, cx);
-            self.push(Some(self.edited_mode()), cx);
+            self.sync_region_inputs(window, cx);
+            self.push(self.push_mode(), cx);
         }
     }
 
@@ -290,6 +346,93 @@ impl AppearanceSection {
         // 改主色会连带改派生项（淡底 / 描边 / 悬停 / 按下），一并回填
         self.sync_pickers(window, cx);
         self.push(None, cx);
+    }
+
+    /// 当前变体的区域 map（可变）
+    fn regions_mut(&mut self) -> &mut crate::theme_colors::RegionMap {
+        if self.edit_dark {
+            &mut self.regions.dark
+        } else {
+            &mut self.regions.light
+        }
+    }
+
+    /// 回填区域输入（切变体 / 导入后）
+    fn sync_region_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let map = if self.edit_dark { self.regions.dark.clone() } else { self.regions.light.clone() };
+        self.syncing = true;
+        for (ix, (key, _)) in crate::theme_colors::REGION_KEYS.iter().enumerate() {
+            let o = map.get(*key).cloned().unwrap_or_default();
+            for (j, val) in [o.bg, o.text, o.text_sub].into_iter().enumerate() {
+                self.region_inputs[ix * 3 + j].update(cx, |s, cx| s.set_value(val, window, cx));
+            }
+        }
+        self.syncing = false;
+    }
+
+    /// 区域十六进制输入：改动即应用（空 = 清除覆盖）
+    fn on_region_hex(&mut self, ix: usize, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.syncing {
+            return;
+        }
+        if !matches!(ev, InputEvent::Change) {
+            return;
+        }
+        let raw = self.region_inputs[ix].read(cx).value().trim().to_string();
+        if !raw.is_empty() && tc::parse_color(&raw).is_none() {
+            self.sync_region_inputs(window, cx); // 非法值回退
+            return;
+        }
+        let (key, attr) = (crate::theme_colors::REGION_KEYS[ix / 3].0, ix % 3);
+        let entry = self.regions_mut().entry(key.to_string()).or_default();
+        match attr {
+            0 => entry.bg = raw,
+            1 => entry.text = raw,
+            _ => entry.text_sub = raw,
+        }
+        self.push(None, cx);
+    }
+
+    /// 区域覆盖编辑器（当前变体；跨预设保留）
+    fn region_editor(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = cx.palette();
+        let mut rows = div().flex().flex_col().gap_2();
+        for (ix, (key, label)) in crate::theme_colors::REGION_KEYS.iter().enumerate() {
+            let _ = key;
+            let mut row = div().flex().items_center().gap_2().child(
+                text(*label).w(px(88.)).text_size(px(12.)).text_color(p.text_secondary),
+            );
+            for j in 0..3 {
+                let name = ["背景", "文字", "次要文字"][j];
+                row = row.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(text(name).text_size(px(10.)).text_color(p.text_tertiary))
+                        .child(crate::widgets::small_input(
+                            &p,
+                            format!("reg-{ix}-{j}"),
+                            &self.region_inputs[ix * 3 + j],
+                            96.,
+                            false,
+                        )),
+                );
+            }
+            rows = rows.child(row);
+        }
+        div()
+            .mt(px(16.))
+            .flex()
+            .flex_col()
+            .child(divider(&p, "区域覆盖"))
+            .child(
+                text("顶部栏 / 侧边栏 / 底部栏 / 内容区 / 卡片的独立配色，跨预设保留；留空跟随主题。")
+                    .text_size(px(11.))
+                    .text_color(p.text_tertiary),
+            )
+            .child(rows)
+            .into_any_element()
     }
 
     fn on_hex_event(&mut self, ix: usize, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -436,10 +579,33 @@ impl AppearanceSection {
             cb0(cx, |this, _, cx| this.on_preset(tc::CUSTOM, cx)),
         ));
 
-        let mut body = div().flex().flex_col().pt(px(8.)).px(px(4.)).child(divider(&p, "配色方案")).child(grid);
+        let mode_ix = if self.follow_system { 0 } else if self.edit_dark { 2 } else { 1 };
+        let mode_row = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .mt(px(8.))
+            .child(text("明暗").text_size(px(13.)).text_color(p.text_secondary))
+            .child(segmented(
+                &p,
+                "ap-mode",
+                &["跟随系统", "浅色", "深色"],
+                mode_ix,
+                false,
+                cb(cx, |this, ix: usize, window, cx| this.on_mode_pick(ix, window, cx)),
+            ));
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .pt(px(8.))
+            .px(px(4.))
+            .child(mode_row)
+            .child(divider(&p, "配色方案"))
+            .child(grid);
         if preset == tc::CUSTOM {
             body = body.child(self.custom_editor(cx));
         }
+        body = body.child(self.region_editor(cx));
         body.into_any_element()
     }
 
