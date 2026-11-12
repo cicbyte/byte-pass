@@ -9,6 +9,7 @@ use std::time::Duration;
 use byte_pass_core::commands;
 use byte_pass_core::model::{Entry, EntryInput};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,6 +42,8 @@ pub struct EntryEditor {
     on_saved: Rc<dyn Fn(&mut Window, &mut App)>,
     /// 关闭抽屉（由调用方清掉编辑器实体）
     on_close: Rc<dyn Fn(&mut Window, &mut App)>,
+    /// 密码 QR 弹窗（详情模式）
+    show_qr: bool,
 }
 
 impl EntryEditor {
@@ -150,6 +153,7 @@ impl EntryEditor {
             totp_task: None,
             on_saved,
             on_close,
+            show_qr: false,
         };
         this.refresh_totp(cx);
         this
@@ -385,6 +389,75 @@ impl EntryEditor {
     }
 }
 
+impl EntryEditor {
+    /// 密码二维码弹窗（含肩窥警示，对齐 Tauri 版）
+    fn qr_overlay(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.show_qr {
+            return None;
+        }
+        let pw = self.password.read(cx).value().to_string();
+        if pw.is_empty() {
+            return None;
+        }
+        let card = shell_panel(p, false, p.bg_surface)
+            .w(px(340.))
+            .p(px(24.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        text("密码二维码")
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_primary),
+                    )
+                    .child(crate::screens::settings::SettingsScreen::qr_view(p, &pw))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .child(icon(IconName::TriangleAlert, 14.).text_color(p.warning))
+                            .child(
+                                text("扫码即可获得明文密码，请确认周围无他人窥屏，用完即关。")
+                                    .text_size(px(12.))
+                                    .text_color(p.warning)
+                                    .max_w(px(240.)),
+                            ),
+                    )
+                    .child(
+                        Button::new("qr-close", "关闭").on_click(cb0(cx, |this, _w, cx| {
+                            this.show_qr = false;
+                            cx.notify();
+                        })),
+                    ),
+            );
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0., 0., 0., 0.45))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.show_qr = false;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .id("qr-modal-card")
+                        .child(card)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 impl Render for EntryEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
@@ -429,6 +502,18 @@ impl Render for EntryEditor {
                             .cursor_pointer()
                             .child(icon(IconName::Inbox, 16.).text_color(if archived { p.primary } else { p.text_tertiary }))
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.toggle_archive(cx))),
+                    )
+                    .child(
+                        div()
+                            .id("ed-qr")
+                            .cursor_pointer()
+                            .child(icon(IconName::QrCode, 16.).text_color(p.text_tertiary))
+                            .tooltip(move |window, cx| Tooltip::new("密码二维码").build(window, cx))
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.show_qr = true;
+                                cx.notify();
+                            })),
                     ),
             );
         }
@@ -461,7 +546,22 @@ impl Render for EntryEditor {
             .child(header)
             .child(self.field_row(&p, "标题", true, title_input, None, cx))
             .child(self.field_row(&p, "用户名", false, user_input, copy_user, cx))
-            .child(self.field_row(&p, "密码", false, pass_input, copy_pass, cx))
+            .child(
+                self.field_row(&p, "密码", false, pass_input, copy_pass, cx)
+.child(
+                        div()
+                            .mt(px(22.))
+                            .child(
+                                Button::new("ed-gen", "生成")
+                                    .small()
+                                    .on_click(cb0(cx, |this, window, cx| {
+                                        let pw = byte_pass_core::commands::generate_password(&Default::default());
+                                        this.password.update(cx, |s, cx| s.set_value(pw, window, cx));
+                                        cx.notify();
+                                    })),
+                            ),
+                    ),
+            )
             .child(self.field_row(&p, "网址", false, url_input, None, cx))
             .child(form_label(&p, "分类", false))
             .child(single_select(&self.category, "ed-cat"))
@@ -511,5 +611,6 @@ impl Render for EntryEditor {
                     )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
+            .children(self.qr_overlay(&p, cx))
     }
 }

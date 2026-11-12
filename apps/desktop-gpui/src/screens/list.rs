@@ -22,6 +22,11 @@ use crate::style::*;
 use crate::widgets::form::*;
 use crate::widgets::*;
 
+/// 视图记忆文件（数据目录下，键名对齐 Tauri 版 bp-list-view）
+fn view_pref_path() -> std::path::PathBuf {
+    byte_pass_core::vault::data_dir().join("bp-list-view")
+}
+
 pub struct ListScreen {
     state: Arc<AppState>,
     search: Entity<InputState>,
@@ -31,6 +36,8 @@ pub struct ListScreen {
     hover_card: Option<usize>,
     /// 右侧抽屉：新建 / 详情
     editor: Option<Entity<EntryEditor>>,
+    /// 右键菜单：(弹出位置, 条目 id)
+    context_menu: Option<(Point<Pixels>, String)>,
     subs: Vec<Subscription>,
 }
 
@@ -38,6 +45,10 @@ impl EventEmitter<AppEvent> for ListScreen {}
 
 impl ListScreen {
     pub fn new(state: Arc<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // 视图记忆：bp-list-view（card|list，与 Tauri 版 localStorage 同名）
+        let card_view = std::fs::read_to_string(view_pref_path())
+            .map(|s| s.trim() != "list")
+            .unwrap_or(true);
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("搜索标题 / 用户名 / 网址 / 备注…"));
         let mut subs = Vec::new();
         subs.push(cx.subscribe_in(&search, window, |this, _, _ev: &InputEvent, _window, cx| {
@@ -47,9 +58,10 @@ impl ListScreen {
             state,
             search,
             category: None,
-            card_view: true,
+            card_view,
             hover_card: None,
             editor: None,
+            context_menu: None,
             subs,
         }
     }
@@ -96,6 +108,102 @@ impl ListScreen {
             None => EntryEditor::create(state, on_saved, on_close, window, cx),
         }));
         cx.notify();
+    }
+
+    /// 右键菜单（对齐 Tauri 版卡片 ContextMenu）
+    fn context_menu_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (pos, id) = self.context_menu.clone()?;
+        let entry = {
+            let v = self.state.vault.lock().unwrap();
+            v.entries.iter().find(|e| e.id == id).cloned()
+        }?;
+        let weak = cx.entity().downgrade();
+        let mk = |f: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
+            let weak = weak.clone();
+            Rc::new(move |window: &mut Window, cx: &mut App| {
+                weak.update(cx, |this, cx| {
+                    this.context_menu = None;
+                    f(this, window, cx);
+                })
+                .ok();
+            })
+        };
+        let e = entry.clone();
+        let view = mk(Box::new(move |this, window, cx| {
+            this.open_editor(Some(e.clone()), window, cx);
+        }));
+        let e = entry.clone();
+        let copy_user = mk(Box::new(move |this, _window, cx| {
+            let _ = this;
+            clipboard::copy(&e.username, 20);
+        }));
+        let e = entry.clone();
+        let copy_pass = mk(Box::new(move |this, _window, cx| {
+            let _ = this;
+            clipboard::copy(&e.password, 20);
+        }));
+        let fid = entry.id.clone();
+        let fav = mk(Box::new(move |this, _window, cx| this.toggle_favorite(&fid, cx)));
+        let aid = entry.id.clone();
+        let arch = mk(Box::new(move |this, _window, cx| {
+            {
+                let mut v = this.state.vault.lock().unwrap();
+                let _ = commands::toggle_archive(&mut v.entries, &aid);
+            }
+            let _ = this.state.save_now();
+            cx.notify();
+        }));
+        let did = entry.id.clone();
+        let del = mk(Box::new(move |this, window, cx| {
+            this.confirm_delete(&did, window, cx);
+        }));
+        let items = vec![
+            MenuEntry::new("查看详情", view).icon(IconName::Eye),
+            MenuEntry::new("复制用户名", copy_user).icon(IconName::User),
+            MenuEntry::new("复制密码", copy_pass).icon(IconName::KeyRound),
+            MenuEntry::new("设置 TOTP", {
+                let e = entry.clone();
+                let weak = weak.clone();
+                Rc::new(move |window: &mut Window, cx: &mut App| {
+                    weak.update(cx, |this, cx| {
+                        this.context_menu = None;
+                        this.open_editor(Some(e.clone()), window, cx);
+                    })
+                    .ok();
+                })
+            })
+            .icon(IconName::ShieldCheck)
+            .divider(),
+            MenuEntry::new(if entry.favorite { "取消收藏" } else { "收藏" }, fav).icon(IconName::Star),
+            MenuEntry::new(if entry.archived { "移出归档" } else { "归档" }, arch).icon(IconName::Inbox),
+            MenuEntry::new("删除", del).icon(IconName::Trash).danger().divider(),
+        ];
+        Some(menu_popup(&cx.palette(), "card-menu", pos, items))
+    }
+
+    /// 删除确认（进回收站）
+    fn confirm_delete(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let id = id.to_string();
+        let this = cx.entity();
+        confirm_dialog(
+            &this,
+            window,
+            cx,
+            "删除条目",
+            "删除后进入回收站，可随时恢复。",
+            ("删除", true),
+            "取消",
+            move |this, _window, cx| {
+                {
+                    let mut v = this.state.vault.lock().unwrap();
+                    if commands::delete_entry(&mut v.entries, &id).is_err() {
+                        return;
+                    }
+                }
+                let _ = this.state.save_now();
+                cx.notify();
+            },
+        );
     }
 
     fn toggle_favorite(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -184,6 +292,14 @@ impl ListScreen {
             .on_hover(cx.listener(move |this, hov: &bool, _, cx| {
                 this.hover_card = (*hov).then_some(ix);
                 cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Right, cx.listener({
+                let id = e.id.clone();
+                move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.context_menu = Some((ev.position, id.clone()));
+                    cx.notify();
+                }
             }))
             .on_mouse_down(MouseButton::Left, cx.listener({
                 let e = e.clone();
@@ -320,6 +436,14 @@ impl ListScreen {
                 cx.stop_propagation();
                 this.open_editor(Some(e2.clone()), window, cx);
             }))
+            .on_mouse_down(MouseButton::Right, cx.listener({
+                let id = e.id.clone();
+                move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.context_menu = Some((ev.position, id.clone()));
+                    cx.notify();
+                }
+            }))
     }
 }
 
@@ -393,6 +517,10 @@ impl Render for ListScreen {
                             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.card_view = !this.card_view;
+                                let _ = std::fs::write(
+                                    view_pref_path(),
+                                    if this.card_view { "card" } else { "list" },
+                                );
                                 cx.notify();
                             })),
                     ),
@@ -408,5 +536,6 @@ impl Render for ListScreen {
             .child(sider)
             .child(content)
             .children(self.editor.clone())
+            .children(self.context_menu_view(cx))
     }
 }
