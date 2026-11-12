@@ -304,7 +304,7 @@ impl Render for AuditScreen {
             .child(section(
                 "弱密码",
                 if report.weak.is_empty() {
-                    empty_state(&p, "weak-ok", Some(IconName::CircleCheck), "没有弱密码", None, cx).into_any_element()
+                    empty_state_ok(&p, "weak-ok", Some(IconName::CircleCheck), "没有弱密码", Some("所有条目的密码强度都达标".to_string()), cx).into_any_element()
                 } else {
                     weak_list.into_any_element()
                 },
@@ -313,7 +313,7 @@ impl Render for AuditScreen {
             .child(section(
                 "重复使用的密码",
                 if report.reused.is_empty() {
-                    empty_state(&p, "reuse-ok", Some(IconName::CircleCheck), "没有重复使用的密码", None, cx).into_any_element()
+                    empty_state_ok(&p, "reuse-ok", Some(IconName::CircleCheck), "没有重复使用的密码", Some("每个账号各用各的密码，单点泄露不连坐".to_string()), cx).into_any_element()
                 } else {
                     reuse_list.into_any_element()
                 },
@@ -326,8 +326,10 @@ impl Render for AuditScreen {
                         &p,
                         "leak-idle",
                         Some(IconName::ShieldCheck),
-                        "点击右上「开始检查」查询公开泄露库",
-                        scan_error.clone().map(String::from),
+                        "还没有检查过泄露",
+                        Some(scan_error.clone().unwrap_or_else(|| {
+                            "点右上「开始检查」，逐条比对公开泄露库".to_string()
+                        })),
                         cx,
                     )
                     .into_any_element()

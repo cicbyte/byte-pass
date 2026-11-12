@@ -204,12 +204,15 @@ impl Render for TrashScreen {
         let n = entries.len();
         let mut list = div().flex().flex_col().gap_2();
         if n == 0 {
-            list = list.child(empty_state(
+            list = list.child(empty_state_act(
                 &p,
                 "trash-empty",
                 Some(IconName::Trash),
                 "回收站是空的",
-                None,
+                Some("删除的条目会先放在这里，可以恢复".to_string()),
+                ("去密码列表", cb0(cx, |_this, _window, cx| {
+                    cx.emit(AppEvent::Navigate(crate::route::Route::List));
+                })),
                 cx,
             ));
         } else {

@@ -437,7 +437,7 @@ impl Render for TotpTool {
                 "totp-empty",
                 Some(IconName::ShieldCheck),
                 "还没有配置 TOTP 的条目",
-                Some("在条目的「TOTP 密钥」里填入 Base32 密钥或 otpauth:// URI".into()),
+                Some("在条目里填入 Base32 密钥或 otpauth:// URI，验证码会集中显示在这里".to_string()),
                 cx,
             ));
         }

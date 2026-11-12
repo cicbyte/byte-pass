@@ -234,6 +234,31 @@ impl Render for MetaManagerScreen {
         let items = self.items(cx);
         let kind = self.kind;
         let mut grid = div().flex().flex_wrap().gap_3();
+        if items.is_empty() {
+            let (ic, label, hint, act) = match kind {
+                MetaKind::Category => (
+                    IconName::FolderTree,
+                    "还没有分类",
+                    "用分类给条目分组，查找更快",
+                    "新建分类",
+                ),
+                MetaKind::Tag => (
+                    IconName::Tags,
+                    "还没有标签",
+                    "标签是横跨分类的另一种组织方式，按项目、按环境随你打",
+                    "新建标签",
+                ),
+            };
+            grid = grid.child(empty_state_act(
+                &p,
+                "meta-empty",
+                Some(ic),
+                label,
+                Some(hint.to_string()),
+                (act, cb0(cx, |this, window, cx| this.open_create(window, cx))),
+                cx,
+            ));
+        }
         for (name, count) in items {
             let n = name.clone();
             let n2 = name.clone();

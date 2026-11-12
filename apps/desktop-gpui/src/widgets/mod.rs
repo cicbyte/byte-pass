@@ -264,10 +264,12 @@ impl RenderOnce for Button {
                 d.cursor_pointer()
                     .hover(move |s| s.bg(hbg).border_color(hborder).text_color(hfg))
             })
-            .when_some(self.on_click, |d, f| {
-                d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    cx.stop_propagation();
-                    f(window, cx);
+            .when(self.enabled, |d| {
+                d.when_some(self.on_click, |d, f| {
+                    d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        cx.stop_propagation();
+                        f(window, cx);
+                    })
                 })
             })
     }
@@ -335,37 +337,75 @@ pub fn toggle_btn(p: &Palette, id: &'static str, name: IconName) -> Stateful<Div
 /// 面板级空状态（EmptyState.vue：28px 图标、12px 主文字、11px 提示、text-disabled）。
 /// 入场同原版 onMounted：图标从 0.8 放大到 1 + 淡入，文字从下方 6px 升到位 + 淡入（错峰 0.06、延迟 0.05）；
 /// 动画关着（或系统要求减少动态效果）直接出终态。`id` 作动画元素的 id（同一屏内别重名）
-pub fn empty_state(
+/// 空状态色调：中性（缺数据）/ 正向（检查通过的好消息）
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EmptyTone {
+    Neutral,
+    Ok,
+}
+
+/// 空状态（设计规范五·十二）：插画 + 一句说明 + 可选行动按钮。
+/// 文案区分「首次为空」与「筛完为空」；按钮收口唯一的下一步。
+fn empty_state_impl(
     p: &Palette,
     id: &'static str,
-    name: Option<IconName>,
+    ic: Option<IconName>,
+    tone: EmptyTone,
     label: impl Into<SharedString>,
     hint: Option<String>,
+    action: Option<(&'static str, Rc<dyn Fn(&mut Window, &mut App)>)>,
     cx: &App,
 ) -> Div {
     let ease = crate::motion::enter_easing(cx);
+    let (tile_bg, tile_fg) = match tone {
+        EmptyTone::Neutral => (p.primary_bg, p.primary),
+        EmptyTone::Ok => (p.success_bg, p.success),
+    };
     div()
         .flex()
         .flex_1()
         .flex_col()
         .items_center()
         .justify_center()
-        .gap_2()
-        .text_color(p.text_disabled)
-        .children(name.map(|n| {
-            crate::motion::pop(SharedString::from(format!("{id}-icon")), 0.8, 0.42, ease, 0., cx, move |scale| {
-                icon(n, 28. * scale).into_any_element()
-            })
+        .py(px(48.))
+        .children(ic.map(|n| {
+            // 插画位：色块底衬 + 图标（pop 入场）
+            crate::motion::pop(
+                SharedString::from(format!("{id}-icon")),
+                0.8,
+                0.42,
+                ease,
+                0.,
+                cx,
+                move |scale| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(56. * scale))
+                        .rounded(px(16.))
+                        .bg(tile_bg)
+                        .child(icon(n, 24. * scale).text_color(tile_fg))
+                        .into_any_element()
+                },
+            )
         }))
-        .child(crate::motion::rise_with(
-            SharedString::from(format!("{id}-text")),
-            0.42,
-            ease,
-            6.,
-            0.05,
-            cx,
-            div().text_size(px(12.)).child(label.into()),
-        ))
+        .child(
+            crate::motion::rise_with(
+                SharedString::from(format!("{id}-text")),
+                0.42,
+                ease,
+                6.,
+                0.05,
+                cx,
+                div()
+                    .mt(px(16.))
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text_primary)
+                    .child(label.into()),
+            ),
+        )
         .when_some(hint, |d, h| {
             d.child(crate::motion::rise_with(
                 SharedString::from(format!("{id}-hint")),
@@ -374,9 +414,61 @@ pub fn empty_state(
                 6.,
                 0.11,
                 cx,
-                div().text_size(px(11.)).opacity(0.85).child(h),
+                div().mt(px(4.)).text_size(px(12.)).text_color(p.text_secondary).child(h),
             ))
         })
+        .when_some(action, |d, (label, on_click)| {
+            d.child(crate::motion::rise_with(
+                SharedString::from(format!("{id}-act")),
+                0.42,
+                ease,
+                6.,
+                0.17,
+                cx,
+                div().mt(px(20.)).child(
+                    Button::new(SharedString::from(format!("{id}-btn")), label)
+                        .primary()
+                        .on_click(on_click),
+                ),
+            ))
+        })
+}
+
+/// 空状态（缺数据）：`label` 一句说明，`hint` 补充引导
+pub fn empty_state(
+    p: &Palette,
+    id: &'static str,
+    name: Option<IconName>,
+    label: impl Into<SharedString>,
+    hint: Option<String>,
+    cx: &App,
+) -> Div {
+    empty_state_impl(p, id, name, EmptyTone::Neutral, label, hint, None, cx)
+}
+
+/// 空状态 + 行动按钮（下一步收口到一个动作）
+pub fn empty_state_act(
+    p: &Palette,
+    id: &'static str,
+    name: Option<IconName>,
+    label: impl Into<SharedString>,
+    hint: Option<String>,
+    action: (&'static str, Rc<dyn Fn(&mut Window, &mut App)>),
+    cx: &App,
+) -> Div {
+    empty_state_impl(p, id, name, EmptyTone::Neutral, label, hint, Some(action), cx)
+}
+
+/// 正向空状态（检查通过的好消息，如「没有弱密码」）
+pub fn empty_state_ok(
+    p: &Palette,
+    id: &'static str,
+    name: Option<IconName>,
+    label: impl Into<SharedString>,
+    hint: Option<String>,
+    cx: &App,
+) -> Div {
+    empty_state_impl(p, id, name, EmptyTone::Ok, label, hint, None, cx)
 }
 
 /// 悬浮面板壳（AppLayout .shell-panel：细边框 + 14px 圆角 + 双层阴影 + 裁圆角）。

@@ -194,17 +194,45 @@ impl Render for FlagListScreen {
         };
         let mut list = div().flex().flex_col().gap_2();
         if entries.is_empty() {
-            list = list.child(empty_state(
-                &p,
-                "flag-empty",
-                Some(IconName::Star),
-                match self.kind {
-                    FlagKind::Favorites => "还没有收藏的条目",
-                    FlagKind::Archive => "没有归档的条目",
-                },
-                None,
-                cx,
-            ));
+            let kw = self.search.read(cx).value().trim().to_string();
+            list = if !kw.is_empty() {
+                list.child(empty_state_act(
+                    &p,
+                    "flag-none",
+                    Some(IconName::Search),
+                    "没有匹配的条目",
+                    Some(format!("「{kw}」换个关键词试试")),
+                    ("清空搜索", cb0(cx, |this, window, cx| {
+                        this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                        cx.notify();
+                    })),
+                    cx,
+                ))
+            } else {
+                let (ic, label, hint) = match self.kind {
+                    FlagKind::Favorites => (
+                        IconName::Star,
+                        "还没有收藏",
+                        "常用的账号点一下星标，就会固定到这里",
+                    ),
+                    FlagKind::Archive => (
+                        IconName::Inbox,
+                        "没有归档的条目",
+                        "不常用的账号可以归档，让列表保持清爽",
+                    ),
+                };
+                list.child(empty_state_act(
+                    &p,
+                    "flag-empty",
+                    Some(ic),
+                    label,
+                    Some(hint.to_string()),
+                    ("去密码列表", cb0(cx, |_this, _window, cx| {
+                        cx.emit(AppEvent::Navigate(crate::route::Route::List));
+                    })),
+                    cx,
+                ))
+            };
         } else {
             for (ix, e) in entries.iter().enumerate() {
                 list = list.child(self.row(&p, ix, e, cx));

@@ -471,18 +471,40 @@ impl Render for ListScreen {
         // 右侧内容
         let mut list = div().flex().flex_col().gap_2();
         if entries.is_empty() {
-            list = list.child(empty_state(
-                &p,
-                "list-empty",
-                Some(IconName::Search),
-                if self.search.read(cx).value().trim().is_empty() {
-                    "还没有条目，点「新建条目」添加第一个"
+            let kw = self.search.read(cx).value().trim().to_string();
+            let searching = !kw.is_empty() || self.category.is_some();
+            list = if searching {
+                // 筛完为空：引导清空筛选
+                let hint = if kw.is_empty() {
+                    "换个分类，或清空筛选看看全部".to_string()
                 } else {
-                    "没有匹配的条目"
-                },
-                None,
-                cx,
-            ));
+                    format!("「{kw}」没有命中标题 / 用户名 / 网址，换个关键词试试")
+                };
+                list.child(empty_state_act(
+                    &p,
+                    "list-none",
+                    Some(IconName::Search),
+                    "没有匹配的条目",
+                    Some(hint),
+                    ("清空筛选", cb0(cx, |this, window, cx| {
+                        this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                        this.category = None;
+                        cx.notify();
+                    })),
+                    cx,
+                ))
+            } else {
+                // 首次为空：引导创建
+                list.child(empty_state_act(
+                    &p,
+                    "list-empty",
+                    Some(IconName::KeyRound),
+                    "还没有条目",
+                    Some("创建第一条密码，之后随时可搜、可复制、可加验证码".to_string()),
+                    ("新建条目", cb0(cx, |this, window, cx| this.open_editor(None, window, cx))),
+                    cx,
+                ))
+            };
         } else if self.card_view {
             let mut grid = div().flex().flex_wrap().gap_3();
             for (ix, e) in entries.iter().enumerate() {
