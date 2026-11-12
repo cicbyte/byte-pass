@@ -7,9 +7,8 @@
 [中文](README.md) | English
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Rust](https://img.shields.io/badge/Rust-1.75+-orange)
-![Tauri](https://img.shields.io/badge/Tauri-v2-ffc131)
-![Vue](https://img.shields.io/badge/Vue-3-42b883)
+![Rust](https://img.shields.io/badge/Rust-1.100+-orange)
+![GPUI](https://img.shields.io/badge/GPUI-native-8a2be2)
 
 </div>
 
@@ -20,10 +19,11 @@
 Your passwords **never leave your device**. byte-pass uses Argon2id key derivation + XChaCha20-Poly1305 end-to-end encryption. The master password exists only in local memory and is destroyed on close.
 
 - 🔐 **Zero-knowledge** — No cloud, no backdoors, no data leaks
-- 🖥️ **Three endpoints** — Desktop GUI / CLI / Terminal TUI
+- 🖥️ **Multi-platform** — Desktop GUI (native GPUI) / CLI / Terminal TUI / Mobile app, sharing one core
 - 🏦 **Multi-vault** — Isolate passwords by context (personal, work, family)
 - 🔑 **TOTP 2FA** — Built-in authenticator (Base32 / otpauth:// URI)
 - 🫆 **Windows Hello** — Unlock with fingerprint / face / PIN (Windows)
+- 🔗 **LAN sync** — Mobile pairs with desktop via QR / pairing string; ciphertext only, rollback-protected
 - ♻️ **Trash** — Soft-delete with restore
 - 🔒 **Auto-lock** — Idle timeout + system lock/sleep detection
 - 🎨 **Theme system** — Dark/light themes + wallpaper + animations
@@ -60,26 +60,39 @@ Your passwords **never leave your device**. byte-pass uses Argon2id key derivati
 
 ## Quick Start
 
-### Desktop
+### Desktop (native GPUI)
 
 ```bash
 git clone https://github.com/cicbyte/byte-pass.git
-cd byte-pass/apps/desktop && pnpm install && pnpm tauri dev
+cd byte-pass
+cargo run -p byte-pass-gpui
 ```
+
+> The legacy desktop app (Tauri v2 + Vue 3) lives in `apps/desktop`: `cd apps/desktop && pnpm install && pnpm tauri dev`.
+> The VitePress documentation source is in the same directory; build with `pnpm docs:build` and read it embedded in the desktop app.
 
 ### CLI
 
 ```bash
 cargo build -p byte-pass-cli --release
+
+# Create a vault
 bp init --name personal
+
+# Add an entry
 bp add --vault personal
+
+# List entries
 bp list --vault personal
-bp vault default personal  # set default, no --vault needed after
+
+# Set the default vault (no --vault needed afterwards)
+bp vault default personal
 ```
 
-### Shell (Interactive)
+### Shell (interactive)
 
 ```bash
+# Enter the interactive shell — unlock once, then work without re-entering the password
 bp shell
 
 personal> list
@@ -89,56 +102,56 @@ personal> trash
 personal> exit
 ```
 
-### TUI (Terminal UI)
+### TUI (terminal UI)
 
 ```bash
 bp tui --vault personal
 ```
 
-Keys: `←→` switch panels · `j/k` navigate · `c` copy password · `f` favorite · `/` search · `q` quit
+Shortcuts: `←→` switch panel · `j/k` navigate · `c` copy password · `f` favorite · `/` search · `q` quit
 
 ---
 
 ## Features
 
-### Password Management
-- Entry CRUD (title, username, password, URL, notes, categories, tags)
-- Trash (soft delete, restore, purge, empty)
-- Favorites / Archive management
-- Category + tag dual-axis organization
-- Full-text search (title, username, URL, notes, tags)
-- Password generator (custom length, charset, exclude ambiguous chars)
-- Passphrase generation (1024-word dictionary, configurable word count & separator)
-- TOTP two-factor codes (Base32 / otpauth:// URI; SHA256/SHA512, 8-digit, custom period)
-- QR code generation
-- Right-click context menu
+### Password management
+- Entry CRUD (title, username, password, URL, note, category, tags)
+- Right-side entry drawer (detail / edit / copy / favorite / archive / delete, live TOTP codes)
+- Trash (soft-delete, restore, permanent delete, empty all)
+- Favorites / Archive
+- Categories + tags
+- Full-text search (title, username, URL, note, tags)
+- Password generator (custom length, charsets, exclude ambiguous characters)
+- Passphrase generation (1024-word list, configurable word count and separator)
+- TOTP code generation (Base32 / otpauth:// URI, SHA256/SHA512, 8 digits, custom period)
 
 ### Security
 - Argon2id key derivation (64 MiB memory)
-- XChaCha20-Poly1305 encryption
-- Automatic memory key zeroing (Zeroizing)
-- Auto-lock (configurable idle timeout; also in CLI shell / TUI)
-- Lock on system lock/sleep (Windows)
-- Windows Hello quick unlock (fingerprint / face / PIN, DPAPI-sealed key)
-- Password strength indicator
-- HIBP leak check (Have I Been Pwned)
-- Secure deletion (overwrite then delete)
+- XChaCha20-Poly1305 end-to-end encryption
+- Memory keys auto-zeroized (Zeroizing)
+- Auto-lock (configurable idle timeout; also in CLI Shell / TUI)
+- System lock / sleep triggered auto-lock (Windows)
+- Windows Hello quick unlock (fingerprint / face / PIN; master key sealed via DPAPI)
+- Password strength meter
+- HIBP breach check (Have I Been Pwned)
 
 ### Data
-- JSON / CSV export (CSV formula-injection escaped)
+- JSON / CSV export (CSV escapes formula injection)
 - Encrypted JSON export (fresh salt + nonce, re-importable)
-- JSON / CSV / encrypted JSON import (with preview; password prompt for encrypted files)
+- JSON / CSV / encrypted JSON import (preview with skip reasons)
 - .bps vault file import
-- Vault password change
+- Master password change
+- LAN sync (desktop as server; HMAC pairing auth + revision rollback protection, QR / pairing string)
 
-### UI
-- Toolbox (card grid, tools open in dialogs)
-- Card / list dual view toggle
-- Dark / light theme
-- Custom wallpaper system
-- Wallpaper blur, mask, panel transparency controls
+### Interface
+- Toolbox (card-style tools, open in dialogs)
+- Card / list view toggle
+- Dark / light themes + 6 color presets + custom palette (themes importable / exportable as JSON)
+- Custom wallpaper system (blur, mask, panel transparency)
 - Animation system
-- Empty state illustrations
+- Quick search / quick add windows (global hotkeys, system tray)
+- Embedded VitePress documentation (read in-app)
+- Empty-state illustrations
 
 ---
 
@@ -146,58 +159,75 @@ Keys: `←→` switch panels · `j/k` navigate · `c` copy password · `f` favor
 
 ```
 byte-pass/
-├── crates/core/          # Core encryption & business logic (Rust)
-│   ├── src/crypto.rs     # Argon2id + XChaCha20-Poly1305
-│   ├── src/vault.rs      # Vault file management
-│   ├── src/model.rs      # Data models
-│   └── src/commands/     # Business commands (CRUD, search, gen, TOTP, HIBP)
-├── apps/desktop/         # Desktop (Tauri v2 + Vue 3)
-│   ├── src/              # Vue 3 frontend
-│   └── src-tauri/        # Tauri backend
-└── apps/cli/             # CLI (clap + ratatui TUI)
-    └── src/
+├── crates/core/           # Crypto & business logic (Rust)
+│   ├── src/crypto.rs      # Argon2id + XChaCha20-Poly1305
+│   ├── src/vault.rs       # Vault file management
+│   ├── src/model.rs       # Data models
+│   └── src/commands/      # Commands (CRUD, search, generator, TOTP, HIBP)
+├── apps/desktop-gpui/     # Desktop app (GPUI + gpui-kit, current)
+├── apps/desktop/          # Legacy desktop (Tauri v2 + Vue 3) + VitePress docs source
+├── apps/app/              # Mobile app (Flutter)
+└── apps/cli/              # CLI + TUI
+    └── src/               # clap CLI + ratatui TUI
 ```
 
 | Layer | Stack |
 |---|---|
 | Crypto | Argon2id · XChaCha20-Poly1305 · SHA-1 (HIBP) |
-| Backend | Rust · Tauri v2 |
-| Frontend | Vue 3 · Vite · Ant Design Vue · Pinia |
+| Desktop | Rust · GPUI / gpui-kit · wry (WebView2 docs) |
+| Legacy desktop | Tauri v2 · Vue 3 · Ant Design Vue |
+| Mobile | Flutter |
 | CLI | clap · ratatui · crossterm |
-| Testing | pytest · uv · YAML |
+| Testing | cargo test · pytest · uv |
+
+---
+
+## Project layout
+
+| Path | Description |
+|---|---|
+| `crates/core/` | Core library — crypto, models, business logic |
+| `apps/desktop-gpui/` | Desktop app — native GPUI (current) |
+| `apps/desktop/` | Legacy desktop — Tauri + Vue 3 (VitePress docs source) |
+| `apps/app/` | Mobile app — Flutter |
+| `apps/cli/` | CLI — `bp` + TUI |
+| `tests/` | Test suite — pytest + YAML fixtures |
+| `images/` | Screenshots |
 
 ---
 
 ## Testing
 
 ```bash
+# Rust (core unit tests + CLI + desktop pure logic)
+cargo test --workspace
+
+# CLI integration tests
 cd tests && uv sync
+
+# Run all tests
 uv run pytest
+
+# Run a specific module
+uv run pytest -m entry      # entry tests
+uv run pytest -m vault      # vault tests
+uv run pytest -m generator  # password generator tests
 ```
 
 ---
 
 ## Contributing
 
-1. Fork this repo
+Contributions are welcome!
+
+1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit changes (`git commit -m 'feat: add amazing feature'`)
-4. Push (`git push origin feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'feat: add amazing feature'`)
+4. Push the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
-
----
-
-## Security
-
-| Component | Algorithm |
-|---|---|
-| Key derivation | Argon2id (64 MiB memory) |
-| Encryption | XChaCha20-Poly1305 |
-| Leak check | HIBP (SHA-1 k-anonymity) |
-| Memory safety | Zeroizing (auto-zero on drop) |
 
 ---
 
 ## License
 
-[MIT](LICENSE) © cicbyte
+[MIT License](LICENSE) © cicbyte

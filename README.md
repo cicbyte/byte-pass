@@ -7,9 +7,8 @@
 [English](README.en.md) | 中文
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Rust](https://img.shields.io/badge/Rust-1.75+-orange)
-![Tauri](https://img.shields.io/badge/Tauri-v2-ffc131)
-![Vue](https://img.shields.io/badge/Vue-3-42b883)
+![Rust](https://img.shields.io/badge/Rust-1.100+-orange)
+![GPUI](https://img.shields.io/badge/GPUI-native-8a2be2)
 
 </div>
 
@@ -20,10 +19,11 @@
 你的密码**永远不离开你的设备**。byte-pass 使用 Argon2id 密钥派生 + XChaCha20-Poly1305 端到端加密，主密码仅在本地内存中存在，关闭即销毁。
 
 - 🔐 **零知识架构** — 没有云端，没有后门，没有数据外泄风险
-- 🖥️ **三端覆盖** — 桌面 GUI / 命令行 CLI / 终端 TUI
+- 🖥️ **多端覆盖** — 桌面 GUI（GPUI 原生）/ 命令行 CLI / 终端 TUI / 移动端 App，共享同一份核心
 - 🏦 **多保险库** — 按场景隔离密码（个人、工作、家庭）
 - 🔑 **TOTP 双因素** — 内置验证码生成（Base32 / otpauth:// URI），无需额外 Authenticator
 - 🫆 **Windows Hello** — 指纹 / 人脸 / PIN 快速解锁，免输主密码（Windows）
+- 🔗 **局域网同步** — 移动端扫码 / 配对串连接桌面端，只传密文、revision 防回滚
 - ♻️ **回收站** — 条目软删除，误删可恢复
 - 🔒 **自动锁定** — 闲置超时 + 系统锁屏/睡眠联动
 - 🎨 **主题系统** — 深色/浅色/自定义主题 + 壁纸 + 动画
@@ -60,12 +60,16 @@
 
 ## 快速开始
 
-### 桌面端
+### 桌面端（GPUI 原生）
 
 ```bash
 git clone https://github.com/cicbyte/byte-pass.git
-cd byte-pass/apps/desktop && pnpm install && pnpm tauri dev
+cd byte-pass
+cargo run -p byte-pass-gpui
 ```
+
+> 旧版桌面端（Tauri v2 + Vue 3）保留在 `apps/desktop`：`cd apps/desktop && pnpm install && pnpm tauri dev`。
+> 文档站源码同在该目录（VitePress），`pnpm docs:build` 构建后由桌面端内嵌阅读。
 
 ### CLI
 
@@ -113,6 +117,7 @@ bp tui --vault personal
 
 ### 密码管理
 - 条目 CRUD（标题、用户名、密码、URL、备注、分类、标签）
+- 条目右侧抽屉（详情 / 编辑 / 复制 / 收藏 / 归档 / 删除，含 TOTP 活码）
 - 回收站（软删除、恢复、彻底删除、一键清空）
 - 收藏夹 / 归档管理
 - 分类 + 标签双维度组织
@@ -120,8 +125,6 @@ bp tui --vault personal
 - 密码生成器（自定义长度、字符集、排除易混淆字符）
 - 口令短语生成（1024 词表，可配置词数和分隔符）
 - TOTP 双因素验证码生成（Base32 / otpauth:// URI，支持 SHA256/SHA512、8 位、自定义周期）
-- QR 码生成（方便手机扫码）
-- 右键上下文菜单（复制、编辑、归档、删除）
 
 ### 安全
 - Argon2id 密钥派生（64 MiB 内存）
@@ -132,7 +135,6 @@ bp tui --vault personal
 - Windows Hello 快速解锁（指纹 / 人脸 / PIN，主密钥经 DPAPI 封存）
 - 密码强度指示器
 - HIBP 泄露检查（Have I Been Pwned）
-- 安全删除（覆盖后删除）
 
 ### 数据
 - JSON / CSV 导出（CSV 含公式注入转义）
@@ -140,16 +142,17 @@ bp tui --vault personal
 - JSON / CSV / 加密 JSON 导入（带预览确认，加密文件自动提示密码）
 - .bps 保险库文件导入
 - 保险库密码修改
+- 局域网同步（桌面端作服务端；HMAC 配对认证 + revision 防回滚，配对 QR / 配对串）
 
 ### 界面
 - 工具箱（卡片式工具集合，弹框即用即走）
 - 卡片 / 列表双视图切换
-- 深色 / 浅色主题
-- 自定义壁纸系统
-- 壁纸模糊、遮罩、面板透明度调节
+- 深色 / 浅色主题 + 6 套配色预设 + 自定义色板（主题可导入 / 导出 JSON）
+- 自定义壁纸系统（模糊、遮罩、面板透明度调节）
 - 动画系统
+- 快速搜索 / 快速添加独立窗口（全局快捷键唤出，系统托盘常驻）
+- VitePress 文档站内嵌（应用内阅读）
 - 空状态插图
-- 右键上下文菜单
 
 ---
 
@@ -157,25 +160,26 @@ bp tui --vault personal
 
 ```
 byte-pass/
-├── crates/core/          # 核心加密与业务逻辑（Rust）
-│   ├── src/crypto.rs     # Argon2id + XChaCha20-Poly1305
-│   ├── src/vault.rs      # 保险库文件管理
-│   ├── src/model.rs      # 数据模型
-│   └── src/commands/     # 业务命令（CRUD、搜索、生成、TOTP、HIBP）
-├── apps/desktop/         # 桌面端（Tauri v2 + Vue 3）
-│   ├── src/              # Vue 3 前端
-│   └── src-tauri/        # Tauri 后端
-└── apps/cli/             # 命令行（CLI + TUI）
-    └── src/              # clap CLI + ratatui TUI
+├── crates/core/           # 核心加密与业务逻辑（Rust）
+│   ├── src/crypto.rs      # Argon2id + XChaCha20-Poly1305
+│   ├── src/vault.rs       # 保险库文件管理
+│   ├── src/model.rs       # 数据模型
+│   └── src/commands/      # 业务命令（CRUD、搜索、生成、TOTP、HIBP）
+├── apps/desktop-gpui/     # 桌面端（GPUI + gpui-kit，当前主力）
+├── apps/desktop/          # 旧桌面端（Tauri v2 + Vue 3）+ VitePress 文档源
+├── apps/app/              # 移动端（Flutter）
+└── apps/cli/              # 命令行（CLI + TUI）
+    └── src/               # clap CLI + ratatui TUI
 ```
 
 | 层级 | 技术栈 |
 |---|---|
 | 加密 | Argon2id · XChaCha20-Poly1305 · SHA-1 (HIBP) |
-| 后端 | Rust · Tauri v2 |
-| 前端 | Vue 3 · Vite · Ant Design Vue · Pinia |
+| 桌面端 | Rust · GPUI / gpui-kit · wry（WebView2 文档内嵌） |
+| 旧桌面端 | Tauri v2 · Vue 3 · Ant Design Vue |
+| 移动端 | Flutter |
 | CLI | clap · ratatui · crossterm |
-| 测试 | pytest · uv · YAML |
+| 测试 | cargo test · pytest · uv |
 
 ---
 
@@ -184,10 +188,11 @@ byte-pass/
 | 目录 | 说明 |
 |---|---|
 | `crates/core/` | 核心库 — 加密、数据模型、业务逻辑 |
-| `apps/desktop/` | 桌面端 — Tauri + Vue 3 |
+| `apps/desktop-gpui/` | 桌面端 — GPUI 原生（当前主力） |
+| `apps/desktop/` | 旧桌面端 — Tauri + Vue 3（含 VitePress 文档源） |
+| `apps/app/` | 移动端 — Flutter |
 | `apps/cli/` | CLI — `bp` 命令行 + TUI |
 | `tests/` | 测试套件 — pytest + YAML 测试数据 |
-| `dev-docs/` | 开发文档 — PRD、改造计划 |
 | `images/` | 截图资源 |
 
 ---
@@ -195,7 +200,10 @@ byte-pass/
 ## 测试
 
 ```bash
-# 安装测试依赖
+# Rust（核心单测 + CLI + 桌面端纯逻辑）
+cargo test --workspace
+
+# CLI 集成测试
 cd tests && uv sync
 
 # 运行全部测试
