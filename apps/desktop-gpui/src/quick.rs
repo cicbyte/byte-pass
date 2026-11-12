@@ -111,6 +111,26 @@ impl QuickManager {
         }
     }
 
+    /// 重新注册全局快捷键（设置保存后调用）；失败进 shortcut_warnings
+    pub fn reload_shortcuts(&self) {
+        let Some(n) = self.native.as_ref() else { return };
+        let shortcuts = byte_pass_core::vault::load_config().shortcuts;
+        for (id, accel) in [
+            (HK_SEARCH, shortcuts.quick_search.as_str()),
+            (HK_ADD, shortcuts.quick_add.as_str()),
+            (HK_LOCK, shortcuts.lock.as_str()),
+            (HK_TOGGLE, shortcuts.toggle_window.as_str()),
+        ] {
+            n.unregister_hotkey(id);
+            if accel.is_empty() {
+                continue;
+            }
+            if let Err(e) = n.register_hotkey(id, accel) {
+                self.state.push_shortcut_warning(format!("{accel}：{e}"));
+            }
+        }
+    }
+
     fn on_native(&mut self, ev: crate::win32::NativeEvent, cx: &mut Context<Self>) {
         use crate::win32::NativeEvent as E;
         match ev {
@@ -120,6 +140,13 @@ impl QuickManager {
                 self.state.lock();
                 self.state.notify_locked();
                 self.hide_all();
+                // 清掉快速窗口的敏感内容
+                if let Some((_, v)) = &self.search_win {
+                    v.update(cx, |v, cx| v.reset(cx));
+                }
+                if let Some((_, v)) = &self.add_win {
+                    v.update(cx, |v, _| v.pending_clear = true);
+                }
                 cx.notify();
             }
             E::Hotkey(HK_TOGGLE) | E::TrayClick | E::TrayMenu(crate::win32::TRAY_TOGGLE) => {
@@ -291,28 +318,49 @@ impl QuickSearch {
         this.subs.push(cx.subscribe_in(&this.input.clone(), window, |this, _, _ev: &InputEvent, window, cx| {
             this.search(window, cx);
         }));
-        // 键盘：上下选择、回车复制密码、Esc 隐藏
+        // 键盘：上下选择、回车复制密码、Ctrl+U 用户名、Ctrl+T 验证码、Ctrl+B/Ctrl+Enter 开网址、Esc 隐藏
         this.subs.push(cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
-            match ev.keystroke.key.as_str() {
-                "escape" => {
+            let ctrl = ev.keystroke.modifiers.control;
+            match (ev.keystroke.key.as_str(), ctrl) {
+                ("escape", _) => {
                     crate::win32::hide(crate::win32::hwnd_of(window));
                 }
-                "up" => {
+                ("up", false) => {
                     if this.selected > 0 {
                         this.selected -= 1;
                         cx.notify();
                     }
                 }
-                "down" => {
+                ("down", false) => {
                     if this.selected + 1 < this.results.len() {
                         this.selected += 1;
                         cx.notify();
                     }
                 }
-                "enter" => {
+                ("enter", false) => {
                     if let Some(e) = this.results.get(this.selected) {
                         clipboard::copy(&e.password, 20);
                         crate::win32::hide(crate::win32::hwnd_of(window));
+                    }
+                }
+                ("enter", true) | ("b", true) => {
+                    if let Some(e) = this.results.get(this.selected) {
+                        if !e.url.is_empty() {
+                            crate::win32::open_url(&e.url);
+                            crate::win32::hide(crate::win32::hwnd_of(window));
+                        }
+                    }
+                }
+                ("u", true) => {
+                    if let Some(e) = this.results.get(this.selected) {
+                        clipboard::copy(&e.username, 20);
+                    }
+                }
+                ("t", true) => {
+                    if let Some(e) = this.results.get(this.selected) {
+                        if let Some((code, _)) = crate::screens::totp::code_now(&e.totp_secret) {
+                            clipboard::copy(&code, 30);
+                        }
                     }
                 }
                 _ => {}
@@ -320,6 +368,13 @@ impl QuickSearch {
         }));
         this.search(window, cx);
         this
+    }
+
+    /// 锁定时清空敏感结果
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        self.results.clear();
+        self.selected = 0;
+        cx.notify();
     }
 
     fn search(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -398,18 +453,42 @@ pub struct QuickAdd {
     password: Entity<InputState>,
     url: Entity<InputState>,
     error: Option<String>,
+    /// 锁定后待清空表单（set_value 需要 window，在 render 里做）
+    pending_clear: bool,
+    _subs: Vec<Subscription>,
 }
 
 impl QuickAdd {
     fn new(state: Arc<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self {
+        let mut this = Self {
             state,
             title: cx.new(|cx| InputState::new(window, cx).placeholder("标题 *")),
             username: cx.new(|cx| InputState::new(window, cx).placeholder("用户名")),
             password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("密码 *")),
             url: cx.new(|cx| InputState::new(window, cx).placeholder("网址")),
             error: None,
+            pending_clear: false,
+            _subs: Vec::new(),
+        };
+        // 键盘：Esc 隐藏、Ctrl+Enter 保存（对齐 Tauri 版提示）
+        this._subs.push(cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
+            match (ev.keystroke.key.as_str(), ev.keystroke.modifiers.control) {
+                ("escape", _) => crate::win32::hide(crate::win32::hwnd_of(window)),
+                ("enter", true) => this.save(window, cx),
+                _ => {}
+            }
+        }));
+        this
+    }
+
+    /// 清空表单（由管理器在锁定时置 pending_clear，render 里有 window 才能 set_value）
+    fn do_pending_clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for s in [&self.title, &self.username, &self.password, &self.url] {
+            s.update(cx, |s, cx| s.set_value("", window, cx));
         }
+        self.error = None;
+        self.pending_clear = false;
+        cx.notify();
     }
 
     fn generate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -470,6 +549,9 @@ impl QuickAdd {
 
 impl Render for QuickAdd {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.pending_clear {
+            self.do_pending_clear(window, cx);
+        }
         let p = cx.palette();
         div()
             .id("quick-add")
