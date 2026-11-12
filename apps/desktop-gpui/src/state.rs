@@ -1,6 +1,7 @@
 //! 应用状态
 
 use byte_pass_core::model::Entry;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -78,6 +79,10 @@ pub struct AppState {
     pub on_vault_replaced: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// 保险库被锁定后回调（界面切回解锁页），setup 时注入
     pub on_locked: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// 数据变更脏标记（快速添加 / 同步推送等跨源写入后置脏，界面轮询刷新）
+    pub data_dirty: AtomicBool,
+    /// 最近一次保存失败信息（界面横幅展示，点掉为止）
+    pub save_error: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -88,6 +93,8 @@ impl AppState {
             sync_server: Mutex::new(None),
             on_vault_replaced: Mutex::new(None),
             on_locked: Mutex::new(None),
+            data_dirty: AtomicBool::new(false),
+            save_error: Mutex::new(None),
         }
     }
 
@@ -101,11 +108,27 @@ impl AppState {
         *self.on_locked.lock().unwrap() = Some(f);
     }
 
-    /// 保险库被同步推送替换后调用回调
+    /// 保险库被替换 / 数据变更后调用：置脏 + 回调
     pub fn notify_vault_replaced(&self) {
+        self.data_dirty.store(true, Ordering::SeqCst);
         if let Some(f) = self.on_vault_replaced.lock().unwrap().as_ref() {
             f();
         }
+    }
+
+    /// 取走脏标记（界面轮询到即刷新）
+    pub fn take_dirty(&self) -> bool {
+        self.data_dirty.swap(false, Ordering::SeqCst)
+    }
+
+    /// 读取保存失败信息（横幅用）
+    pub fn save_error(&self) -> Option<String> {
+        self.save_error.lock().unwrap().clone()
+    }
+
+    /// 点掉保存失败横幅
+    pub fn clear_save_error(&self) {
+        *self.save_error.lock().unwrap() = None;
     }
 
     /// 保险库被锁定后调用回调
@@ -139,6 +162,13 @@ impl AppState {
 
     /// 把内存中的条目数据写回加密文件（每次变更后调用，对齐 Tauri 版自动保存）
     pub fn save_now(&self) -> Result<(), String> {
+        let result = self.save_now_inner();
+        // 成功清错误、失败记横幅（对齐 Tauri 版 save:status）
+        *self.save_error.lock().unwrap() = result.as_ref().err().cloned();
+        result
+    }
+
+    fn save_now_inner(&self) -> Result<(), String> {
         let v = self.vault.lock().unwrap();
         if v.is_locked {
             return Err("保险库已锁定".into());
