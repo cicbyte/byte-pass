@@ -53,6 +53,8 @@ pub struct App {
     unlock_mode: UnlockMode,
     /// 内容面板位置（文档页内嵌 webview 定位用）
     docs_bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// 文档站基址缓存（进文档页时解析一次，避免每帧查文件系统）
+    docs_base: Option<String>,
     // 屏幕实体（懒建缓存）
     unlock: Option<Entity<UnlockScreen>>,
     list: Option<Entity<ListScreen>>,
@@ -128,6 +130,7 @@ impl App {
             pending_vault: None,
             unlock_mode: UnlockMode::Select,
             docs_bounds: Rc::new(std::cell::Cell::new(None)),
+            docs_base: None,
             unlock: None,
             list: None,
             favorites: None,
@@ -919,9 +922,12 @@ impl App {
     }
 
     /// 文档页：把内嵌 webview 盖到内容面板（DIP → 物理像素）
-    fn place_docs_webview(&self, window: &Window) {
-        // 站点没构建出来就不开内嵌，保留引导页兜底
-        let Some(base) = crate::docs_server::ensure_running() else { return };
+    fn place_docs_webview(&mut self, window: &Window) {
+        // 站点没构建出来就不开内嵌，保留引导页兜底；基址进页时解析一次
+        if self.docs_base.is_none() {
+            self.docs_base = crate::docs_server::ensure_running();
+        }
+        let Some(base) = self.docs_base.clone() else { return };
         let Some(b) = self.docs_bounds.get() else { return };
         let hwnd = crate::win32::hwnd_of(window);
         let Some(phys) = crate::win32::rect(hwnd) else { return };
@@ -952,6 +958,9 @@ impl Render for App {
         // 文档页：内嵌 webview 盖在内容面板上；离开即隐藏
         if self.route == Route::Docs && !self.route.is_focus() {
             self.place_docs_webview(window);
+        } else if self.docs_base.is_some() {
+            self.docs_base = None;
+            crate::webview::hide();
         } else {
             crate::webview::hide();
         }

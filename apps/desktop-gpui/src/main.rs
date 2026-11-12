@@ -61,16 +61,20 @@ fn main() {
             // 主题：跟随上次选的预设 / 自定义色板 + 明暗（默认纸墨暗色）
             theme::apply(cx, &theme::palette_for(&prefs));
 
-            // 文档静态服务预热（VitePress 产物，浏览器打开）
-            let _ = docs_server::ensure_running();
+            // 文档静态服务预热
+            let docs_base = docs_server::ensure_running();
 
             // 系统锁屏 / 睡眠联动锁定（Windows）
             system_events::spawn_system_lock_watcher(state.clone());
 
-            open_window(window_options(&prefs, cx), cx, |window, cx| {
+            open_window(window_options(&prefs, cx), cx, move |window, cx| {
                 window.set_window_title("byte-pass");
                 // 托盘 / 全局快捷键 / 快速窗口（依赖主窗口句柄）
                 quick::init(state.clone(), win32::hwnd_of(window), cx);
+                // 文档内嵌浏览器预热：后台创建 + 加载好，进文档页即显
+                if let Some(base) = &docs_base {
+                    webview::prewarm(win32::hwnd_of(window), base);
+                }
                 cx.new(|cx| {
                     let app = cx.new(|cx| shell::App::new(state, prefs, prefs_path, window, cx));
                     // Root 挂在最外层：承载弹窗 / 通知 / 浮层等呈现层

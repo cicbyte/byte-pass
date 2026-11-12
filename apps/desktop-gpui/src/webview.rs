@@ -30,6 +30,8 @@ impl HasWindowHandle for HwndParent {
 enum Cmd {
     /// 显示（首次即创建）到指定物理像素矩形
     Place { rect: (i32, i32, i32, i32), url: String },
+    /// 预热：后台创建并加载好，保持隐藏（消除进文档页时的白闪）
+    Prewarm { url: String },
     Hide,
     /// 同步深浅主题到 VitePress（documentElement class + localStorage）
     Theme(bool),
@@ -37,6 +39,11 @@ enum Cmd {
 
 /// 当前深浅（创建 webview 时也按它注入）
 static THEME_DARK: AtomicBool = AtomicBool::new(true);
+
+/// 停靠位置（屏幕外、可见、持续渲染——进文档页只是移入，无隐藏→显示的合成顿挫）
+fn parked_rect() -> (i32, i32, i32, i32) {
+    (-4000, 0, 800, 600)
+}
 
 static TX: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
 static FAILED: AtomicBool = AtomicBool::new(false);
@@ -79,6 +86,15 @@ pub fn place(hwnd: crate::win32::Hwnd, rect: (i32, i32, i32, i32), url: &str) {
 /// 隐藏（保留实例，切回文档页时复用）
 pub fn hide() {
     send(Cmd::Hide);
+}
+
+/// 预热文档 webview（启动时调用：后台创建 + 加载，进文档页即显）
+pub fn prewarm(hwnd: crate::win32::Hwnd, url: &str) {
+    if is_unavailable() {
+        return;
+    }
+    ensure_worker(hwnd);
+    send(Cmd::Prewarm { url: url.to_string() });
 }
 
 /// 应用主题切换（壳层 retheme 时调用）
@@ -137,16 +153,37 @@ fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
                             last_rect = rect;
                         }
                     }
-                    if !visible {
-                        let _ = wv.set_visible(true);
-                        visible = true;
+                    visible = true;
+                }
+            }
+            Ok(Cmd::Prewarm { url }) => {
+                if webview.is_none() {
+                    let parent = HwndParent(hwnd);
+                    match wry::WebViewBuilder::new()
+                        .with_url(&url)
+                        .with_bounds(rect_of(parked_rect()))
+                        .build_as_child(&parent)
+                    {
+                        Ok(wv) => {
+                            let _ = wv.evaluate_script(&theme_js(THEME_DARK.load(Ordering::SeqCst)));
+                            webview = Some(wv);
+                            visible = true;
+                            last_rect = parked_rect();
+                        }
+                        Err(e) => {
+                            eprintln!("[byte-pass] 文档内嵌浏览器预热失败：{e}");
+                            FAILED.store(true, Ordering::SeqCst);
+                            return;
+                        }
                     }
                 }
             }
             Ok(Cmd::Hide) => {
+                // 移回屏幕外持续渲染，下次移入即显（不走隐藏→显示）
                 if visible {
                     if let Some(wv) = webview.as_ref() {
-                        let _ = wv.set_visible(false);
+                        let _ = wv.set_bounds(rect_of(parked_rect()));
+                        last_rect = parked_rect();
                     }
                     visible = false;
                 }

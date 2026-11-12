@@ -63,6 +63,18 @@ impl Render for DocsScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
         let built = docs_server::ensure_running().is_some();
+        // 内嵌浏览器可用时不再画引导卡片（避免它在 webview 盖上来前闪现）；
+        // webview 不可用 / 文档未构建时保留卡片兜底
+        if built && !crate::webview::is_unavailable() {
+            return div()
+                .id("docs-loading")
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(text("文档加载中…").text_size(px(12.)).text_color(p.text_tertiary))
+                .into_any_element();
+        }
         let card = |p: &Palette,
                     id: &'static str,
                     icon_name: IconName,
@@ -187,5 +199,6 @@ impl Render for DocsScreen {
                         .text_color(p.warning),
                 )
             })
+            .into_any_element()
     }
 }
