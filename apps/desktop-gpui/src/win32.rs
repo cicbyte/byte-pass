@@ -731,14 +731,29 @@ mod imp {
         ok.is_ok() && val == 0
     }
 
-    /// 用系统默认浏览器打开 URL
+    /// 用系统默认浏览器打开 http/https URL（拒绝 file: 等其他协议）
     pub fn open_url(url: &str) {
         use windows::core::HSTRING;
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        if !super::is_web_url(url) {
+            eprintln!("[byte-pass] 拒绝打开非 http(s) 链接：{url}");
+            return;
+        }
         let hs = HSTRING::from(url);
         unsafe {
-            ShellExecuteW(None, windows::core::w!("open"), &hs, None, None, SW_SHOWNORMAL);
+            let _ = ShellExecuteW(None, windows::core::w!("open"), &hs, None, None, SW_SHOWNORMAL);
+        }
+    }
+
+    /// 用系统默认程序打开本地路径（数据目录等）
+    pub fn open_path(path: &str) {
+        use windows::core::HSTRING;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let hs = HSTRING::from(path);
+        unsafe {
+            let _ = ShellExecuteW(None, windows::core::w!("open"), &hs, None, None, SW_SHOWNORMAL);
         }
     }
 
@@ -894,12 +909,41 @@ mod stub {
         ok.is_ok() && val == 0
     }
 
-    /// 用系统默认浏览器打开 URL
+    /// 用系统默认浏览器打开 http/https URL
     pub fn open_url(url: &str) {
+        if !super::is_web_url(url) {
+            return;
+        }
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+
+    /// 用系统默认程序打开本地路径
+    pub fn open_path(path: &str) {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
     }
 
     pub fn single_instance() -> bool {
         true
+    }
+}
+
+/// 仅允许 http / https（避免条目 URL 触发 file: 等本地协议）
+pub fn is_web_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_web_url;
+
+    #[test]
+    fn url_scheme_allow_list() {
+        assert!(is_web_url("https://example.com"));
+        assert!(is_web_url("http://example.com"));
+        assert!(!is_web_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!is_web_url("javascript:alert(1)"));
+        assert!(!is_web_url("mailto:a@b.c"));
+        assert!(!is_web_url(""));
     }
 }

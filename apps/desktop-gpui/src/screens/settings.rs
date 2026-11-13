@@ -1452,7 +1452,7 @@ impl SettingsScreen {
     fn render_storage(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let dir = vault::data_dir().to_string_lossy().to_string();
         let open_dir: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(|_w: &mut Window, _cx: &mut App| {
-            crate::win32::open_url(&byte_pass_core::vault::data_dir().to_string_lossy());
+            crate::win32::open_path(&byte_pass_core::vault::data_dir().to_string_lossy());
         });
         let dir_row = div()
             .flex()
