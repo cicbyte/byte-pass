@@ -41,6 +41,17 @@ pub fn generate_nonce() -> Vec<u8> {
 pub fn derive_key(password: &[u8], kdf_params: &KdfParams) -> Result<Zeroizing<Vec<u8>>> {
     let mut key = Zeroizing::new(vec![0u8; 32]); // 256-bit key
 
+    // 参数来自磁盘 / 同步数据：超大 mem_cost 会让 Argon2 一次性申请巨量内存并崩溃
+    if kdf_params.mem_cost < 8
+        || kdf_params.mem_cost > 262_144
+        || kdf_params.time_cost == 0
+        || kdf_params.time_cost > 64
+        || kdf_params.parallelism == 0
+        || kdf_params.parallelism > 16
+    {
+        return Err(Error::Crypto("Argon2 参数超出允许范围".to_string()));
+    }
+
     let params = argon2::Params::new(
         kdf_params.mem_cost,
         kdf_params.time_cost,
@@ -60,6 +71,9 @@ pub fn derive_key(password: &[u8], kdf_params: &KdfParams) -> Result<Zeroizing<V
 
 /// 使用 XChaCha20-Poly1305 加密数据
 pub fn encrypt(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+    if nonce.len() != 24 {
+        return Err(Error::Crypto("nonce 长度必须为 24 字节".to_string()));
+    }
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|e| Error::Crypto(format!("创建加密器失败: {}", e)))?;
 
@@ -72,6 +86,9 @@ pub fn encrypt(key: &[u8], nonce: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
 
 /// 使用 XChaCha20-Poly1305 解密数据
 pub fn decrypt(key: &[u8], nonce: &[u8], ciphertext: &[u8]) -> Result<Vec<u8>> {
+    if nonce.len() != 24 {
+        return Err(Error::Decrypt("nonce 长度必须为 24 字节".to_string()));
+    }
     let cipher = XChaCha20Poly1305::new_from_slice(key)
         .map_err(|e| Error::Decrypt(format!("创建解密器失败: {}", e)))?;
 
@@ -204,6 +221,19 @@ mod tests {
         let decrypted = decrypt(&key, &nonce, &ciphertext).unwrap();
 
         assert_eq!(plaintext.to_vec(), decrypted);
+    }
+
+    #[test]
+    fn test_rejects_bad_nonce_and_extreme_kdf_params() {
+        let key = [7u8; 32];
+        assert!(encrypt(&key, &[0u8; 8], b"x").is_err());
+        assert!(decrypt(&key, &[0u8; 8], b"x").is_err());
+        let mut kdf = default_kdf_params();
+        kdf.mem_cost = u32::MAX;
+        assert!(derive_key(b"password", &kdf).is_err());
+        let mut kdf = default_kdf_params();
+        kdf.parallelism = 0;
+        assert!(derive_key(b"password", &kdf).is_err());
     }
 
     #[test]

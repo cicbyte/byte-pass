@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use image::imageops::FilterType;
-use image::{ImageFormat, RgbaImage};
+use image::{ImageFormat, ImageReader, Limits, RgbaImage};
 
 /// 允许的壁纸扩展名（小写，不含点）；顺序同原版文件选择框
 pub const EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "avif"];
@@ -140,7 +140,13 @@ fn decode(bytes: &[u8], cap: u32) -> Result<RgbaImage, String> {
     if fmt == ImageFormat::Avif {
         return Err("原生版暂不支持 AVIF 壁纸".to_string());
     }
-    let mut img = image::load_from_memory_with_format(bytes, fmt).map_err(|e| e.to_string())?.to_rgba8();
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(bytes), fmt);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let mut img = reader.decode().map_err(|e| e.to_string())?.to_rgba8();
     let (w, h) = img.dimensions();
     let long = w.max(h);
     if long > cap {

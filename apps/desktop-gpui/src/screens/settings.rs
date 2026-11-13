@@ -544,7 +544,7 @@ impl SettingsScreen {
         crate::win32::raise_new_credential_dialog(hp.known_pids.as_slice());
         let Some(result) = hp.poll() else { return false };
         let (name, key) = {
-            let (_, key) = self.bio_prompt.take().unwrap();
+            let Some((_, key)) = self.bio_prompt.take() else { return true };
             let name = self
                 .state
                 .vault
@@ -1127,19 +1127,23 @@ impl SettingsScreen {
             let app_state = self.state.clone();
             let server2 = server.clone();
             let shutdown2 = shutdown.clone();
-            std::thread::spawn(move || {
-                let _ = crate::sync_server::start_sync_server_with_shutdown(
-                    server2, app_state, port, shutdown2,
-                );
-            });
-            // 配对 QR 数据存到 sync server
-            *handle = Some(SyncServerHandle {
-                port,
-                shutdown,
-                server,
-            });
-            started = true;
-            toast(window, cx, Toast::Success, format!("同步服务已启动（端口 {port}）"));
+            match crate::sync_server::start_sync_server_with_shutdown(
+                server2, app_state, port, shutdown2,
+            ) {
+                Ok(()) => {
+                    // 配对 QR 数据存到 sync server
+                    *handle = Some(SyncServerHandle {
+                        port,
+                        shutdown,
+                        server,
+                    });
+                    started = true;
+                    toast(window, cx, Toast::Success, format!("同步服务已启动（端口 {port}）"));
+                }
+                Err(e) => {
+                    toast(window, cx, Toast::Error, format!("同步服务启动失败：{e}"));
+                }
+            }
         }
         drop(handle);
         // 放行 Windows 防火墙入站（固定规则名按端口幂等；非管理员会弹 UAC）

@@ -18,6 +18,10 @@ fn build_totp(secret: &str) -> Result<totp_rs::TOTP> {
         if trimmed.starts_with("otpauth://hotp/") {
             return Err(Error::Totp("仅支持 otpauth://totp/ 格式的 URI".to_string()));
         }
+        // period=0 会在生成校验码与剩余秒数时除零 panic
+        if totp.step == 0 {
+            return Err(Error::Totp("TOTP 周期（period）必须大于 0".to_string()));
+        }
         Ok(totp)
     } else {
         use data_encoding::BASE32;
@@ -86,5 +90,11 @@ mod tests {
     #[test]
     fn test_invalid_base32_rejected() {
         assert!(generate_totp("不是合法base32!!!").is_err());
+    }
+
+    #[test]
+    fn test_zero_period_rejected() {
+        let uri = format!("otpauth://totp/Test?secret={}&period=0", BASE32_SECRET);
+        assert!(generate_totp(&uri).is_err());
     }
 }

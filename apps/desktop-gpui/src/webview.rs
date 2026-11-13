@@ -62,15 +62,19 @@ fn send(cmd: Cmd) {
 }
 
 fn ensure_worker(hwnd: crate::win32::Hwnd) {
-    let mut guard = TX.lock().unwrap();
+    let Ok(mut guard) = TX.lock() else { return; };
     if guard.is_some() || FAILED.load(Ordering::SeqCst) {
         return;
     }
     let (tx, rx) = channel();
-    std::thread::Builder::new()
+    if std::thread::Builder::new()
         .name("bp-docs-webview".into())
         .spawn(move || worker(hwnd, rx))
-        .expect("webview worker spawn");
+        .is_err()
+    {
+        FAILED.store(true, Ordering::SeqCst);
+        return;
+    }
     *guard = Some(tx);
 }
 

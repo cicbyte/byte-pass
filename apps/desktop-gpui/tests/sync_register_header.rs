@@ -42,3 +42,20 @@ fn server_accepts_lowercase_pairing_header() {
     assert!(resp.starts_with("HTTP/1.1 200"), "response: {resp}");
     assert!(resp.contains("\"ok\":true"), "response: {resp}");
 }
+
+#[test]
+fn sync_server_rebinds_port_after_stop() {
+    let port = 18766u16;
+    let server = Arc::new(sync_server::SyncServer::new_with_name("test".into()));
+    let state = Arc::new(state::AppState::new());
+    let shutdown = Arc::new(AtomicBool::new(false));
+    sync_server::start_sync_server_with_shutdown(server, state, port, shutdown.clone())
+        .expect("first bind");
+    shutdown.store(true, Ordering::SeqCst);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+
+    let server = Arc::new(sync_server::SyncServer::new_with_name("test".into()));
+    let state = Arc::new(state::AppState::new());
+    sync_server::start_sync_server_with_shutdown(server, state, port, Arc::new(AtomicBool::new(false)))
+        .expect("port should be released after stop");
+}

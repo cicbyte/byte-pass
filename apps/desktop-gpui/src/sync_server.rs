@@ -136,45 +136,35 @@ pub fn start_sync_server_with_shutdown(
     server.port.store(port as u64, Ordering::SeqCst);
     eprintln!("[byte-pass] 同步服务器已启动: {}", addr);
 
-    // 在独立线程中 accept 连接，主循环检查 shutdown
-    let listener = Arc::new(listener);
-    let listener_clone = listener.clone();
-    let (tx, rx) = std::sync::mpsc::channel::<tiny_http::Request>();
-
+    // 绑定后立即返回，服务循环放后台线程并按 shutdown 轮询退出；
+    // 这样端口占用能同步报给界面，停止后监听套接字也会随线程结束释放。
     std::thread::spawn(move || {
-        for request in listener_clone.incoming_requests() {
-            if tx.send(request).is_err() {
+        loop {
+            if shutdown.load(Ordering::SeqCst) {
                 break;
             }
-        }
-    });
+            match listener.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(Some(request)) => {
+                    let method = request.method().to_string();
+                    let url = request.url().to_string();
+                    let path = url.split('?').next().unwrap_or("").to_string();
 
-    loop {
-        if shutdown.load(Ordering::SeqCst) {
-            break;
-        }
-        match rx.recv_timeout(std::time::Duration::from_millis(500)) {
-            Ok(request) => {
-                let method = request.method().to_string();
-                let url = request.url().to_string();
-                let path = url.split('?').next().unwrap_or("").to_string();
+                    // CORS 预检
+                    if method == "OPTIONS" {
+                        let response = tiny_http::Response::empty(204);
+                        let _ = request.respond(response);
+                        continue;
+                    }
 
-                // CORS 预检
-                if method == "OPTIONS" {
-                    let response = tiny_http::Response::empty(204);
-                    let _ = request.respond(response);
-                    continue;
+                    let _ = route_request(&server, &app, &method, &path, &url, request);
                 }
-
-                let _ = route_request(&server, &app, &method, &path, &url, request);
+                Ok(None) => continue,
+                Err(_) => break,
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => break,
         }
-    }
-
-    server.running.store(false, Ordering::SeqCst);
-    eprintln!("[byte-pass] 同步服务器已停止");
+        server.running.store(false, Ordering::SeqCst);
+        eprintln!("[byte-pass] 同步服务器已停止");
+    });
     Ok(())
 }
 

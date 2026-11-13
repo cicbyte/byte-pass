@@ -225,7 +225,8 @@ pub fn rise_with(
     // 元素不能克隆：每帧只画一次，画的时候才取出来
     let el = std::cell::RefCell::new(Some(el.into_any_element()));
     tween(id, cx, dur, ease, delay, move |d| {
-        shift(el.borrow_mut().take().expect("动画元素每帧只画一次"), dy * (1. - d), d)
+        let inner = el.borrow_mut().take().unwrap_or_else(|| div().into_any_element());
+        shift(inner, dy * (1. - d), d)
     })
 }
 
