@@ -16,9 +16,16 @@ struct Running {
 
 static RUNNING: OnceLock<Mutex<Option<Running>>> = OnceLock::new();
 
-/// VitePress 构建产物目录（源码树里的 desktop/public/docs）。
-/// shortcut: 打包分发时需把该目录放到 exe 旁并改为运行时探测，当前只覆盖开发构建。
+/// VitePress 构建产物目录：优先 exe 旁的 `docs/`（发布包随附），开发构建回落到源码树。
 pub fn docs_root() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled = dir.join("docs");
+            if bundled.join("index.html").exists() {
+                return bundled;
+            }
+        }
+    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/public/docs")
 }
 
