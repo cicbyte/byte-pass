@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use byte_pass_core::commands;
-use byte_pass_core::model::{Entry, EntryInput};
+use byte_pass_core::model::{Entry, EntryInput, PasswordOptions};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::WindowExt as _;
@@ -22,6 +22,7 @@ use crate::widgets::form::*;
 use crate::widgets::*;
 use crate::widgets::select_single::{single_select, SingleSelect};
 use crate::widgets::tag_input::TagInput;
+use crate::widgets::slider::{slider_fill, SliderEvent, SliderState};
 
 /// 条目编辑器：`entry_id = None` 新建
 pub struct EntryEditor {
@@ -43,6 +44,15 @@ pub struct EntryEditor {
     on_close: Rc<dyn Fn(&mut Window, &mut App)>,
     /// 密码 QR 弹窗（详情模式）
     show_qr: bool,
+    /// 生成器选项面板展开（折叠在密码行下方）
+    gen_open: bool,
+    gen_length: Entity<SliderState>,
+    gen_lower: bool,
+    gen_upper: bool,
+    gen_digits: bool,
+    gen_symbols: bool,
+    gen_ambiguous: bool,
+    _subs: Vec<Subscription>,
 }
 
 impl EntryEditor {
@@ -135,6 +145,13 @@ impl EntryEditor {
         });
         let tags = cx.new(|cx| TagInput::new(e_tags, "标签，回车添加", window, cx));
 
+        let gen_length = cx.new(|_| SliderState::new(8., 64., 1., 20.));
+        let mut subs = Vec::new();
+        subs.push(cx.subscribe_in(&gen_length, window, |this, _, ev: &SliderEvent, window, cx| {
+            if matches!(ev, SliderEvent::Release(_)) && this.gen_open {
+                this.fill_password(window, cx);
+            }
+        }));
         let entry_id = entry.as_ref().map(|e| e.id.clone());
         let mut this = Self {
             state,
@@ -152,9 +169,31 @@ impl EntryEditor {
             on_saved,
             on_close,
             show_qr: false,
+            gen_open: false,
+            gen_length,
+            gen_lower: true,
+            gen_upper: true,
+            gen_digits: true,
+            gen_symbols: true,
+            gen_ambiguous: false,
+            _subs: subs,
         };
         this.refresh_totp(cx);
         this
+    }
+
+    fn fill_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let opts = PasswordOptions {
+            length: self.gen_length.read(cx).value() as usize,
+            use_lowercase: self.gen_lower,
+            use_uppercase: self.gen_upper,
+            use_digits: self.gen_digits,
+            use_symbols: self.gen_symbols,
+            exclude_ambiguous: self.gen_ambiguous,
+        };
+        let pw = commands::generate_password(&opts);
+        self.password.update(cx, |s, cx| s.set_value(pw, window, cx));
+        cx.notify();
     }
 
     fn is_detail(&self) -> bool {
@@ -301,30 +340,146 @@ impl EntryEditor {
         copy_text: Option<String>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let mut row = div().flex().items_start().gap_2().child(div().flex_1().flex().flex_col().gap_1().child(form_label(p, label, required)).child(input));
+        // 底部对齐：输入框外层 36 高（input_shell 32 + 上下 2px 内边距），右侧控件统一放进 36 高容器
+        let mut row = div()
+            .flex()
+            .items_end()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(form_label(p, label, required))
+                    .child(input),
+            );
         if let Some(t) = copy_text {
             let copy_secs = if label == "密码" || label == "TOTP" { 20 } else { 0 };
             row = row.child(
-                div()
-                    .mt(px(22.))
-                    .id(format!("copy-{label}"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(28.))
-                    .rounded(px(RAD_SM))
-                    .text_color(p.text_secondary)
-                    .cursor_pointer()
-                    .child(icon(IconName::Copy, 13.))
-                    .hover(|s| s.bg(p.bg_elevated).text_color(p.primary))
-                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                        cx.stop_propagation();
-                        clipboard::copy(&t, copy_secs);
-                        toast(window, cx, Toast::Success, "已复制");
-                    }),
+                div().h(px(36.)).flex().items_center().child(
+                    div()
+                        .id(format!("copy-{label}"))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .size(px(28.))
+                        .rounded(px(RAD_SM))
+                        .text_color(p.text_secondary)
+                        .cursor_pointer()
+                        .child(icon(IconName::Copy, 13.))
+                        .hover(|s| s.bg(p.bg_elevated).text_color(p.primary))
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            cx.stop_propagation();
+                            clipboard::copy(&t, copy_secs);
+                            toast(window, cx, Toast::Success, "已复制");
+                        }),
+                ),
             );
         }
         row
+    }
+
+    fn gen_options(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let len = self.gen_length.read(cx).value() as i32;
+        let chip = |id: &'static str,
+                    label: &'static str,
+                    on: bool,
+                    toggle: fn(&mut EntryEditor),
+                    cx: &mut Context<EntryEditor>| {
+            div()
+                .id(id)
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(px(RAD_SM))
+                .border_1()
+                .border_color(if on { p.primary_border } else { p.border_base })
+                .bg(if on { p.primary_bg } else { p.bg_input })
+                .text_size(px(12.))
+                .text_color(if on { p.primary } else { p.text_secondary })
+                .cursor_pointer()
+                .hover(|s| s.border_color(p.primary_border))
+                .child(text(label))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    toggle(this);
+                    // 至少保留一种字符集
+                    if !(this.gen_lower || this.gen_upper || this.gen_digits || this.gen_symbols) {
+                        this.gen_lower = true;
+                    }
+                    this.fill_password(window, cx);
+                }))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .rounded(px(RAD_LG))
+            .border_1()
+            .border_color(p.border_light)
+            .bg(p.bg_input)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        text(format!("长度 {len}"))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.text_secondary),
+                    )
+                    .child(
+                        text("拖动调整后自动重新生成")
+                            .text_size(px(11.))
+                            .text_color(p.text_tertiary),
+                    ),
+            )
+            .child(slider_fill(&self.gen_length, "ed-gen-length"))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(text("字符集").text_size(px(12.)).text_color(p.text_secondary))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(chip("ed-gen-lower", "小写 a–z", self.gen_lower, |t| t.gen_lower = !t.gen_lower, cx))
+                            .child(chip("ed-gen-upper", "大写 A–Z", self.gen_upper, |t| t.gen_upper = !t.gen_upper, cx))
+                            .child(chip("ed-gen-digits", "数字 0–9", self.gen_digits, |t| t.gen_digits = !t.gen_digits, cx))
+                            .child(chip("ed-gen-symbols", "符号 !@#$", self.gen_symbols, |t| t.gen_symbols = !t.gen_symbols, cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(text("排除易混淆字符").text_size(px(12.)).text_color(p.text_secondary))
+                            .child(text("避免 l I 1 O 0 混淆").text_size(px(11.)).text_color(p.text_tertiary)),
+                    )
+                    .child(switch(
+                        p,
+                        "ed-gen-ambiguous",
+                        self.gen_ambiguous,
+                        true,
+                        false,
+                        cb0(cx, |this, window, cx| {
+                            this.gen_ambiguous = !this.gen_ambiguous;
+                            this.fill_password(window, cx);
+                        }),
+                    )),
+            )
     }
 
     fn totp_block(&self, p: &Palette) -> Div {
@@ -536,25 +691,48 @@ impl Render for EntryEditor {
             .flex()
             .flex_col()
             .gap_3()
-            .child(header)
             .child(self.field_row(&p, "标题", true, title_input, None, cx))
             .child(self.field_row(&p, "用户名", false, user_input, copy_user, cx))
             .child(
-                self.field_row(&p, "密码", false, pass_input, copy_pass, cx)
-.child(
-                        div()
-                            .mt(px(22.))
+                div()
+                    .flex()
+                    .items_end()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(self.field_row(&p, "密码", false, pass_input, copy_pass, cx)))
+                    .child(
+                        div().h(px(36.)).flex().items_center().gap_1()
                             .child(
                                 Button::new("ed-gen", "生成")
-                                    .small()
+                                    .icon(IconName::Sparkles)
+                                    .height(36.)
                                     .on_click(cb0(cx, |this, window, cx| {
-                                        let pw = byte_pass_core::commands::generate_password(&Default::default());
-                                        this.password.update(cx, |s, cx| s.set_value(pw, window, cx));
+                                        this.fill_password(window, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("ed-gen-opts")
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(36.))
+                                    .rounded(px(RAD_MD))
+                                    .border_1()
+                                    .border_color(if self.gen_open { p.primary_border } else { p.border_base })
+                                    .bg(if self.gen_open { p.primary_bg } else { p.bg_input })
+                                    .text_color(if self.gen_open { p.primary } else { p.text_secondary })
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(p.bg_elevated).text_color(p.text_primary))
+                                    .child(icon(IconName::SlidersHorizontal, 14.))
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.gen_open = !this.gen_open;
                                         cx.notify();
                                     })),
                             ),
                     ),
             )
+            .children(self.gen_open.then(|| self.gen_options(&p, cx)))
             .child(self.field_row(&p, "网址", false, url_input, None, cx))
             .child(form_label(&p, "分类", false))
             .child(single_select(&self.category, "ed-cat"))
@@ -564,8 +742,18 @@ impl Render for EntryEditor {
             .child(form_label(&p, "标签", false))
             .child(self.tags.clone())
             .child(form_label(&p, "备注", false))
-            .child(note_input)
-            .child(footer);
+            .child(note_input);
+
+        // 表单区可滚动（小窗口下也能滚到「保存」）；头部与底部按钮固定
+        let form = div()
+            .id("entry-form-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(body);
 
         // 右侧抽屉：遮罩点按关闭，面板右贴边全高（对齐 Tauri 版 Drawer）
         let on_close = self.on_close.clone();
@@ -597,7 +785,17 @@ impl Render for EntryEditor {
                             .w_full()
                             .h_full()
                             .p(px(24.))
-                            .child(body),
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_3()
+                                    .h_full()
+                                    .min_h_0()
+                                    .child(header)
+                                    .child(form)
+                                    .child(footer),
+                            ),
                     )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )

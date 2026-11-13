@@ -101,6 +101,7 @@ pub struct Button {
     icon_after: Option<IconName>,
     enabled: bool,
     block: bool,
+    height: Option<f32>,
     on_click: Option<Rc<dyn Fn(&mut Window, &mut App)>>,
 }
 
@@ -116,8 +117,15 @@ impl Button {
             icon_after: None,
             enabled: true,
             block: false,
+            height: None,
             on_click: None,
         }
+    }
+
+    /// 自定义高度（默认按 size 档位）
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = Some(h);
+        self
     }
 
     /// 前置图标的固定颜色（缺省继承按钮文字色）
@@ -239,7 +247,7 @@ impl RenderOnce for Button {
             .flex()
             .items_center()
             .justify_center()
-            .h(px(self.size.height()))
+            .h(px(self.height.unwrap_or_else(|| self.size.height())))
             .when(self.block, |d| d.w_full())
             .when(!self.block, |d| d.px(px(self.size.pad_x())))
             .rounded(px(RAD_MD))
@@ -815,6 +823,7 @@ pub struct TextInput {
     /// 右侧带「显示 / 隐藏」小眼睛（密码框）
     mask_toggle: bool,
     _sub: Subscription,
+    _obs: Subscription,
 }
 
 impl TextInput {
@@ -827,7 +836,9 @@ impl TextInput {
             }
             cx.notify();
         });
-        Self { id: next_field_id("field"), state, focus: false, mask_toggle: false, _sub: sub }
+        // 任何状态变化（含 toggle mask）都重绘本输入框
+        let obs = cx.observe(&state, |_, _, cx| cx.notify());
+        Self { id: next_field_id("field"), state, focus: false, mask_toggle: false, _sub: sub, _obs: obs }
     }
 
     /// 带小眼睛（配合 `InputState::masked`）
@@ -840,12 +851,66 @@ impl TextInput {
 impl Render for TextInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
-        let mut input = Input::new(&self.state).appearance(false);
-        if self.mask_toggle {
-            input = input.mask_toggle();
-        }
-        let inner = div().flex_1().min_w_0().child(input);
-        input_shell(&p, self.id.clone(), self.focus, inner)
+        let border = if self.focus { p.primary } else { p.border_base };
+        let ring = if self.focus { p.primary_bg } else { hsla(0., 0., 0., 0.) };
+        let hover_border = p.primary_border;
+        let masked = self.state.read(cx).presentation().is_masked();
+        div()
+            .id(self.id.clone())
+            .w_full()
+            .p(px(2.))
+            .rounded(px(RAD_MD + 2.))
+            .bg(ring)
+            // 输入框自己处理鼠标，不冒泡到窗口拖动区
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .w_full()
+                    .min_w_0()
+                    .h(px(32.))
+                    .px(px(11.))
+                    .rounded(px(RAD_MD))
+                    .border_1()
+                    .border_color(border)
+                    .bg(p.bg_input)
+                    .when(!self.focus, |d| d.hover(move |s| s.border_color(hover_border)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.state).appearance(false)),
+                    )
+                    .when(self.mask_toggle, |d| {
+                        let state = self.state.clone();
+                        d.child(
+                            div()
+                                .id("mask-toggle")
+                                .flex_none()
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(RAD_SM))
+                                .text_color(p.text_secondary)
+                                .cursor_pointer()
+                                .hover(|s| s.bg(p.bg_elevated).text_color(p.text_primary))
+                                .child(icon(
+                                    if masked { IconName::Eye } else { IconName::EyeOff },
+                                    14.,
+                                ))
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    state.update(cx, |s, cx| {
+                                        let now = !s.presentation().is_masked();
+                                        s.set_masked(now, window, cx);
+                                    });
+                                }),
+                        )
+                    }),
+            )
     }
 }
 
