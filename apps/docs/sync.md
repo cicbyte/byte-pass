@@ -40,9 +40,11 @@
 | --- | --- |
 | `GET /sync/info` | 服务标识（无需认证） |
 | `POST /sync/register` | 配对注册（配对密钥校验） |
-| `GET /sync/vault/info` | 返回 revision / hash / 大小 |
-| `GET /sync/vault/pull` | 返回加密保险库字节流 |
-| `PUT /sync/vault/push` | 接收加密保险库（防回滚校验） |
-| `GET /sync/vault/key` | 返回 HChaCha20 派生子密钥（认证通道内） |
+| `GET /sync/vaults` | 列出桌面端全部保险库及当前打开的库 |
+| `GET /sync/vault/info` | 返回 revision / hash / 大小（`?vault=名称` 指定库） |
+| `GET /sync/vault/pull` | 返回加密保险库字节流（`?vault=名称` 指定库） |
+| `PUT /sync/vault/push` | 接收加密保险库（防回滚校验，`?vault=名称` 指定库） |
+
+多保险库：移动端可在登录页顶部库名胶囊或「我的 → 切换保险库」选择桌面端的任意库；本地按库名缓存密文、按库封存生物识别主密钥，切换后需用该库自己的主密码解锁。
 
 认证方式：`X-Device-Id` + `X-Timestamp`（±10 分钟窗口）+ `X-Auth`（HMAC 签名覆盖 方法|路径|时间戳|body哈希）。

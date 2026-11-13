@@ -14,8 +14,42 @@ void main() {
     }
   });
 
-  test('生成器：过短长度收敛到 8', () {
+  test('生成器：过短/过长长度收敛到 8/40', () {
     expect(PasswordGenerator.generate(length: 4).length, 8);
+    expect(PasswordGenerator.generate(length: 100).length, 40);
+  });
+
+  test('生成器：可关闭字符集，全部关闭回退四类全开', () {
+    final digitsOnly = PasswordGenerator.generate(
+      length: 12,
+      upper: false,
+      lower: false,
+      symbols: false,
+    );
+    expect(RegExp(r'^[0-9]+$').hasMatch(digitsOnly), true, reason: digitsOnly);
+    expect(digitsOnly.length, 12);
+
+    final fallback = PasswordGenerator.generate(
+      length: 16,
+      upper: false,
+      lower: false,
+      digits: false,
+      symbols: false,
+    );
+    expect(RegExp(r'[A-Z]').hasMatch(fallback), true);
+    expect(RegExp(r'[0-9]').hasMatch(fallback), true);
+  });
+
+  test('熵估算：24 位四类全开 >140 bit 且判「很强」', () {
+    final bits = PasswordGenerator.entropyBits(length: 24);
+    expect(bits, greaterThan(140));
+    expect(PasswordGenerator.strengthLabel(bits), '很强');
+    expect(
+      PasswordGenerator.strengthLabel(
+        PasswordGenerator.entropyBits(length: 8, digits: false, symbols: false),
+      ),
+      '较弱',
+    );
   });
 
   test('UUID v4：格式、版本位与随机性', () {

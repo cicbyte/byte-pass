@@ -11,3 +11,7 @@ mod docs_server;
 
 #[path = "../src/win32.rs"]
 mod win32;
+
+#[path = "../src/firewall.rs"]
+mod firewall;
+

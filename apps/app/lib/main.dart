@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'screens/home_screen.dart';
-import 'screens/sync_screen.dart';
+import 'screens/shell_screen.dart';
 import 'services/vault_provider.dart';
 import 'theme/bp_theme.dart';
 
@@ -21,11 +20,8 @@ class BytePassApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: bpLightTheme(),
         darkTheme: bpDarkTheme(),
-        themeMode: ThemeMode.system,
-        home: const HomeScreen(),
-        routes: {
-          '/sync': (ctx) => const SyncScreen(),
-        },
+        themeMode: ThemeMode.light,
+        home: const AppShell(),
       ),
     );
   }

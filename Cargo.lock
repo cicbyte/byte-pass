@@ -926,10 +926,8 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "byte-pass-core",
- "chacha20 0.9.1",
  "chrono",
  "embed-resource",
- "generic-array",
  "gpui-kit",
  "hmac 0.12.1",
  "image",

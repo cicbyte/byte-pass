@@ -22,6 +22,10 @@ dependencies:
   provider: ^6.1.0
   # 扫码配对（桌面端二维码 → host/port/key）
   mobile_scanner: ^7.4.3
+  # 指纹 / 面容解锁（系统 BiometricPrompt）
+  local_auth: ^2.3.0
+  # 主密钥封存（Android Keystore / iOS Keychain）
+  flutter_secure_storage: ^9.2.4
 
 dev_dependencies:
   flutter_test:

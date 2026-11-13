@@ -1,25 +1,29 @@
 library vault_provider;
 
-/// vault 管理：同步 + 解密 + 条目状态
+/// vault 管理：多保险库缓存 + 同步 + 解密 + 条目状态
 ///
-/// 流程：配对 → 拉取加密 vault + 派生密钥 → 本地解密 → 条目浏览
+/// 流程：配对 → 拉取加密 vault（按库名缓存）→ 切换/选中保险库 → 派生密钥 → 本地解密 → 条目浏览
 
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
+import 'package:cryptography/cryptography.dart' show SecretBoxAuthenticationError;
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vault_models.dart';
 import '../utils/uuid.dart';
+import 'biometric_service.dart';
 import 'crypto_service.dart';
 import 'sync_service.dart';
 
 class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
-  /// 加密随机源（密码学安全）
-  static final Random _random = Random.secure();
-
   SyncConfig? _syncConfig;
   SyncService? _syncService;
-  VaultFile? _localVault;
+  VaultFile? _localVault; // 当前选中保险库的加密缓存
+  final Map<String, VaultFile> _localVaults = {}; // 库名 → 加密缓存
+  String _activeVaultName = '';
+  List<RemoteVault> _remoteVaults = [];
+  String _remoteActive = '';
   VaultInfo? _remoteInfo;
   String _status = '未连接';
   bool _isSyncing = false;
@@ -28,12 +32,20 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const backgroundLockAfter = Duration(seconds: 30);
   DateTime? _pausedAt;
   bool _dirty = false; // 本地有未推送修改（收藏等）
+  int _pendingCount = 0; // 本地未推送的条目改动计数
 
   // 解密状态
-  String? _subkeyB64; // base64 派生密钥（内存，不持久化）
+  Uint8List? _masterKey; // 主密码派生的 32 字节主密钥（仅内存，锁定即清除）
   VaultData? _vaultData; // 解密后的条目数据
   List<Entry> _filteredEntries = [];
   String _searchQuery = '';
+  bool _biometricAvailable = false;
+  bool _biometricEnrolled = false;
+
+  // 同步记录与时间
+  final List<SyncLogEntry> _syncLog = [];
+  DateTime? _lastSyncAt;
+  DateTime? _lastCheckAt;
 
   // Getters
   SyncConfig? get syncConfig => _syncConfig;
@@ -50,12 +62,40 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
   int get remoteRevision => _remoteInfo?.revision ?? 0;
   bool get needsSync => localRevision < remoteRevision;
   bool get hasUnsyncedChanges => _dirty;
-  String get vaultName => _remoteInfo?.vaultName ?? _localVault?.header.hint ?? '';
+  int get pendingCount => _pendingCount;
+  String get activeVaultName => _activeVaultName;
+  List<RemoteVault> get remoteVaults => List.unmodifiable(_remoteVaults);
+  String get remoteActiveVault => _remoteActive;
+  bool hasCachedVault(String name) => _localVaults.containsKey(name);
+  Set<String> get cachedVaultNames => _localVaults.keys.toSet();
+  String get vaultName =>
+      _activeVaultName.isNotEmpty ? _activeVaultName : (_remoteInfo?.vaultName ?? '');
+  List<SyncLogEntry> get syncLog => List.unmodifiable(_syncLog);
+  DateTime? get lastSyncAt => _lastSyncAt;
+  DateTime? get lastCheckAt => _lastCheckAt;
+  bool get biometricAvailable => _biometricAvailable;
+  bool get biometricEnrolled => _biometricEnrolled;
+
+  /// 当前可见条目数（非删除）
+  int get activeEntryCount =>
+      _vaultData?.entries.where((e) => !e.deleted).length ?? 0;
+
+  /// 待推送修改的估算体积（字节，按 JSON UTF-8 长度）
+  int get pendingBytes {
+    if (_vaultData == null) return 0;
+    return utf8.encode(jsonEncode(_vaultData!.toJson())).length;
+  }
+
+  void _logSync(String kind, int revision) {
+    _syncLog.insert(0, SyncLogEntry(kind: kind, revision: revision, at: DateTime.now()));
+    if (_syncLog.length > 10) _syncLog.removeLast();
+  }
 
   VaultProvider() {
     WidgetsBinding.instance.addObserver(this);
     _loadConfig();
-    _loadVault();
+    _loadVaults();
+    refreshBiometricState();
   }
 
   @override
@@ -79,12 +119,14 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// 清除解密数据回到锁定态（密文 vault 与配对配置保留，可重新拉取解锁）
+  /// 清除解密数据回到锁定态（密文缓存与配对配置保留，可重新拉取解锁）
   void lockLocal() {
     _vaultData = null;
-    _subkeyB64 = null;
+    _masterKey = null;
     _filteredEntries = [];
     _searchQuery = '';
+    _dirty = false;
+    _pendingCount = 0;
     _status = '已锁定（后台超时）';
     notifyListeners();
   }
@@ -105,31 +147,135 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> saveConfig(SyncConfig config) async {
+    final old = _syncConfig;
+    final switched = old != null && serverIdentityChanged(old, config);
     _syncConfig = config;
+    _syncService?.dispose();
     _syncService = SyncService(config);
+    if (switched) {
+      // 换了服务器（配对密钥或设备身份变化）：旧本地保险库与新服务器无关，
+      // 必须清掉，避免把旧数据拉到/推到新服务器造成错乱。
+      _localVault = null;
+      _localVaults.clear();
+      _activeVaultName = '';
+      _remoteVaults = [];
+      _remoteActive = '';
+      _remoteInfo = null;
+      _vaultData = null;
+      _masterKey = null;
+      _filteredEntries = [];
+      _searchQuery = '';
+      _dirty = false;
+      _pendingCount = 0;
+      _syncLog.clear();
+      _lastSyncAt = null;
+      _lastCheckAt = null;
+      await BiometricService.clearAll();
+      _biometricEnrolled = false;
+    }
     _status = '已配对（${config.host}:${config.port}）';
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('sync_config', jsonEncode(config.toJson()));
+    if (switched) {
+      await prefs.remove('local_vault');
+      await prefs.remove('local_vaults');
+      await prefs.remove('active_vault');
+    }
     notifyListeners();
   }
 
-  Future<void> _loadVault() async {
+  Future<void> _loadVaults() async {
     final prefs = await SharedPreferences.getInstance();
-    final vaultJson = prefs.getString('local_vault');
-    if (vaultJson != null) {
+    _activeVaultName = prefs.getString('active_vault') ?? '';
+    final raw = prefs.getString('local_vaults');
+    if (raw != null) {
       try {
-        final data = jsonDecode(vaultJson) as Map<String, dynamic>;
-        _localVault = VaultFile.fromJson(data);
-        notifyListeners();
+        final map = jsonDecode(raw) as Map<String, dynamic>;
+        for (final it in map.entries) {
+          if (it.value is Map<String, dynamic>) {
+            _localVaults[it.key] = VaultFile.fromJson(it.value as Map<String, dynamic>);
+          }
+        }
       } catch (_) {}
     }
+    // 旧版单库缓存迁移到当前库名（未命名时暂存空键，拉取列表后归到桌面端当前库）
+    final legacy = prefs.getString('local_vault');
+    if (legacy != null) {
+      try {
+        final vf = VaultFile.fromJson(jsonDecode(legacy) as Map<String, dynamic>);
+        _localVaults.putIfAbsent(_activeVaultName, () => vf);
+        await _persistVaults();
+        await prefs.remove('local_vault');
+      } catch (_) {}
+    }
+    _localVault = _localVaults[_activeVaultName];
+    if (_activeVaultName.isNotEmpty) {
+      await BiometricService.migrateLegacyKey(_activeVaultName);
+    }
+    notifyListeners();
   }
 
-  Future<void> _saveVault(VaultFile vault) async {
-    _localVault = vault;
+  Future<void> _persistVaults() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('local_vault', jsonEncode(vault.toJson()));
+    final map = <String, dynamic>{
+      for (final it in _localVaults.entries) it.key: it.value.toJson(),
+    };
+    await prefs.setString('local_vaults', jsonEncode(map));
+  }
+
+  Future<void> _saveVault(VaultFile vault, {String? name}) async {
+    final key = name ?? _activeVaultName;
+    _localVault = vault;
+    if (key.isNotEmpty) _localVaults[key] = vault;
+    await _persistVaults();
     notifyListeners();
+  }
+
+  Future<void> _setActiveVaultName(String name) async {
+    if (_activeVaultName == name) return;
+    _activeVaultName = name;
+    _localVault = _localVaults[name];
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('active_vault', name);
+  }
+
+  // ===== 多保险库 =====
+
+  /// 刷新桌面端保险库列表与当前打开的库
+  Future<void> refreshRemoteVaults() async {
+    if (_syncService == null) return;
+    final remote = await _syncService!.getVaults();
+    if (remote == null) return;
+    _remoteVaults = remote.vaults;
+    _remoteActive = remote.active;
+    // 旧版未命名缓存归到桌面端当前库
+    if (_activeVaultName.isEmpty && remote.active.isNotEmpty) {
+      _activeVaultName = remote.active;
+      if (_localVaults.containsKey('')) {
+        _localVaults[remote.active] = _localVaults.remove('')!;
+        await _persistVaults();
+      }
+      _localVault = _localVaults[remote.active];
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('active_vault', remote.active);
+      await BiometricService.migrateLegacyKey(remote.active);
+      await refreshBiometricState();
+    }
+    notifyListeners();
+  }
+
+  /// 切换当前保险库：锁定当前库，保留各库加密缓存，各用各的主密码 / 生物密钥
+  Future<String?> selectVault(String name) async {
+    if (name.isEmpty) return '保险库名称不能为空';
+    if (name == _activeVaultName) return null;
+    if (_dirty) return '当前保险库有未推送修改，请先推送后再切换';
+    if (_vaultData != null) lockLocal();
+    _remoteInfo = null;
+    _status = '已切换至 $name';
+    await _setActiveVaultName(name);
+    await refreshBiometricState();
+    notifyListeners();
+    return null;
   }
 
   // ===== 同步 =====
@@ -137,6 +283,22 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> register(String deviceName) async {
     if (_syncService == null) return false;
     final ok = await _syncService!.register(deviceName);
+    if (ok) {
+      // 补全服务器名称（桌面端 /sync/info 返回），用于跨 IP 识别同一服务器
+      final info = await _syncService!.getServerInfo();
+      final remoteName = info?['server_name'] as String? ?? '';
+      final cfg = _syncConfig;
+      if (cfg != null && cfg.name.isEmpty && remoteName.isNotEmpty) {
+        await saveConfig(SyncConfig(
+          host: cfg.host,
+          port: cfg.port,
+          pairingKey: cfg.pairingKey,
+          serverDeviceId: cfg.serverDeviceId,
+          mobileDeviceId: cfg.mobileDeviceId,
+          name: remoteName,
+        ));
+      }
+    }
     _status = ok ? '配对成功' : '配对失败';
     notifyListeners();
     return ok;
@@ -144,7 +306,10 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<bool> checkRemote() async {
     if (_syncService == null) return false;
-    final info = await _syncService!.getVaultInfo();
+    await refreshRemoteVaults();
+    final target = _activeVaultName.isEmpty ? null : _activeVaultName;
+    final info = await _syncService!.getVaultInfo(vault: target);
+    _lastCheckAt = DateTime.now();
     if (info != null) {
       _remoteInfo = info;
       _status = '远端 revision ${info.revision}';
@@ -156,69 +321,173 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     return false;
   }
 
-  /// 拉取 + 解密（一步到位）
-  Future<String?> pullAndDecrypt() async {
+  /// 仅拉取当前库的加密保险库并保存到本机（无需主密码）
+  Future<String?> _pullEncryptedOnly() async {
     if (_syncService == null) return '未配对';
     _isSyncing = true;
     _status = '拉取中...';
     notifyListeners();
 
-    // 1. 拉取加密 vault
-    final result = await _syncService!.pullVault();
+    await refreshRemoteVaults();
+    final target = _activeVaultName.isEmpty ? null : _activeVaultName;
+    final result = await _syncService!.pullVault(vault: target);
     if (!result.success || result.vaultBlob == null) {
       _isSyncing = false;
       _status = '拉取失败';
       notifyListeners();
       return result.error ?? '未知错误';
     }
-
-    // 2. 解析 VaultFile
     try {
       final json = utf8.decode(result.vaultBlob!);
       final data = jsonDecode(json) as Map<String, dynamic>;
       final vault = VaultFile.fromJson(data);
-      await _saveVault(vault);
-      _localVault = vault;
+      var resolved = _activeVaultName;
+      if (resolved.isEmpty) {
+        resolved = _remoteActive;
+        if (resolved.isNotEmpty) {
+          await _setActiveVaultName(resolved);
+        }
+      }
+      await _saveVault(vault, name: resolved);
+      final pulled = await _syncService!.getVaultInfo(vault: resolved.isEmpty ? null : resolved);
+      _remoteInfo = pulled ??
+          VaultInfo(
+            revision: vault.header.revision,
+            hash: '',
+            size: vault.ciphertext.length,
+            vaultName: resolved,
+          );
     } catch (e) {
       _isSyncing = false;
       _status = '解析失败';
       notifyListeners();
       return 'vault 解析失败: $e';
     }
+    _isSyncing = false;
+    return null;
+  }
 
-    // 3. 获取派生密钥
-    _status = '获取密钥...';
-    notifyListeners();
-    final keyB64 = await _syncService!.getSubkey();
-    if (keyB64 == null) {
-      _isSyncing = false;
-      _status = '获取密钥失败（桌面端需解锁）';
-      notifyListeners();
-      return '无法获取派生密钥，请确认桌面端保险库已解锁';
+  /// 用主密码解锁当前库：必要时先拉取加密保险库，再本机 Argon2id 派生 + XChaCha20 解密
+  Future<String?> unlockWithPassword(String password) async {
+    if (_syncConfig == null) return '未配对';
+    if (password.isEmpty) return '请输入主密码';
+    if (_localVault == null) {
+      final err = await _pullEncryptedOnly();
+      if (err != null) return err;
     }
+    final vault = _localVault!;
+    _status = '派生密钥中...';
+    notifyListeners();
+    try {
+      final key = await CryptoService.deriveMasterKey(password, vault.header.kdf);
+      final data = await CryptoService.decryptVault(vault: vault, masterKey: key);
+      _masterKey = key;
+      _vaultData = data;
+      _dirty = false;
+      _pendingCount = 0;
+      _applyFilter();
+      _status = '已解锁（revision ${vault.header.revision}，${data.entries.where((e) => !e.deleted).length} 条）';
+      if (_biometricAvailable) {
+        await BiometricService.storeKey(key, vault: _activeVaultName);
+        _biometricEnrolled = await BiometricService.hasEnrolledKey(vault: _activeVaultName);
+      }
+      notifyListeners();
+      return null;
+    } on SecretBoxAuthenticationError {
+      _status = '解锁失败';
+      notifyListeners();
+      return '主密码错误，请重试';
+    } catch (e) {
+      _status = '解锁失败';
+      notifyListeners();
+      return '解锁失败: $e';
+    }
+  }
 
-    // 4. 本地解密
+  /// 刷新生物识别可用性 / 当前库是否已封存主密钥
+  Future<void> refreshBiometricState() async {
+    final avail = await BiometricService.isAvailable();
+    final enrolled = avail && await BiometricService.hasEnrolledKey(vault: _activeVaultName);
+    if (avail != _biometricAvailable || enrolled != _biometricEnrolled) {
+      _biometricAvailable = avail;
+      _biometricEnrolled = enrolled;
+      notifyListeners();
+    }
+  }
+
+  /// 生物识别解锁：弹系统指纹/面容验证，通过后取出当前库封存的主密钥直接解密
+  Future<String?> unlockWithBiometric() async {
+    if (_syncConfig == null) return '未配对';
+    if (!_biometricAvailable) return '此设备不支持生物识别';
+    if (!_biometricEnrolled) return '尚未启用生物识别解锁，请先用主密码解锁';
+    if (_localVault == null) {
+      final err = await _pullEncryptedOnly();
+      if (err != null) return err;
+    }
+    final key = await BiometricService.authenticateAndLoadKey(vault: _activeVaultName);
+    if (key == null) return '生物识别未通过或已取消';
+    try {
+      final data = await CryptoService.decryptVault(
+        vault: _localVault!,
+        masterKey: key,
+      );
+      _masterKey = key;
+      _vaultData = data;
+      _dirty = false;
+      _pendingCount = 0;
+      _applyFilter();
+      _status = '已解锁（revision ${_localVault!.header.revision}，${data.entries.where((e) => !e.deleted).length} 条）';
+      notifyListeners();
+      return null;
+    } on SecretBoxAuthenticationError {
+      // 保险库已改密或密钥已失效：清掉旧封存，要求主密码
+      await BiometricService.clearKey(vault: _activeVaultName);
+      _biometricEnrolled = false;
+      _status = '解锁失败';
+      notifyListeners();
+      return '生物识别密钥已失效，请用主密码解锁';
+    } catch (e) {
+      _status = '解锁失败';
+      notifyListeners();
+      return '解锁失败: $e';
+    }
+  }
+
+  /// 关闭当前库的生物识别解锁（清除封存主密钥）
+  Future<void> disableBiometric() async {
+    await BiometricService.clearKey(vault: _activeVaultName);
+    _biometricEnrolled = false;
+    notifyListeners();
+  }
+
+  /// 拉取并（已解锁时）用内存主密钥重新解密
+  Future<String?> pullAndDecrypt() async {
+    final err = await _pullEncryptedOnly();
+    if (err != null) return err;
+    if (_masterKey == null) {
+      _status = '已拉取（revision $localRevision），等待主密码解锁';
+      notifyListeners();
+      return null;
+    }
     _status = '解密中...';
     notifyListeners();
     try {
       final data = await CryptoService.decryptVault(
         vault: _localVault!,
-        subkeyB64: keyB64,
+        masterKey: _masterKey!,
       );
       // 并发写保护：本地有未推送修改时合并进拉取结果，不静默丢改动
       final hadDirty = _dirty && _vaultData != null;
       _vaultData = hadDirty ? _mergeLocalInto(data) : data;
-      _subkeyB64 = keyB64;
-      // 合并后本地与远端仍有差异（含本地编辑），保持待推送标记
       _dirty = hadDirty;
+      if (!hadDirty) _pendingCount = 0;
       _applyFilter();
-      _isSyncing = false;
+      _lastSyncAt = DateTime.now();
+      _logSync('拉取', localRevision);
       _status = '已同步并解密（revision $localRevision，${data.entries.where((e) => !e.deleted).length} 条）';
       notifyListeners();
-      return null; // 成功
+      return null;
     } catch (e) {
-      _isSyncing = false;
-      _vaultData = null;
       _status = '解密失败';
       notifyListeners();
       return 'vault 解密失败: $e';
@@ -250,49 +519,40 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     return VaultData(entries: entries, categories: categories, tags: tags);
   }
 
-  /// 推送本地修改
+  /// 推送本地修改（需已用主密码解锁；用主密钥 + 新随机 nonce 重新加密，推回当前库）
   Future<String?> pushChanges() async {
     if (_syncService == null) return '未配对';
     if (_localVault == null) return '本地无 vault 数据';
-    if (_subkeyB64 == null) return '密钥不可用，请先拉取解密';
+    if (_masterKey == null || _vaultData == null) return '保险库未解锁，请先输入主密码';
 
     _isSyncing = true;
     _status = '推送中...';
     notifyListeners();
 
-    // 用全新随机 nonce 重新加密（子密钥按新 nonce 向桌面端现派生，
-    // 杜绝同 key 同 nonce 重用），再推送
     try {
-      final nonce24 =
-          List<int>.generate(24, (_) => _random.nextInt(256));
-      final nonce16B64 = base64Url
-          .encode(nonce24.sublist(0, 16))
-          .replaceAll('=', '');
-      final pushSubkey =
-          await _syncService!.getSubkey(nonce16B64: nonce16B64);
-      if (pushSubkey == null) {
-        _isSyncing = false;
-        _status = '获取推送密钥失败（桌面端需解锁）';
-        notifyListeners();
-        return '无法为推送派生密钥，请确认桌面端保险库已解锁';
-      }
-
+      final target = _activeVaultName.isEmpty ? null : _activeVaultName;
+      final info = await _syncService!.getVaultInfo(vault: target);
+      if (info != null) _remoteInfo = info;
+      final remoteRev = info?.revision ?? 0;
+      final nextRev = max(localRevision, remoteRev) + 1;
       final updatedVault = await CryptoService.encryptVault(
-        data: _vaultData ?? VaultData(),
-        subkeyB64: pushSubkey,
+        data: _vaultData!,
+        masterKey: _masterKey!,
         header: _localVault!.header,
-        nonce24: nonce24,
+        newRevision: nextRev,
       );
 
       final blob = utf8.encode(jsonEncode(updatedVault.toJson()));
-      final result = await _syncService!.pushVault(blob);
+      final result = await _syncService!.pushVault(blob, vault: target);
 
       _isSyncing = false;
       if (result.success) {
         _dirty = false;
-        _subkeyB64 = pushSubkey; // 与新 nonce 配对的子密钥
-        await _saveVault(updatedVault);
-        _remoteInfo = await _syncService!.getVaultInfo();
+        _pendingCount = 0;
+        await _saveVault(updatedVault, name: _activeVaultName);
+        _remoteInfo = await _syncService!.getVaultInfo(vault: target);
+        _lastSyncAt = DateTime.now();
+        _logSync('推送', updatedVault.header.revision);
         _status = '已推送（revision ${updatedVault.header.revision}）';
         notifyListeners();
         return null;
@@ -356,6 +616,7 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
       _vaultData!.entries.add(entry);
     }
     _dirty = true;
+    _pendingCount++;
     _applyFilter();
     notifyListeners();
   }
@@ -364,6 +625,7 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_vaultData == null) return;
     _vaultData!.entries.removeWhere((e) => e.id == id);
     _dirty = true;
+    _pendingCount++;
     _applyFilter();
     notifyListeners();
   }
@@ -377,6 +639,7 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     _vaultData!.entries[idx] =
         _vaultData!.entries[idx].copyWith(deleted: true, updatedAt: now);
     _dirty = true;
+    _pendingCount++;
     _applyFilter();
     notifyListeners();
   }
@@ -390,6 +653,7 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     _vaultData!.entries[idx] =
         _vaultData!.entries[idx].copyWith(deleted: false, updatedAt: now);
     _dirty = true;
+    _pendingCount++;
     _applyFilter();
     notifyListeners();
   }
@@ -433,14 +697,49 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     _syncService?.dispose();
     _syncService = null;
     _localVault = null;
+    _localVaults.clear();
+    _activeVaultName = '';
+    _remoteVaults = [];
+    _remoteActive = '';
     _remoteInfo = null;
     _vaultData = null;
-    _subkeyB64 = null;
+    _masterKey = null;
     _filteredEntries = [];
+    _syncLog.clear();
+    _pendingCount = 0;
+    _lastSyncAt = null;
+    _lastCheckAt = null;
     _status = '未连接';
+    await BiometricService.clearAll();
+    _biometricEnrolled = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('sync_config');
     await prefs.remove('local_vault');
+    await prefs.remove('local_vaults');
+    await prefs.remove('active_vault');
     notifyListeners();
   }
+}
+
+
+/// 一条同步操作记录（拉取 / 推送）
+class SyncLogEntry {
+  final String kind;
+  final int revision;
+  final DateTime at;
+
+  SyncLogEntry({required this.kind, required this.revision, required this.at});
+}
+
+
+/// 是否换了服务器实例。
+///
+/// 优先看服务器名称：两边都有名称且一致 → 同一服务器（即使 IP / 端口 / 配对密钥
+/// 变了，如桌面端重启、DHCP 换地址），保留本地库，拉取时按合并规则处理；
+/// 名称不同或缺失时才退回比较配对密钥 / 设备 ID。
+bool serverIdentityChanged(SyncConfig old, SyncConfig next) {
+  if (old.name.isNotEmpty && next.name.isNotEmpty) {
+    return old.name != next.name;
+  }
+  return old.pairingKey != next.pairingKey || old.serverDeviceId != next.serverDeviceId;
 }

@@ -126,3 +126,5 @@ dev-docs/
 out/
 .v2c/
 .local
+.pencil-tmp/
+.tmp-shot/

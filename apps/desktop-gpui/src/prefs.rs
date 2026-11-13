@@ -122,6 +122,9 @@ pub struct Prefs {
     pub wallpaper: WallpaperPrefs,
     #[serde(default)]
     pub motion: MotionPrefs,
+    /// 同步服务使用的网卡 IP（None = 自动选择局域网地址）
+    #[serde(default)]
+    pub sync_nic: Option<String>,
 }
 
 fn default_preset() -> String {
@@ -141,6 +144,7 @@ impl Default for Prefs {
             theme_preset: default_preset(),
             wallpaper: WallpaperPrefs::default(),
             motion: MotionPrefs::default(),
+            sync_nic: None,
         }
     }
 }

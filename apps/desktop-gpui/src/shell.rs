@@ -474,6 +474,11 @@ impl App {
                 this.save_prefs();
                 this.retheme(cx);
             }
+            crate::screens::settings::SettingsEvent::SyncNic => {
+                let sp = screen.read(cx).prefs();
+                this.prefs.sync_nic = sp.sync_nic.clone();
+                this.save_prefs();
+            }
             crate::screens::settings::SettingsEvent::App(e) => this.on_event(e, window, cx),
         }));
         self.settings = Some(s.clone());

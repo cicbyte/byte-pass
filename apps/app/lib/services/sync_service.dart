@@ -5,7 +5,8 @@ library sync_service;
 /// 协议：
 /// - 配对：QR 码获取 host/port/pairing_key，POST /sync/register
 /// - 认证：HMAC-SHA256(pairing_key, "{method}|{path}|{timestamp}|{body_hash}")
-/// - 数据：GET /sync/vault/pull / PUT /sync/vault/push
+/// - 列表：GET /sync/vaults
+/// - 数据：GET /sync/vault/info|pull、PUT /sync/vault/push（?vault=名称指定库）
 
 import 'dart:convert';
 import 'package:crypto/crypto.dart' as crypto;
@@ -17,6 +18,8 @@ class SyncConfig {
   final String pairingKey; // base64url
   final String serverDeviceId;
   final String mobileDeviceId;
+  /// 服务器稳定名称（同一桌面端换 IP / 重启后仍一致；用于识别同一保险库）
+  final String name;
 
   SyncConfig({
     required this.host,
@@ -24,6 +27,7 @@ class SyncConfig {
     required this.pairingKey,
     required this.serverDeviceId,
     required this.mobileDeviceId,
+    this.name = '',
   });
 
   String get baseUrl => 'http://$host:$port';
@@ -34,6 +38,7 @@ class SyncConfig {
         'pairing_key': pairingKey,
         'server_device_id': serverDeviceId,
         'mobile_device_id': mobileDeviceId,
+        'name': name,
       };
 
   factory SyncConfig.fromJson(Map<String, dynamic> json) {
@@ -43,11 +48,12 @@ class SyncConfig {
       pairingKey: json['pairing_key'] as String,
       serverDeviceId: json['server_device_id'] as String,
       mobileDeviceId: json['mobile_device_id'] as String,
+      name: json['name'] as String? ?? '',
     );
   }
 
   /// 解析 QR 码配对 URI（字段不完整或密钥不合法时返回 null）
-  /// 格式: bp-sync://pair?host=192.168.1.100&port=8765&key=BASE64&device=UUID
+  /// 格式: bp-sync://pair?host=192.168.1.100&port=8765?key=BASE64&device=UUID
   static SyncConfig? fromQrData(String uri, String mobileDeviceId) {
     const prefix = 'bp-sync://pair?';
     final trimmed = uri.trim();
@@ -74,6 +80,7 @@ class SyncConfig {
       pairingKey: key,
       serverDeviceId: device,
       mobileDeviceId: mobileDeviceId,
+      name: params['name'] ?? '',
     );
   }
 }
@@ -93,6 +100,20 @@ class VaultInfo {
     required this.size,
     required this.vaultName,
   });
+}
+
+/// 桌面端保险库列表项
+class RemoteVault {
+  final String name;
+  final String hint;
+  const RemoteVault({required this.name, this.hint = ''});
+}
+
+/// 桌面端保险库列表 + 当前打开的库
+class RemoteVaults {
+  final List<RemoteVault> vaults;
+  final String active;
+  const RemoteVaults({required this.vaults, this.active = ''});
 }
 
 class SyncResult {
@@ -132,6 +153,12 @@ class SyncService {
       'X-Timestamp': timestamp,
       'X-Auth': auth,
     };
+  }
+
+  /// 带 ?vault= 的路径；签名与请求共用同一字符串，避免编码不一致
+  String _vaultPath(String base, String? vault) {
+    if (vault == null || vault.isEmpty) return base;
+    return '$base?vault=${Uri.encodeQueryComponent(vault)}';
   }
 
   // ===== API =====
@@ -185,13 +212,38 @@ class SyncService {
     }
   }
 
-  /// 获取 vault 元信息
-  Future<VaultInfo?> getVaultInfo() async {
+  /// 桌面端保险库列表（全部库 + 当前打开）
+  Future<RemoteVaults?> getVaults() async {
     try {
-      final headers = _authHeaders('GET', '/sync/vault/info');
+      const path = '/sync/vaults';
+      final headers = _authHeaders('GET', path);
+      final res = await _client
+          .get(Uri.parse('${config.baseUrl}$path'), headers: headers)
+          .timeout(const Duration(seconds: 10));
+      if (res.statusCode != 200) return null;
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final list = (data['vaults'] as List? ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map((e) => RemoteVault(
+                name: e['name'] as String? ?? '',
+                hint: e['hint'] as String? ?? '',
+              ))
+          .where((v) => v.name.isNotEmpty)
+          .toList();
+      return RemoteVaults(vaults: list, active: data['active'] as String? ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 获取 vault 元信息（vault 为空时取桌面端当前打开的库）
+  Future<VaultInfo?> getVaultInfo({String? vault}) async {
+    try {
+      final path = _vaultPath('/sync/vault/info', vault);
+      final headers = _authHeaders('GET', path);
       final res = await _client
           .get(
-            Uri.parse('${config.baseUrl}/sync/vault/info'),
+            Uri.parse('${config.baseUrl}$path'),
             headers: headers,
           )
           .timeout(const Duration(seconds: 10));
@@ -210,36 +262,14 @@ class SyncService {
     }
   }
 
-  /// 获取派生密钥（桌面端 master key，认证通道内传输）
-  ///
-  /// [nonce16B64]：推送时传新 nonce 的前 16 字节（URL-safe base64 无填充），
-  /// 桌面端为该 nonce 派生子密钥——避免同 key 同 nonce 重用；不传则用当前 vault nonce。
-  Future<String?> getSubkey({String? nonce16B64}) async {
-    try {
-      final url = nonce16B64 == null
-          ? '${config.baseUrl}/sync/vault/key'
-          : '${config.baseUrl}/sync/vault/key?nonce=$nonce16B64';
-      // 签名路径不带 query（桌面端路由按 ? 前路径验签）
-      final headers = _authHeaders('GET', '/sync/vault/key');
-      final res = await _client.get(Uri.parse(url), headers: headers)
-          .timeout(const Duration(seconds: 10));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body) as Map<String, dynamic>;
-        return data['subkey'] as String?;
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// 拉取加密 vault（原始 .bps 文件字节）
-  Future<SyncResult> pullVault() async {
+  Future<SyncResult> pullVault({String? vault}) async {
     try {
-      final headers = _authHeaders('GET', '/sync/vault/pull');
+      final path = _vaultPath('/sync/vault/pull', vault);
+      final headers = _authHeaders('GET', path);
       final res = await _client
           .get(
-            Uri.parse('${config.baseUrl}/sync/vault/pull'),
+            Uri.parse('${config.baseUrl}$path'),
             headers: headers,
           )
           .timeout(const Duration(seconds: 30));
@@ -255,13 +285,14 @@ class SyncService {
   }
 
   /// 推送加密 vault
-  Future<SyncResult> pushVault(List<int> vaultBlob) async {
+  Future<SyncResult> pushVault(List<int> vaultBlob, {String? vault}) async {
     try {
-      final headers = _authHeaders('PUT', '/sync/vault/push', body: vaultBlob);
+      final path = _vaultPath('/sync/vault/push', vault);
+      final headers = _authHeaders('PUT', path, body: vaultBlob);
       headers['Content-Type'] = 'application/octet-stream';
       final res = await _client
           .put(
-            Uri.parse('${config.baseUrl}/sync/vault/push'),
+            Uri.parse('${config.baseUrl}$path'),
             headers: headers,
             body: vaultBlob,
           )

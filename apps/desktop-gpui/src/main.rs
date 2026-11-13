@@ -10,6 +10,7 @@ mod biometric;
 mod clipboard;
 mod docs_server;
 mod events;
+mod firewall;
 mod motion;
 mod prefs;
 mod quick;

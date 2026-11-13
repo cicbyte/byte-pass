@@ -10,9 +10,10 @@
 //! 端点：
 //! - GET  /sync/info           无需认证，返回服务标识
 //! - POST /sync/register       配对注册（X-Pairing-Key）
-//! - GET  /sync/vault/info     认证后返回 revision/hash/size
-//! - GET  /sync/vault/pull     认证后返回加密 vault 字节流
-//! - PUT  /sync/vault/push     认证后接收加密 vault（revision 防回滚）
+//! - GET  /sync/vaults         认证后列出桌面端全部保险库
+//! - GET  /sync/vault/info     认证后返回 revision/hash/size（?vault= 指定库）
+//! - GET  /sync/vault/pull     认证后返回加密 vault 字节流（?vault= 指定库）
+//! - PUT  /sync/vault/push     认证后接收加密 vault（revision 防回滚，?vault= 指定库）
 
 use byte_pass_core::vault;
 use hmac::{Hmac, Mac};
@@ -28,6 +29,8 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// 同步服务器状态
 pub struct SyncServer {
+    /// 同步服务名称（同一桌面端跨重启稳定，用于移动端识别同一保险库）
+    pub name: String,
     /// 配对密钥（QR 码展示，32 字节）
     pub pairing_key: Vec<u8>,
     /// 服务器设备 ID
@@ -51,10 +54,15 @@ pub struct PairedDevice {
 
 impl SyncServer {
     pub fn new() -> Self {
+        Self::new_with_name(String::new())
+    }
+
+    pub fn new_with_name(name: String) -> Self {
         use rand::RngCore;
         let mut key = vec![0u8; 32];
         rand::rngs::OsRng.fill_bytes(&mut key);
         Self {
+            name,
             pairing_key: key,
             device_id: uuid::Uuid::new_v4().to_string(),
             running: AtomicBool::new(false),
@@ -64,14 +72,21 @@ impl SyncServer {
         }
     }
 
-    /// 生成 QR 码内容（配对 URI）
+    /// 生成 QR 码内容（配对 URI）；带稳定名称，IP / 配对密钥变化后仍可识别同一服务器
     pub fn pairing_qr_data(&self, host: &str, port: u16) -> String {
         use base64::Engine;
         let key_b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&self.pairing_key);
-        format!(
-            "bp-sync://pair?host={}&port={}&key={}&device={}",
-            host, port, key_b64, self.device_id
-        )
+        if self.name.is_empty() {
+            format!(
+                "bp-sync://pair?host={}&port={}&key={}&device={}",
+                host, port, key_b64, self.device_id
+            )
+        } else {
+            format!(
+                "bp-sync://pair?host={}&port={}&key={}&device={}&name={}",
+                host, port, key_b64, self.device_id, percent_encode(&self.name)
+            )
+        }
     }
 
     /// HMAC 验证：HMAC(pairing_key, "{method}|{path}|{timestamp}|{body_hash}")
@@ -181,6 +196,7 @@ fn route_request(
                 .unwrap_or_default();
             let body = json!({
                 "device_id": server.device_id,
+                "server_name": server.name,
                 "app": "byte-pass",
                 "version": 1,
                 "vault_name": vault_name,
@@ -194,11 +210,8 @@ fn route_request(
             let mut body = String::new();
             let _ = request.as_reader().take(65536).read_to_string(&mut body);
 
-            // 验证配对密钥
-            let pairing_key = request.headers()
-                .iter()
-                .find(|h| h.field.as_str() == "X-Pairing-Key")
-                .map(|h| h.value.as_str().to_string());
+            // 验证配对密钥（头名大小写不敏感：Dart http 包在 Android 上会发小写）
+            let pairing_key = header_ci(request.headers(), "X-Pairing-Key");
 
             let pairing_key = match pairing_key {
                 Some(k) => k,
@@ -239,29 +252,50 @@ fn route_request(
             }))
         }
 
-        ("GET", "/sync/vault/info") => {
-            if !authenticate(server, method, path, &mut request) {
+        ("GET", "/sync/vaults") => {
+            if !authenticate(server, method, full_url, &mut request) {
                 return respond_json(request, 401, &json!({"error": "认证失败"}));
             }
 
-            let state = app;
-            let vault_state = match state.vault.lock() {
-                Ok(v) => v,
+            let active = match app.vault.lock() {
+                Ok(v) => {
+                    if v.is_locked {
+                        return respond_json(request, 423, &json!({"error": "保险库已锁定，请先在桌面端解锁"}));
+                    }
+                    v.vault_name.clone()
+                }
                 Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
             };
 
-            if vault_state.is_locked {
-                return respond_json(request, 423, &json!({"error": "保险库已锁定，请先在桌面端解锁"}));
+            let vaults: Vec<serde_json::Value> = vault::list_vaults()
+                .into_iter()
+                .map(|v| json!({"name": v.name, "hint": v.hint, "created_at": v.created_at}))
+                .collect();
+            respond_json(request, 200, &json!({"vaults": vaults, "active": active}))
+        }
+
+        ("GET", "/sync/vault/info") => {
+            if !authenticate(server, method, full_url, &mut request) {
+                return respond_json(request, 401, &json!({"error": "认证失败"}));
             }
 
-            // 从文件读取当前 revision
-            let vault_name = vault_state.vault_name.clone();
-            let entries = vault::list_vaults()
-                .into_iter()
-                .find(|v| v.name == vault_name);
-            drop(vault_state);
+            let active = match app.vault.lock() {
+                Ok(v) => {
+                    if v.is_locked {
+                        return respond_json(request, 423, &json!({"error": "保险库已锁定，请先在桌面端解锁"}));
+                    }
+                    v.vault_name.clone()
+                }
+                Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
+            };
+            let vault_name = query_param(full_url, "vault")
+                .filter(|s| !s.is_empty())
+                .unwrap_or(active);
 
-            let entry = match entries {
+            let entry = match vault::list_vaults()
+                .into_iter()
+                .find(|v| v.name == vault_name)
+            {
                 Some(e) => e,
                 None => return respond_json(request, 404, &json!({"error": "保险库不存在"})),
             };
@@ -282,110 +316,28 @@ fn route_request(
             }
         }
 
-        ("GET", "/sync/vault/key") => {
-            if !authenticate(server, method, path, &mut request) {
-                return respond_json(request, 401, &json!({"error": "认证失败"}));
-            }
-
-            // 可选 ?nonce=<base64(16B)>：为移动端自生成的新 nonce 派生子密钥
-            // （推送时换新 nonce，避免同 key 同 nonce 重用；不传则用当前 vault nonce）
-            let query_nonce: Option<Vec<u8>> = {
-                use base64::Engine;
-                let q = request.url().replace("/sync/vault/key", "");
-                let q = q.strip_prefix('?').unwrap_or("");
-                q.split('&')
-                    .find_map(|kv| kv.strip_prefix("nonce="))
-                    .and_then(|v| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(v).ok())
-                    .filter(|v| v.len() == 16)
-            };
-
-            let state = app;
-            let key = {
-                let v = match state.vault.lock() {
-                    Ok(v) => v,
-                    Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
-                };
-                if v.is_locked {
-                    return respond_json(request, 423, &json!({"error": "保险库已锁定，请先在桌面端解锁"}));
-                }
-                v.master_key.as_ref().map(|k| k.to_vec())
-            };
-
-            match key {
-                Some(k) => {
-                    use base64::Engine;
-                    let engine = base64::engine::general_purpose::STANDARD;
-
-                    // 获取 vault nonce 用于派生子密钥（移动端带 ?nonce= 时用其自生成的新 nonce）
-                    let nonce16: Vec<u8> = match query_nonce {
-                        Some(n) => n,
-                        None => {
-                            let state2 = app;
-                            let vault_name = state2.vault.lock().ok()
-                                .filter(|v| !v.is_locked)
-                                .map(|v| v.vault_name.clone())
-                                .unwrap_or_default();
-                            drop(state2);
-
-                            vault::list_vaults()
-                                .into_iter()
-                                .find(|v| v.name == vault_name)
-                                .and_then(|e| vault::load_vault(&e.file).ok())
-                                .map(|vf| vf.header.nonce[..16.min(vf.header.nonce.len())].to_vec())
-                                .unwrap_or_default()
-                        }
-                    };
-
-                    // HChaCha20 派生子密钥（Rust 端算好，移动端直接用标准 ChaCha20-Poly1305）
-                    let subkey: Vec<u8> = if nonce16.len() == 16 {
-                        use chacha20::hchacha;
-                        {
-                        {
-                        use generic_array::typenum::{U16, U32};
-                        let key_ga: &generic_array::GenericArray<u8, U32> = generic_array::GenericArray::from_slice(&k);
-                        let nonce_ga: &generic_array::GenericArray<u8, U16> = generic_array::GenericArray::from_slice(&nonce16);
-                        {
-                            let r = hchacha::<generic_array::typenum::U32>(key_ga, nonce_ga);
-                            r.to_vec()
-                        }
-                    }
-                    }
-                    } else {
-                        Vec::new()
-                    };
-
-                    respond_json(request, 200, &json!({
-                        // 32 字节 HChaCha20 子密钥：移动端用它 + 12 字节 nonce 做 ChaCha20-Poly1305
-                        "subkey": engine.encode(&subkey),
-                    }))
-                }
-                None => respond_json(request, 423, &json!({"error": "主密钥不可用"})),
-            }
-        }
-
         ("GET", "/sync/vault/pull") => {
-            if !authenticate(server, method, path, &mut request) {
+            if !authenticate(server, method, full_url, &mut request) {
                 return respond_json(request, 401, &json!({"error": "认证失败"}));
             }
 
-            let state = app;
-            let vault_state = match state.vault.lock() {
-                Ok(v) => v,
+            let active = match app.vault.lock() {
+                Ok(v) => {
+                    if v.is_locked {
+                        return respond_json(request, 423, &json!({"error": "保险库已锁定"}));
+                    }
+                    v.vault_name.clone()
+                }
                 Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
             };
+            let vault_name = query_param(full_url, "vault")
+                .filter(|s| !s.is_empty())
+                .unwrap_or(active);
 
-            if vault_state.is_locked {
-                return respond_json(request, 423, &json!({"error": "保险库已锁定"}));
-            }
-
-            let vault_name = vault_state.vault_name.clone();
-            drop(vault_state);
-
-            let entries = vault::list_vaults()
+            let entry = match vault::list_vaults()
                 .into_iter()
-                .find(|v| v.name == vault_name);
-
-            let entry = match entries {
+                .find(|v| v.name == vault_name)
+            {
                 Some(e) => e,
                 None => return respond_json(request, 404, &json!({"error": "保险库不存在"})),
             };
@@ -412,22 +364,23 @@ fn route_request(
             let mut body = Vec::new();
             let _ = request.as_reader().take(50 * 1024 * 1024).read_to_end(&mut body);
 
-            if !authenticate_with_body(server, method, path, &body, &mut request) {
+            if !authenticate_with_body(server, method, full_url, &body, &mut request) {
                 return respond_json(request, 401, &json!({"error": "认证失败"}));
             }
 
             let state = app;
-            let vault_state = match state.vault.lock() {
-                Ok(v) => v,
+            let active = match app.vault.lock() {
+                Ok(v) => {
+                    if v.is_locked {
+                        return respond_json(request, 423, &json!({"error": "保险库已锁定"}));
+                    }
+                    v.vault_name.clone()
+                }
                 Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
             };
-
-            if vault_state.is_locked {
-                return respond_json(request, 423, &json!({"error": "保险库已锁定"}));
-            }
-
-            let vault_name = vault_state.vault_name.clone();
-            drop(vault_state);
+            let vault_name = query_param(full_url, "vault")
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| active.clone());
 
             // 解析上传的 VaultFile
             let uploaded: byte_pass_core::model::VaultFile = match serde_json::from_slice(&body) {
@@ -462,6 +415,18 @@ fn route_request(
                     };
                     if let Err(e) = std::fs::write(&path, json) {
                         return respond_json(request, 500, &json!({"error": e.to_string()}));
+                    }
+
+                    if vault_name != active {
+                        // 推送的是非桌面端当前打开的库：只落盘，不替换内存里的当前库
+                        eprintln!(
+                            "[byte-pass] 同步推送成功（非当前库 {}）: revision {}",
+                            vault_name, uploaded.header.revision
+                        );
+                        return respond_json(request, 200, &json!({
+                            "ok": true,
+                            "revision": uploaded.header.revision,
+                        }));
                     }
 
                     // 重新加载到内存
@@ -560,6 +525,48 @@ fn authenticate_with_body(server: &Arc<SyncServer>, method: &str, path: &str, bo
     server.verify_hmac(method, path, &timestamp, &body_hash_b64, &auth)
 }
 
+/// 解析 URL 查询参数（支持百分号编码与 `+` 空格）
+fn query_param(url: &str, key: &str) -> Option<String> {
+    let (_, query) = url.split_once('?')?;
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if k == key {
+            return Some(percent_decode(v));
+        }
+    }
+    None
+}
+
+fn percent_decode(s: &str) -> String {
+    fn hex(b: u8) -> Option<u8> {
+        match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        }
+    }
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        if bytes[i] == b'+' {
+            out.push(b' ');
+        } else {
+            out.push(bytes[i]);
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn header_val(request: &tiny_http::Request, name: &str) -> String {
     request.headers()
         .iter()
@@ -579,10 +586,100 @@ fn respond_json(request: tiny_http::Request, status: u16, body: &serde_json::Val
     Ok(())
 }
 
+/// 精简 URL 百分号编码（非保留字符原样保留，其余按 UTF-8 字节编码）
+fn percent_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        let c = *b;
+        if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'~') {
+            out.push(c as char);
+        } else {
+            out.push_str(&format!("%{:02X}", c));
+        }
+    }
+    out
+}
+
+/// 本机可用的 IPv4 网卡列表：`(ip, 展示名)`，展示名形如「WLAN · 192.168.31.92」
+pub fn list_lan_interfaces() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Ok(ifas) = local_ip_address::list_afinet_netifas() {
+        for (name, ip) in ifas {
+            if let IpAddr::V4(v4) = ip {
+                if !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() {
+                    let ip_s = ip.to_string();
+                    let label = if name.is_empty() {
+                        ip_s.clone()
+                    } else {
+                        format!("{name} · {ip_s}")
+                    };
+                    out.push((ip_s, label));
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
+/// 解析同步展示/配对用的主机 IP：优先用户选择的网卡，不存在则回退自动选择
+pub fn resolve_host_ip(preferred: Option<&str>) -> String {
+    if let Some(sel) = preferred.map(str::trim).filter(|s| !s.is_empty()) {
+        if sel.parse::<std::net::Ipv4Addr>().is_ok() {
+            return sel.to_string();
+        }
+    }
+    get_local_ip()
+        .map(|ip| ip.to_string())
+        .unwrap_or_else(|| "127.0.0.1".into())
+}
+
+
+/// 大小写不敏感地查找请求头（HTTP 头名本身不区分大小写；
+/// Dart http 包在 Android 上会发出小写的 x-pairing-key）
+fn header_ci(headers: &[tiny_http::Header], name: &str) -> Option<String> {
+    headers
+        .iter()
+        .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
+        .map(|h| h.value.as_str().to_string())
+}
+
 /// 获取本机局域网 IP
+///
+/// 多网卡（VPN / WSL / Docker / 虚拟适配器）时不能依赖默认路由（可能指向 VPN 172.x），
+/// 枚举全部 IPv4 并按家用局域网优先级挑一个：192.168.x.x > 10.x.x.x > 其它私网 > 任意非回环。
 pub fn get_local_ip() -> Option<IpAddr> {
-    use local_ip_address::local_ip;
-    local_ip().ok()
+    let mut candidates: Vec<IpAddr> = Vec::new();
+    if let Ok(ifas) = local_ip_address::list_afinet_netifas() {
+        for (_, ip) in ifas {
+            if let IpAddr::V4(v4) = ip {
+                if !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() {
+                    candidates.push(ip);
+                }
+            }
+        }
+    }
+    if candidates.is_empty() {
+        if let Ok(ip) = local_ip_address::local_ip() {
+            candidates.push(ip);
+        }
+    }
+    candidates.into_iter().max_by_key(|ip| match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            if o[0] == 192 && o[1] == 168 {
+                4
+            } else if o[0] == 10 {
+                3
+            } else if o[0] == 172 && (16..=31).contains(&o[1]) {
+                2 // 常见 VPN / WSL / Docker 网段，优先级最低
+            } else {
+                1
+            }
+        }
+        IpAddr::V6(_) => 0,
+    })
 }
 
 #[cfg(test)]
@@ -597,6 +694,15 @@ mod tests {
         assert!(qr.contains("host=192.168.1.5"));
         assert!(qr.contains("port=8765"));
         assert!(qr.contains("key="));
+        assert!(!qr.contains("&name="), "空名称不带 name 参数");
+    }
+
+    #[test]
+    fn pairing_qr_carries_percent_encoded_server_name() {
+        let s = SyncServer::new_with_name("个人保险库".into());
+        let qr = s.pairing_qr_data("192.168.1.5", 8765);
+        assert!(qr.contains("&name=%E4%B8%AA%E4%BA%BA%E4%BF%9D%E9%99%A9%E5%BA%93"), "{qr}");
+        assert_eq!(percent_encode("CICBYTE-PC"), "CICBYTE-PC");
     }
 
     #[test]
@@ -612,6 +718,31 @@ mod tests {
         let auth = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes());
         assert!(s.verify_hmac("GET", "/sync/vault/info", &ts, &body_hash, &auth));
         assert!(!s.verify_hmac("GET", "/sync/vault/pull", &ts, &body_hash, &auth));
+    }
+
+
+    #[test]
+    fn header_lookup_is_case_insensitive() {
+        let lower = tiny_http::Header::from_bytes(&b"x-pairing-key"[..], &b"abc"[..]).unwrap();
+        let upper = tiny_http::Header::from_bytes(&b"X-Pairing-Key"[..], &b"def"[..]).unwrap();
+        assert_eq!(header_ci(std::slice::from_ref(&lower), "X-Pairing-Key").as_deref(), Some("abc"));
+        assert_eq!(header_ci(std::slice::from_ref(&upper), "X-Pairing-Key").as_deref(), Some("def"));
+        assert_eq!(header_ci(&[], "X-Pairing-Key"), None);
+    }
+
+
+    #[test]
+    fn query_param_decodes_vault_names() {
+        assert_eq!(
+            query_param("/sync/vault/info?vault=uittest", "vault").as_deref(),
+            Some("uittest")
+        );
+        assert_eq!(
+            query_param("/sync/vault/info?vault=%E4%B8%AA%E4%BA%BA+%E5%BA%93", "vault").as_deref(),
+            Some("个人 库")
+        );
+        assert_eq!(query_param("/sync/vault/info", "vault"), None);
+        assert_eq!(query_param("/sync/vault/info?x=1&vault=work", "vault").as_deref(), Some("work"));
     }
 
     #[test]

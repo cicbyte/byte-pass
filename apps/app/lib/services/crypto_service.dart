@@ -1,67 +1,65 @@
-library crypto_service;
-
-/// vault 解密/加密（简化版：桌面端返回 HChaCha20 子密钥，
-/// 移动端用标准 ChaCha20-Poly1305 + 12 字节 nonce）
+/// vault 加解密：主密码 Argon2id 派生 + XChaCha20-Poly1305
+///
+/// 与 crates/core（Rust）完全一致：KDF 参数取 vault 头部 kdf（salt / mem_cost /
+/// time_cost / parallelism），密文格式 = ciphertext || 16 字节 Poly1305 MAC，
+/// nonce 为 24 字节 XChaCha20 nonce。主密钥只保存在内存，锁定即清除。
+library;
 
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:cryptography/cryptography.dart';
 import '../models/vault_models.dart';
 
 class CryptoService {
-  /// 标准 ChaCha20-Poly1305 AEAD
-  static final _aead = Chacha20.poly1305Aead();
+  static final _aead = Xchacha20.poly1305Aead();
+  static final _random = Random.secure();
 
-  /// 解密 vault：用桌面端提供的 HChaCha20 子密钥
-  static Future<VaultData> decryptVault({
-    required VaultFile vault,
-    required String subkeyB64,
-  }) async {
-    final subkey = base64.decode(subkeyB64);
-    final nonce24 = vault.header.nonce;
-
-    // 12 字节 nonce：4 零 + nonce[16:24]
-    final nonce12 = List<int>.filled(12, 0);
-    nonce12.setRange(4, 12, nonce24.sublist(16, 24));
-
-    // 分离密文和 MAC
-    final ct = vault.ciphertext;
-    final mac = ct.sublist(ct.length - 16);
-    final encrypted = ct.sublist(0, ct.length - 16);
-
-    final secretBox = SecretBox(encrypted, nonce: nonce12, mac: Mac(mac));
-    final clearText = await _aead.decrypt(
-      secretBox,
-      secretKey: SecretKey(subkey),
+  /// 用主密码按 vault 头部 KDF 参数派生 32 字节主密钥
+  static Future<Uint8List> deriveMasterKey(String password, KdfParams kdf) async {
+    final algo = Argon2id(
+      parallelism: kdf.parallelism,
+      memory: kdf.memCost,
+      iterations: kdf.timeCost,
+      hashLength: 32,
     );
-
-    final json = utf8.decode(clearText);
-    return VaultData.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    final key = await algo.deriveKey(
+      secretKey: SecretKey(utf8.encode(password)),
+      nonce: kdf.salt,
+    );
+    return Uint8List.fromList(await key.extractBytes());
   }
 
-  /// 加密 VaultData 为 VaultFile
-  ///
-  /// [nonce24]：每次推送必须传全新随机 24 字节 nonce（并配对 getSubkey(nonce16)
-  /// 派生的子密钥），杜绝同 key 同 nonce 重用；缺省沿用 header.nonce 仅为兼容。
+  /// 解密 vault（用已派生的主密钥，24 字节 nonce）
+  static Future<VaultData> decryptVault({
+    required VaultFile vault,
+    required Uint8List masterKey,
+  }) async {
+    final ct = vault.ciphertext;
+    if (ct.length < 16) throw const FormatException('密文长度不足');
+    final encrypted = ct.sublist(0, ct.length - 16);
+    final mac = Mac(ct.sublist(ct.length - 16));
+    final box = SecretBox(encrypted, nonce: vault.header.nonce, mac: mac);
+    final clear = await _aead.decrypt(box, secretKey: SecretKey(masterKey));
+    return VaultData.fromJson(jsonDecode(utf8.decode(clear)) as Map<String, dynamic>);
+  }
+
+  /// 用主密钥加密 VaultData 为 VaultFile（每次生成全新 24 字节随机 nonce）
   static Future<VaultFile> encryptVault({
     required VaultData data,
-    required String subkeyB64,
+    required Uint8List masterKey,
     required VaultHeader header,
     int? newRevision,
     List<int>? nonce24,
   }) async {
-    final subkey = base64.decode(subkeyB64);
+    final nonce = nonce24 ?? List<int>.generate(24, (_) => _random.nextInt(256));
     final plaintext = utf8.encode(jsonEncode(data.toJson()));
-    final nonce = nonce24 ?? header.nonce;
-
-    final nonce12 = List<int>.filled(12, 0);
-    nonce12.setRange(4, 12, nonce.sublist(16, 24));
-
-    final secretBox = await _aead.encrypt(
+    final box = await _aead.encrypt(
       plaintext,
-      nonce: nonce12,
-      secretKey: SecretKey(subkey),
+      secretKey: SecretKey(masterKey),
+      nonce: nonce,
     );
-
     return VaultFile(
       header: VaultHeader(
         version: header.version,
@@ -72,7 +70,7 @@ class CryptoService {
         nonce: List<int>.from(nonce),
         hint: header.hint,
       ),
-      ciphertext: [...secretBox.cipherText, ...secretBox.mac.bytes],
+      ciphertext: [...box.cipherText, ...box.mac.bytes],
     );
   }
 }

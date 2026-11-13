@@ -1,93 +1,98 @@
+/// 移动端视觉令牌：参考「灵光」的浅色柔和风格
+///
+/// 暖白底、白色大圆角软卡片（极淡描边）、深墨文字、淡青蓝点缀；
+/// 主按钮为深色胶囊。所有取色集中于此。
 library;
 
 import 'package:flutter/material.dart';
 
-/// 保险库视觉令牌（移动端）
-///
-/// 冷白底 + 品牌蓝主导 + 六色分类块；深色按「底压深、面板抬升、
-/// 文字近白不发灰」派生。全部取色集中在此，屏幕层不再散落硬编码。
 @immutable
 class BpColors extends ThemeExtension<BpColors> {
   const BpColors({
     required this.brand,
+    required this.brandSoft,
     required this.ink,
     required this.sub,
+    required this.sub2,
     required this.line,
+    required this.lineStrong,
     required this.bg,
     required this.card,
+    required this.card2,
+    required this.card3,
     required this.danger,
+    required this.dangerSoft,
     required this.star,
-    required this.tilePalette,
+    required this.amber,
+    required this.amberSoft,
+    required this.ice,
+    required this.iceSoft,
+    required this.button,
+    required this.buttonText,
+    required this.tileBg,
+    required this.tileFg,
   });
 
-  /// 品牌蓝（激活、主按钮、TOTP 码）
+  /// 强调色（淡青蓝）
   final Color brand;
-
-  /// 主文字
+  final Color brandSoft;
   final Color ink;
-
-  /// 次要文字（对比度 ≥4.5:1）
   final Color sub;
-
-  /// 分隔线 / 描边
+  final Color sub2;
   final Color line;
-
-  /// 页面底色
+  final Color lineStrong;
   final Color bg;
-
-  /// 卡片面
   final Color card;
-
-  /// 危险操作
+  final Color card2;
+  final Color card3;
   final Color danger;
-
-  /// 收藏星标
+  final Color dangerSoft;
   final Color star;
+  final Color amber;
+  final Color amberSoft;
+  final Color ice;
+  final Color iceSoft;
 
-  /// 分类色块（六色，按标题哈希稳定取用）
-  final List<Color> tilePalette;
+  /// 主按钮底色与文字色（深色胶囊）
+  final Color button;
+  final Color buttonText;
 
-  /// 标题 → 稳定分类色（同一站点永远同色）
-  Color tileFor(String title) =>
-      tilePalette[title.hashCode.abs() % tilePalette.length];
+  /// 站点图标色块（背景/前景，6 组闭环）
+  final List<Color> tileBg;
+  final List<Color> tileFg;
 
+  int _toneIndex(String key) => key.isEmpty ? 0 : key.hashCode.abs() % tileBg.length;
+
+  Color tileBgFor(String key) => tileBg[_toneIndex(key)];
+  Color tileFgFor(String key) => tileFg[_toneIndex(key)];
+
+  /// 灵光浅色主题（深色模式下仍沿用浅色，保证视觉一致）
   static const BpColors light = BpColors(
-    brand: Color(0xFF2E5BFF),
-    ink: Color(0xFF18202E),
-    sub: Color(0xFF6A7383),
-    line: Color(0xFFE2E7F2),
-    bg: Color(0xFFF1F4FB),
+    brand: Color(0xFF3C9E92),
+    brandSoft: Color(0xFFE3F3EF),
+    ink: Color(0xFF1C1F22),
+    sub: Color(0xFF6E757C),
+    sub2: Color(0xFFA3A9AF),
+    line: Color(0xFFEDEEF0),
+    lineStrong: Color(0xFFDDDFE3),
+    bg: Color(0xFFFAFAFA),
     card: Color(0xFFFFFFFF),
-    danger: Color(0xFFD33A3F),
-    star: Color(0xFFE8A93C),
-    tilePalette: [
-      Color(0xFF3D6BE8),
-      Color(0xFF7A4FD6),
-      Color(0xFFF0823C),
-      Color(0xFF2FA360),
-      Color(0xFF1F9E92),
-      Color(0xFFD99A2B),
-    ],
+    card2: Color(0xFFF4F5F6),
+    card3: Color(0xFFE9EBEE),
+    danger: Color(0xFFC25B4E),
+    dangerSoft: Color(0xFFFAE8E5),
+    star: Color(0xFFE0A63C),
+    amber: Color(0xFFB77A1C),
+    amberSoft: Color(0xFFFBF1DC),
+    ice: Color(0xFF4F8FB8),
+    iceSoft: Color(0xFFE4F0F7),
+    button: Color(0xFF1C1F22),
+    buttonText: Color(0xFFFFFFFF),
+    tileBg: [Color(0xFFEAF1F8), Color(0xFFE4F3F0), Color(0xFFF8E9EC), Color(0xFFF8F0E4), Color(0xFFECEEF2), Color(0xFFE7EFF5)],
+    tileFg: [Color(0xFF3B6E9C), Color(0xFF3C9E92), Color(0xFFB05A70), Color(0xFFA87A28), Color(0xFF5A6674), Color(0xFF4A7A9E)],
   );
 
-  static const BpColors dark = BpColors(
-    brand: Color(0xFF7C97FF),
-    ink: Color(0xFFF1F4FA),
-    sub: Color(0xFFA9B2C2),
-    line: Color(0xFF2A3448),
-    bg: Color(0xFF0E1322),
-    card: Color(0xFF1A2233),
-    danger: Color(0xFFF2555A),
-    star: Color(0xFFF0BC5A),
-    tilePalette: [
-      Color(0xFF5C84F0),
-      Color(0xFF9B77E3),
-      Color(0xFFF59A5F),
-      Color(0xFF4FBF7E),
-      Color(0xFF36B3A6),
-      Color(0xFFE5AF4E),
-    ],
-  );
+  static const BpColors dark = light;
 
   static BpColors of(BuildContext context) =>
       Theme.of(context).extension<BpColors>() ?? light;
@@ -95,25 +100,51 @@ class BpColors extends ThemeExtension<BpColors> {
   @override
   BpColors copyWith({
     Color? brand,
+    Color? brandSoft,
     Color? ink,
     Color? sub,
+    Color? sub2,
     Color? line,
+    Color? lineStrong,
     Color? bg,
     Color? card,
+    Color? card2,
+    Color? card3,
     Color? danger,
+    Color? dangerSoft,
     Color? star,
-    List<Color>? tilePalette,
+    Color? amber,
+    Color? amberSoft,
+    Color? ice,
+    Color? iceSoft,
+    Color? button,
+    Color? buttonText,
+    List<Color>? tileBg,
+    List<Color>? tileFg,
   }) {
     return BpColors(
       brand: brand ?? this.brand,
+      brandSoft: brandSoft ?? this.brandSoft,
       ink: ink ?? this.ink,
       sub: sub ?? this.sub,
+      sub2: sub2 ?? this.sub2,
       line: line ?? this.line,
+      lineStrong: lineStrong ?? this.lineStrong,
       bg: bg ?? this.bg,
       card: card ?? this.card,
+      card2: card2 ?? this.card2,
+      card3: card3 ?? this.card3,
       danger: danger ?? this.danger,
+      dangerSoft: dangerSoft ?? this.dangerSoft,
       star: star ?? this.star,
-      tilePalette: tilePalette ?? this.tilePalette,
+      amber: amber ?? this.amber,
+      amberSoft: amberSoft ?? this.amberSoft,
+      ice: ice ?? this.ice,
+      iceSoft: iceSoft ?? this.iceSoft,
+      button: button ?? this.button,
+      buttonText: buttonText ?? this.buttonText,
+      tileBg: tileBg ?? this.tileBg,
+      tileFg: tileFg ?? this.tileFg,
     );
   }
 
@@ -122,133 +153,149 @@ class BpColors extends ThemeExtension<BpColors> {
     if (other is! BpColors) return this;
     return BpColors(
       brand: Color.lerp(brand, other.brand, t)!,
+      brandSoft: Color.lerp(brandSoft, other.brandSoft, t)!,
       ink: Color.lerp(ink, other.ink, t)!,
       sub: Color.lerp(sub, other.sub, t)!,
+      sub2: Color.lerp(sub2, other.sub2, t)!,
       line: Color.lerp(line, other.line, t)!,
+      lineStrong: Color.lerp(lineStrong, other.lineStrong, t)!,
       bg: Color.lerp(bg, other.bg, t)!,
       card: Color.lerp(card, other.card, t)!,
+      card2: Color.lerp(card2, other.card2, t)!,
+      card3: Color.lerp(card3, other.card3, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
+      dangerSoft: Color.lerp(dangerSoft, other.dangerSoft, t)!,
       star: Color.lerp(star, other.star, t)!,
-      tilePalette: [
-        for (var i = 0; i < tilePalette.length; i++)
-          Color.lerp(tilePalette[i], other.tilePalette[i], t)!,
+      amber: Color.lerp(amber, other.amber, t)!,
+      amberSoft: Color.lerp(amberSoft, other.amberSoft, t)!,
+      ice: Color.lerp(ice, other.ice, t)!,
+      iceSoft: Color.lerp(iceSoft, other.iceSoft, t)!,
+      button: Color.lerp(button, other.button, t)!,
+      buttonText: Color.lerp(buttonText, other.buttonText, t)!,
+      tileBg: [
+        for (var i = 0; i < tileBg.length; i++)
+          Color.lerp(tileBg[i], other.tileBg[i], t)!,
+      ],
+      tileFg: [
+        for (var i = 0; i < tileFg.length; i++)
+          Color.lerp(tileFg[i], other.tileFg[i], t)!,
       ],
     );
   }
 }
 
-/// 构建浅色主题
-ThemeData bpLightTheme() {
-  const c = BpColors.light;
-  final scheme = ColorScheme.light(
-    primary: c.brand,
-    onPrimary: Colors.white,
+/// 衬线标题字体（中文用系统 Noto Serif CJK，回退默认）
+const List<String> kSerifFallback = ['NotoSerifCJK-Regular', 'Noto Serif CJK SC', 'Source Han Serif SC'];
+
+ThemeData bpLightTheme() => _base(Brightness.light, BpColors.light);
+
+ThemeData bpDarkTheme() => _base(Brightness.light, BpColors.light);
+
+ThemeData _base(Brightness brightness, BpColors c) {
+  final scheme = ColorScheme(
+    brightness: brightness,
+    primary: c.button,
+    onPrimary: c.buttonText,
     secondary: c.brand,
-    onSecondary: Colors.white,
+    onSecondary: c.buttonText,
+    error: c.danger,
+    onError: c.buttonText,
     surface: c.card,
     onSurface: c.ink,
-    surfaceContainerHighest: c.bg,
+    surfaceContainerHighest: c.card2,
     onSurfaceVariant: c.sub,
-    error: c.danger,
-    onError: Colors.white,
+    outline: c.line,
     outlineVariant: c.line,
+    shadow: Colors.black,
+    scrim: Colors.black,
+    inverseSurface: c.ink,
+    onInverseSurface: c.bg,
+    inversePrimary: c.brandSoft,
   );
-  return _base(scheme, c);
-}
-
-/// 构建深色主题（面板明显抬升、文字近白）
-ThemeData bpDarkTheme() {
-  const c = BpColors.dark;
-  final scheme = ColorScheme.dark(
-    primary: c.brand,
-    onPrimary: const Color(0xFF101728),
-    secondary: c.brand,
-    onSecondary: const Color(0xFF101728),
-    surface: c.card,
-    onSurface: c.ink,
-    surfaceContainerHighest: const Color(0xFF232C40),
-    onSurfaceVariant: c.sub,
-    error: c.danger,
-    onError: const Color(0xFF2A0D0F),
-    outlineVariant: c.line,
-  );
-  return _base(scheme, c);
-}
-
-ThemeData _base(ColorScheme scheme, BpColors c) {
-  final base = ThemeData(useMaterial3: true, colorScheme: scheme);
+  final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: brightness);
   return base.copyWith(
     scaffoldBackgroundColor: c.bg,
+    canvasColor: c.bg,
+    dividerColor: c.line,
+    splashFactory: NoSplash.splashFactory,
+    highlightColor: Colors.transparent,
     extensions: [c],
+    textTheme: base.textTheme.apply(bodyColor: c.ink, displayColor: c.ink),
+    iconTheme: IconThemeData(color: c.sub, size: 18),
     appBarTheme: AppBarTheme(
       backgroundColor: c.bg,
       foregroundColor: c.ink,
       elevation: 0,
       scrolledUnderElevation: 0,
-      centerTitle: false,
-      titleTextStyle: TextStyle(
-        fontSize: 16,
-        fontWeight: FontWeight.w700,
-        color: c.ink,
-      ),
+      centerTitle: true,
+      titleTextStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: c.card,
-      hintStyle: TextStyle(color: c.sub),
-      labelStyle: TextStyle(color: c.sub),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: c.line),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: c.brand, width: 1.6),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: c.danger),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: c.danger, width: 1.6),
-      ),
+      filled: false,
+      hintStyle: TextStyle(color: c.sub2, fontSize: 13),
+      labelStyle: TextStyle(color: c.sub2, fontSize: 11),
+      isDense: true,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: scheme.brightness == Brightness.light
-            ? c.ink
-            : c.brand,
-        foregroundColor: scheme.brightness == Brightness.light
-            ? Colors.white
-            : const Color(0xFF101728),
-        minimumSize: const Size.fromHeight(48),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        backgroundColor: c.button,
+        foregroundColor: c.buttonText,
+        minimumSize: const Size.fromHeight(52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: c.ink,
-        side: BorderSide(color: c.line),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        backgroundColor: c.card,
+        side: BorderSide(color: c.lineStrong),
+        minimumSize: const Size.fromHeight(48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: c.ink,
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
       ),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? Colors.white : c.sub,
-      ),
+      thumbColor: WidgetStateProperty.all(Colors.white),
       trackColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.selected) ? c.brand : c.line,
+        (s) => s.contains(WidgetState.selected) ? c.button : c.card3,
       ),
+      trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+    ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: c.button,
+      inactiveTrackColor: c.card3,
+      thumbColor: Colors.white,
+      overlayColor: Colors.transparent,
+      trackHeight: 4,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: c.ink,
-      contentTextStyle: TextStyle(color: c.bg),
+      contentTextStyle: TextStyle(color: c.bg, fontSize: 13),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
-    progressIndicatorTheme: ProgressIndicatorThemeData(color: c.brand),
+    dialogTheme: DialogThemeData(
+      backgroundColor: c.card,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      titleTextStyle: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: c.ink),
+      contentTextStyle: TextStyle(fontSize: 13, height: 1.5, color: c.sub),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.card,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: c.button),
   );
 }

@@ -6,6 +6,8 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>使用面容 ID 解锁 byte-pass 保险库</string>
 	<key>CFBundleDisplayName</key>
 	<string>Byte Pass App</string>
 	<key>CFBundleExecutable</key>

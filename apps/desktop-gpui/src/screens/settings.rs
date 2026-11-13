@@ -78,6 +78,8 @@ pub struct ImportRow {
 pub enum SettingsEvent {
     /// 主题 / 壁纸 / 动画变了：外壳落盘并重刷
     Retheme,
+    /// 同步网卡选择变了：外壳把 prefs 落盘
+    SyncNic,
     /// 转发给外壳的通用事件
     App(AppEvent),
 }
@@ -183,6 +185,8 @@ pub struct SettingsScreen {
     /// 偏好的两个下拉（自动锁定 / 剪贴板清除）
     lock_select: Entity<SingleSelect>,
     clip_select: Entity<SingleSelect>,
+    /// 同步网卡选择
+    nic_select: Entity<SingleSelect>,
     subs: Vec<Subscription>,
 }
 
@@ -268,6 +272,26 @@ impl SettingsScreen {
                 cx.notify();
             }
         }));
+        // 同步网卡下拉：选中即写偏好并刷新配对地址
+        let nic_select = cx.new(|_| SingleSelect::new("网络接口"));
+        let nic_opts = crate::sync_server::list_lan_interfaces();
+        nic_select.update(cx, |s, cx| {
+            s.set_options(nic_opts.clone(), cx);
+            if let Some(sel) = prefs.sync_nic.as_deref() {
+                if nic_opts.iter().any(|(ip, _)| ip == sel) {
+                    s.set_selected(Some(sel), cx);
+                }
+            }
+        });
+        subs.push(cx.subscribe_in(&nic_select, window, |this, _, _: &SelectEvent, _, cx| {
+            let sel = this.nic_select.read(cx).selected().map(str::to_string);
+            if this.prefs.sync_nic != sel {
+                this.prefs.sync_nic = sel;
+                this.refresh_sync_status();
+                cx.emit(SettingsEvent::SyncNic);
+                cx.notify();
+            }
+        }));
         let mut this = Self {
             state,
             prefs,
@@ -295,6 +319,7 @@ impl SettingsScreen {
             edits: [sc0, sc1, sc2, sc3],
             lock_select: lock_select.clone(),
             clip_select: clip_select.clone(),
+            nic_select: nic_select.clone(),
             subs,
         };
         this.refresh_sync_status();
@@ -1078,9 +1103,7 @@ impl SettingsScreen {
         let handle = self.state.sync_server.lock().unwrap();
         self.sync_status = match handle.as_ref() {
             Some(h) => {
-                let ip = crate::sync_server::get_local_ip()
-                    .map(|ip| ip.to_string())
-                    .unwrap_or_else(|| "127.0.0.1".into());
+                let ip = crate::sync_server::resolve_host_ip(self.prefs.sync_nic.as_deref());
                 let name = self
                     .state
                     .vault
@@ -1102,7 +1125,20 @@ impl SettingsScreen {
             self.info = Some("同步服务已停止".into());
         } else {
             let port = 8765u16;
-            let server = Arc::new(crate::sync_server::SyncServer::new());
+            // 稳定名称：优先机器名（同一台桌面端跨重启 / 换 IP 不变），退回保险库名
+            let sync_name = std::env::var("COMPUTERNAME")
+                .ok()
+                .filter(|n| !n.is_empty())
+                .or_else(|| {
+                    self.state
+                        .vault
+                        .lock()
+                        .ok()
+                        .map(|v| v.vault_name.clone())
+                        .filter(|n| !n.is_empty())
+                })
+                .unwrap_or_else(|| "byte-pass".into());
+            let server = Arc::new(crate::sync_server::SyncServer::new_with_name(sync_name));
             let shutdown = Arc::new(AtomicBool::new(false));
             let app_state = self.state.clone();
             let server2 = server.clone();
@@ -1121,6 +1157,29 @@ impl SettingsScreen {
             self.info = Some(format!("同步服务已启动（端口 {port}）"));
         }
         drop(handle);
+        // 放行 Windows 防火墙入站（固定规则名按端口幂等；非管理员会弹 UAC）
+        let started = self.info.as_deref().is_some_and(|s| s.starts_with("同步服务已启动"));
+        if started {
+            let port = 8765u16;
+            self.io_task = Some(cx.spawn(async move |this, cx| {
+                let res = cx
+                    .background_executor()
+                    .spawn(async move { crate::firewall::ensure_port_open(port) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    match res {
+                        Ok(()) => this.info = Some(format!("同步服务已启动（端口 {port}，已放行防火墙）")),
+                        Err(e) => {
+                            this.error = Some(format!(
+                                "防火墙放行失败：{e}（需管理员权限，手动放行 TCP {port}）"
+                            ))
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
         self.refresh_sync_status();
         cx.notify();
     }
@@ -1128,9 +1187,7 @@ impl SettingsScreen {
     fn pairing_data(&self) -> Option<(String, String)> {
         let handle = self.state.sync_server.lock().unwrap();
         let h = handle.as_ref()?;
-        let ip = crate::sync_server::get_local_ip()
-            .map(|ip| ip.to_string())
-            .unwrap_or_else(|| "127.0.0.1".into());
+        let ip = crate::sync_server::resolve_host_ip(self.prefs.sync_nic.as_deref());
         let qr = h.server.pairing_qr_data(&ip, h.port);
         let key = h
             .server
@@ -1787,7 +1844,15 @@ impl SettingsScreen {
             )
             .when(!running, |d| {
                 d.child(hint_text(p, "开启同步开关后，这里会显示配对二维码、配对串与核对码。").mt(px(8.)))
-            });
+            })
+            .child(
+                div().mt(px(10.)).child(setting_row(
+                    p,
+                    "网络接口",
+                    Some("选择移动端连接使用的本机网卡；配对二维码与配对串会使用该地址。".into()),
+                    div().w(px(230.)).child(single_select(&self.nic_select, "sync-nic")),
+                )),
+            );
 
         let mut page = div().flex().flex_col().w_full().child(head);
 
