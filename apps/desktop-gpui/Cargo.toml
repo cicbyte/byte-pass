@@ -12,6 +12,10 @@ path = "src/main.rs"
 # 整个界面的 test 构建会让 rustc 栈溢出（gpui 样式宏层层展开）；纯逻辑单测走 tests/
 test = false
 
+[build-dependencies]
+# 把任务栏 / 资源管理器图标嵌进 exe（rc.exe 编译 .rc）
+embed-resource = "=3.0.11"
+
 [dependencies]
 # 业务逻辑单一真相源（与 CLI / Tauri 版同一份 core）
 byte-pass-core = { path = "../../crates/core" }
