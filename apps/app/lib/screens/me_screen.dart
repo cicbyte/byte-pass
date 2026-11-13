@@ -6,6 +6,9 @@ import '../widgets/bp_ui.dart';
 import '../widgets/vault_picker.dart';
 import 'entry_edit_screen.dart';
 import 'sync_screen.dart';
+import 'sync_log_screen.dart';
+import 'trash_screen.dart';
+import 'about_screen.dart';
 
 /// 「我的」Tab（对齐灵光：头像/昵称、三宫格快捷操作、分组白卡设置列表）
 class MeScreen extends StatelessWidget {
@@ -143,14 +146,14 @@ class MeScreen extends StatelessWidget {
                     icon: Icons.history,
                     title: '同步记录',
                     trailing: vault.syncLog.isEmpty ? '暂无' : '${vault.syncLog.length} 条',
-                    onTap: () => _showSyncLog(ctx, vault),
+                    onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const SyncLogScreen())),
                   ),
                   _RowItem(
                     icon: Icons.inventory_2_outlined,
                     title: '回收站',
                     trailing: '${vault.trashEntries.length} 项',
                     onTap: vault.isDecrypted
-                        ? () => _showTrash(ctx, vault)
+                        ? () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const TrashScreen()))
                         : null,
                   ),
                 ],
@@ -162,7 +165,7 @@ class MeScreen extends StatelessWidget {
                     icon: Icons.info_outline,
                     title: '关于 byte-pass',
                     trailing: 'v0.1.0',
-                    onTap: () => _showAbout(ctx),
+                    onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const AboutScreen())),
                   ),
                 ],
               ),
@@ -226,183 +229,6 @@ class MeScreen extends StatelessWidget {
     );
   }
 
-  void _showSyncLog(BuildContext ctx, VaultProvider vault) {
-    showModalBottomSheet<void>(
-      context: ctx,
-      builder: (bctx) {
-        final c = BpColors.of(bctx);
-        final log = vault.syncLog;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: c.lineStrong,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text('同步记录', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.ink)),
-              const SizedBox(height: 10),
-              if (log.isEmpty)
-                Text('本次运行还没有同步操作', style: TextStyle(fontSize: 13, color: c.sub))
-              else
-                for (final e in log)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Row(
-                      children: [
-                        Icon(
-                          e.kind == '拉取' ? Icons.download : Icons.upload,
-                          size: 15,
-                          color: c.sub,
-                        ),
-                        const SizedBox(width: 10),
-                        Text('${e.kind}保险库 · rev ${e.revision}',
-                            style: TextStyle(fontSize: 13, color: c.ink)),
-                        const Spacer(),
-                        Text(
-                          '${e.at.hour.toString().padLeft(2, '0')}:${e.at.minute.toString().padLeft(2, '0')}',
-                          style: TextStyle(fontSize: 11.5, color: c.sub2),
-                        ),
-                      ],
-                    ),
-                  ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showTrash(BuildContext ctx, VaultProvider vault) {
-    showModalBottomSheet<void>(
-      context: ctx,
-      isScrollControlled: true,
-      builder: (bctx) {
-        return Consumer<VaultProvider>(
-          builder: (cctx, v, _) {
-            final c = BpColors.of(cctx);
-            final trash = v.trashEntries;
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 10, 22, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: c.lineStrong,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text('回收站', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.ink)),
-                    const SizedBox(height: 10),
-                    if (trash.isEmpty)
-                      Text('回收站为空', style: TextStyle(fontSize: 13, color: c.sub))
-                    else
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: MediaQuery.of(cctx).size.height * 0.6),
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: [
-                            for (final e in trash)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: c.card,
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(color: c.line),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            Text(e.title,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.ink)),
-                                            Text(e.username.isEmpty ? e.url : e.username,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(fontSize: 11.5, color: c.sub)),
-                                          ],
-                                        ),
-                                      ),
-                                      GestureDetector(
-                                        onTap: () => v.restoreEntry(e.id),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                                          decoration: BoxDecoration(color: c.card2, borderRadius: BorderRadius.circular(999)),
-                                          child: Text('恢复',
-                                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.ink)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showAbout(BuildContext ctx) {
-    showModalBottomSheet<void>(
-      context: ctx,
-      builder: (bctx) {
-        final c = BpColors.of(bctx);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(color: c.lineStrong, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text('byte-pass', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.ink)),
-              const SizedBox(height: 6),
-              Text(
-                '本地优先的密码管理器。保险库在本机以 Argon2id + XChaCha20-Poly1305 加密，局域网同步到桌面端，不经过云端。',
-                style: TextStyle(fontSize: 13, color: c.sub, height: 1.5),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _QuickTile extends StatelessWidget {

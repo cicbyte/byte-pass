@@ -35,7 +35,6 @@ pub struct MetaManagerScreen {
     /// 编辑弹窗：None 关闭；Some((目标名, 是否改名))。目标名为空串 = 新建
     modal: Option<(String, bool)>,
     name_input: Entity<InputState>,
-    error: Option<String>,
 }
 
 impl EventEmitter<AppEvent> for MetaManagerScreen {}
@@ -48,7 +47,6 @@ impl MetaManagerScreen {
             kind,
             modal: None,
             name_input,
-            error: None,
         }
     }
 
@@ -73,24 +71,21 @@ impl MetaManagerScreen {
 
     fn open_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.modal = Some((String::new(), false));
-        self.error = None;
         self.name_input.update(cx, |s, cx| s.set_value("", window, cx));
         cx.notify();
     }
 
     fn open_rename(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.modal = Some((name.to_string(), true));
-        self.error = None;
         self.name_input.update(cx, |s, cx| s.set_value(name, window, cx));
         cx.notify();
     }
 
-    fn commit_modal(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn commit_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((target, is_rename)) = self.modal.clone() else { return };
         let new_name = self.name_input.read(cx).value().trim().to_string();
         if new_name.is_empty() {
-            self.error = Some("名称不能为空".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "名称不能为空");
             return;
         }
         let result = {
@@ -116,8 +111,7 @@ impl MetaManagerScreen {
                 cx.notify();
             }
             Err(e) => {
-                self.error = Some(e.to_string());
-                cx.notify();
+                toast(window, cx, Toast::Error, e.to_string());
             }
         }
     }
@@ -138,7 +132,7 @@ impl MetaManagerScreen {
             warn,
             ("删除", true),
             "取消",
-            move |this, _window, cx| {
+            move |this, window, cx| {
                 {
                     let mut guard = this.state.vault.lock().unwrap();
                     let v = &mut *guard;
@@ -153,8 +147,7 @@ impl MetaManagerScreen {
                         }
                     };
                     if let Err(e) = r {
-                        this.error = Some(e.to_string());
-                        cx.notify();
+                        toast(window, cx, Toast::Error, e.to_string());
                         return;
                     }
                 }
@@ -177,9 +170,6 @@ impl MetaManagerScreen {
             .gap_3()
             .child(form_label(p, "名称", true))
             .child(cx.new(|cx| TextInput::new(self.name_input.clone(), window, cx)))
-            .when_some(self.error.clone(), |d, e| {
-                d.child(text(e).text_size(px(12.)).text_color(p.danger))
-            })
             .child(
                 div()
                     .flex()

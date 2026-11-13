@@ -328,9 +328,13 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     _status = '拉取中...';
     notifyListeners();
 
-    await refreshRemoteVaults();
-    final target = _activeVaultName.isEmpty ? null : _activeVaultName;
-    final result = await _syncService!.pullVault(vault: target);
+    // 未指定库（刚配对）时跟随桌面端当前打开的库；已选中某库时按该库拉取
+    var target = _activeVaultName;
+    if (target.isEmpty) {
+      await refreshRemoteVaults();
+      target = _remoteActive;
+    }
+    final result = await _syncService!.pullVault(vault: target.isEmpty ? null : target);
     if (!result.success || result.vaultBlob == null) {
       _isSyncing = false;
       _status = '拉取失败';
@@ -338,19 +342,15 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
       return result.error ?? '未知错误';
     }
     try {
-      final json = utf8.decode(result.vaultBlob!);
-      final data = jsonDecode(json) as Map<String, dynamic>;
+      final data = jsonDecode(utf8.decode(result.vaultBlob!)) as Map<String, dynamic>;
       final vault = VaultFile.fromJson(data);
-      var resolved = _activeVaultName;
-      if (resolved.isEmpty) {
-        resolved = _remoteActive;
-        if (resolved.isNotEmpty) {
-          await _setActiveVaultName(resolved);
-        }
+      final info = await _syncService!.getVaultInfo(vault: target.isEmpty ? null : target);
+      final resolved = target.isNotEmpty ? target : (info?.vaultName ?? _remoteActive);
+      if (_activeVaultName.isEmpty && resolved.isNotEmpty) {
+        await _setActiveVaultName(resolved);
       }
       await _saveVault(vault, name: resolved);
-      final pulled = await _syncService!.getVaultInfo(vault: resolved.isEmpty ? null : resolved);
-      _remoteInfo = pulled ??
+      _remoteInfo = info ??
           VaultInfo(
             revision: vault.header.revision,
             hash: '',
@@ -371,10 +371,10 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<String?> unlockWithPassword(String password) async {
     if (_syncConfig == null) return '未配对';
     if (password.isEmpty) return '请输入主密码';
-    if (_localVault == null) {
-      final err = await _pullEncryptedOnly();
-      if (err != null) return err;
-    }
+    // 解锁前尽量拉取远端最新密文：避免本地缓存过期/库名错位导致误报主密码错误；
+    // 桌面端不可达时继续用本地缓存离线解锁。
+    final pullErr = await _pullEncryptedOnly();
+    if (pullErr != null && _localVault == null) return pullErr;
     final vault = _localVault!;
     _status = '派生密钥中...';
     notifyListeners();
@@ -420,10 +420,8 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_syncConfig == null) return '未配对';
     if (!_biometricAvailable) return '此设备不支持生物识别';
     if (!_biometricEnrolled) return '尚未启用生物识别解锁，请先用主密码解锁';
-    if (_localVault == null) {
-      final err = await _pullEncryptedOnly();
-      if (err != null) return err;
-    }
+    final pullErr = await _pullEncryptedOnly();
+    if (pullErr != null && _localVault == null) return pullErr;
     final key = await BiometricService.authenticateAndLoadKey(vault: _activeVaultName);
     if (key == null) return '生物识别未通过或已取消';
     try {

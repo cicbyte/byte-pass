@@ -75,7 +75,7 @@ impl AuditScreen {
         cx.notify();
     }
 
-    fn start_leak_scan(&mut self, cx: &mut Context<Self>) {
+    fn start_leak_scan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         {
             let mut s = self.scan.lock().unwrap();
             if s.running {
@@ -138,11 +138,18 @@ impl AuditScreen {
             scan.lock().unwrap().running = false;
         });
         // 轮询进度
+        let wh = window.window_handle();
         self.poll = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
             let cont = this
                 .update(cx, |this, cx| {
                     let running = this.scan.lock().unwrap().running;
+                    if !running {
+                        let err = this.scan.lock().unwrap().error.take();
+                        if let Some(e) = err {
+                            toast_on(wh, cx, Toast::Error, format!("泄露检查失败：{e}"));
+                        }
+                    }
                     cx.notify();
                     running
                 })
@@ -202,7 +209,7 @@ impl AuditScreen {
 }
 
 impl Render for AuditScreen {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
         let report = self.report();
         let score_color = match report.score {
@@ -219,7 +226,6 @@ impl Render for AuditScreen {
         let scan_running = scan.running;
         let scan_done = scan.done;
         let scan_total = scan.total;
-        let scan_error = scan.error.clone();
         let leaked = scan.leaked.clone();
         drop(scan);
 
@@ -327,9 +333,7 @@ impl Render for AuditScreen {
                         "leak-idle",
                         Some(IconName::ShieldCheck),
                         "还没有检查过泄露",
-                        Some(scan_error.clone().unwrap_or_else(|| {
-                            "点右上「开始检查」，逐条比对公开泄露库".to_string()
-                        })),
+                        Some("点右上「开始检查」，逐条比对公开泄露库".to_string()),
                         cx,
                     )
                     .into_any_element()
@@ -353,7 +357,7 @@ impl Render for AuditScreen {
                             .small()
                             .primary()
                             .enabled(!scan_running)
-                            .on_click(cb0(cx, |this, _w, cx| this.start_leak_scan(cx))),
+                            .on_click(cb0(cx, |this, window, cx| this.start_leak_scan(window, cx))),
                         )
                         .into_any_element(),
                 ),

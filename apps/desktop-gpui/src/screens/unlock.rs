@@ -38,8 +38,9 @@ pub struct UnlockScreen {
     hint: Entity<InputState>,
     import_name: Entity<InputState>,
     show_password: bool,
-    error: Option<String>,
     auto_locked: bool,
+    /// 本视图所在窗口（异步回调里弹 toast 用）
+    wh: gpui_kit::AnyWindowHandle,
     /// Windows Hello 可用性（启动时查一次，避免每帧 WinRT 阻塞）
     hello_ok: bool,
     /// 进行中的 Hello 验证（UI 线程发起、轮询收结果）
@@ -99,8 +100,8 @@ impl UnlockScreen {
             hint: cx.new(|cx| InputState::new(window, cx).placeholder(hint_text)),
             import_name: cx.new(|cx| InputState::new(window, cx).placeholder("导入后的名称")),
             show_password: false,
-            error: None,
             auto_locked,
+            wh: window.window_handle(),
             hello_ok: crate::biometric::hello_available(),
             hello: None,
             hello_vault: String::new(),
@@ -115,7 +116,6 @@ impl UnlockScreen {
 
     fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         self.mode = mode;
-        self.error = None;
         if mode == Mode::Select {
             self.vaults = vault::list_vaults();
         }
@@ -125,14 +125,12 @@ impl UnlockScreen {
 
     fn do_unlock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.vault_name.clone() else {
-            self.error = Some("请先选择保险库".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "请先选择保险库");
             return;
         };
         let pw = self.password.read(cx).value().to_string();
         if pw.is_empty() {
-            self.error = Some("请输入主密码".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "请输入主密码");
             return;
         }
         match vault::unlock_vault(&name, &pw) {
@@ -151,8 +149,7 @@ impl UnlockScreen {
                 cx.emit(AppEvent::VaultUnlocked);
             }
             Err(e) => {
-                self.error = Some(e.to_string());
-                cx.notify();
+                toast(window, cx, Toast::Error, e.to_string());
             }
         }
     }
@@ -161,8 +158,7 @@ impl UnlockScreen {
     fn do_hello(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(name) = self.vault_name.clone() else { return };
         if !self.hello_ok {
-            self.error = Some("Windows Hello 不可用".into());
-            cx.notify();
+            toast_on(self.wh, cx, Toast::Error, "Windows Hello 不可用");
             return;
         }
         if self.hello.is_some() {
@@ -173,13 +169,11 @@ impl UnlockScreen {
             Ok(hp) => {
                 self.hello = Some(hp);
                 self.hello_vault = name;
-                self.error = None;
                 self.start_hello_poll(cx);
                 cx.notify();
             }
             Err(e) => {
-                self.error = Some(e);
-                cx.notify();
+                toast_on(self.wh, cx, Toast::Error, e);
             }
         }
     }
@@ -213,12 +207,10 @@ impl UnlockScreen {
                 }
             }
             Ok(false) => {
-                self.error = Some("验证未通过".into());
-                cx.notify();
+                toast_on(self.wh, cx, Toast::Error, "验证未通过");
             }
             Err(e) => {
-                self.error = Some(e);
-                cx.notify();
+                toast_on(self.wh, cx, Toast::Error, e);
             }
         }
         true
@@ -244,13 +236,11 @@ impl UnlockScreen {
                 Err(e) => {
                     // 封存密钥失效（如已改密）：清掉，回退主密码
                     crate::biometric::remove_sealed(&name);
-                    self.error = Some(format!("快速解锁失败：{e}"));
-                    cx.notify();
+                    toast_on(self.wh, cx, Toast::Error, format!("快速解锁失败：{e}"));
                 }
             },
             Err(e) => {
-                self.error = Some(e);
-                cx.notify();
+                toast_on(self.wh, cx, Toast::Error, e);
             }
         }
     }
@@ -261,18 +251,15 @@ impl UnlockScreen {
         let pw2 = self.confirm.read(cx).value().to_string();
         let hint = self.hint.read(cx).value().trim().to_string();
         if name.is_empty() {
-            self.error = Some("请输入保险库名称".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "请输入保险库名称");
             return;
         }
         if pw.chars().count() < 8 {
-            self.error = Some("主密码至少 8 位".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "主密码至少 8 位");
             return;
         }
         if pw != pw2 {
-            self.error = Some("两次输入的密码不一致".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "两次输入的密码不一致");
             return;
         }
         match vault::create_vault(&name, &pw, &hint) {
@@ -282,8 +269,7 @@ impl UnlockScreen {
                 self.do_unlock(window, cx);
             }
             Err(e) => {
-                self.error = Some(e.to_string());
-                cx.notify();
+                toast(window, cx, Toast::Error, e.to_string());
             }
         }
     }
@@ -309,7 +295,6 @@ impl UnlockScreen {
                         .unwrap_or_default();
                     this.import_file = Some(path);
                     this.import_name.update(cx, |s, cx| s.set_value(stem, window, cx));
-                    this.error = None;
                     this.modal = Some(Modal::Import);
                     cx.notify();
                 })
@@ -319,12 +304,11 @@ impl UnlockScreen {
         cx.notify();
     }
 
-    fn do_import(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn do_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.import_file.clone().unwrap_or_default();
         let name = self.import_name.read(cx).value().trim().to_string();
         if path.is_empty() || name.is_empty() {
-            self.error = Some("请选择文件并填写名称".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "请选择文件并填写名称");
             return;
         }
         match vault::import_vault(&path, &name) {
@@ -333,12 +317,11 @@ impl UnlockScreen {
                 self.vaults = vault::list_vaults();
                 self.vault_name = Some(name);
                 self.mode = Mode::Unlock;
-                self.error = None;
+                toast(window, cx, Toast::Info, "保险库已导入");
                 cx.notify();
             }
             Err(e) => {
-                self.error = Some(e.to_string());
-                cx.notify();
+                toast(window, cx, Toast::Error, e.to_string());
             }
         }
     }
@@ -357,14 +340,15 @@ impl UnlockScreen {
             "取消",
             {
                 let name = name.clone();
-                move |this, _window, cx| {
+                move |this, window, cx| {
                     if let Err(e) = vault::delete_vault(&name) {
-                        this.error = Some(e.to_string());
+                        toast(window, cx, Toast::Error, e.to_string());
                     } else {
                         this.vaults = vault::list_vaults();
                         if this.vault_name.as_deref() == Some(name.as_str()) {
                             this.vault_name = None;
                         }
+                        toast(window, cx, Toast::Success, format!("已删除保险库「{name}」"));
                     }
                     cx.notify();
                 }
@@ -452,13 +436,6 @@ impl UnlockScreen {
             )
     }
 
-    fn error_line(&self, p: &Palette) -> Div {
-        match &self.error {
-            Some(e) => div().child(text(e.clone()).text_size(px(12.)).text_color(p.danger)),
-            None => div(),
-        }
-    }
-
     fn select_body(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut list = div().id("select-list").flex().flex_col().gap_2().max_h(px(320.)).overflow_y_scroll();
         for v in self.vaults.clone() {
@@ -514,7 +491,6 @@ impl UnlockScreen {
                             cx.stop_propagation();
                             this.vault_name = Some(name.clone());
                             this.mode = Mode::Unlock;
-                            this.error = None;
                             let _ = window;
                             cx.notify();
                         }
@@ -528,7 +504,6 @@ impl UnlockScreen {
             .gap_3()
             .child(text("选择保险库").text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text_primary))
             .child(list)
-            .child(self.error_line(p))
             .child(
                 div()
                     .flex()
@@ -601,7 +576,6 @@ impl UnlockScreen {
             })
             .child(form_label(&p, "主密码", true))
             .child(cx.new(|cx| TextInput::new(self.password.clone(), window, cx)))
-            .child(self.error_line(p))
             .child(
                 Button::new("btn-unlock", "解锁")
                     .primary()
@@ -635,7 +609,6 @@ impl UnlockScreen {
             .child(cx.new(|cx| TextInput::new(self.confirm.clone(), window, cx)))
             .child(form_label(&p, "提示（可选）", false))
             .child(cx.new(|cx| TextInput::new(self.hint.clone(), window, cx)))
-            .child(self.error_line(p))
             .child(
                 Button::new("btn-create", "创建并解锁")
                     .primary()
@@ -660,8 +633,7 @@ impl UnlockScreen {
                     .child(form_label(&p, "确认主密码", true))
                     .child(cx.new(|cx| TextInput::new(self.confirm.clone(), window, cx)))
                     .child(form_label(&p, "提示（可选）", false))
-                    .child(cx.new(|cx| TextInput::new(self.hint.clone(), window, cx)))
-                    .child(self.error_line(p));
+                    .child(cx.new(|cx| TextInput::new(self.hint.clone(), window, cx)));
                 ("新建保险库", body)
             }
             Modal::Import => {
@@ -704,8 +676,7 @@ impl UnlockScreen {
                             ),
                     )
                     .child(form_label(&p, "导入后的名称", true))
-                    .child(cx.new(|cx| TextInput::new(self.import_name.clone(), window, cx)))
-                    .child(self.error_line(p));
+                    .child(cx.new(|cx| TextInput::new(self.import_name.clone(), window, cx)));
                 ("导入保险库", body)
             }
         };

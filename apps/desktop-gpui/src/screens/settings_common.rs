@@ -167,30 +167,6 @@ pub fn warn_row(p: &Palette, s: impl Into<SharedString>) -> Div {
         .child(text(s).text_size(px(12.)).line_height(relative(1.5)).text_color(p.text_secondary))
 }
 
-/// 操作反馈条（成功 / 失败）：着色底 + 图标 + 一行说明
-pub fn notice_bar(p: &Palette, ok: bool, msg: impl Into<SharedString>) -> Div {
-    let (bg, fg, ic) = if ok {
-        (p.success_bg, p.success, IconName::CircleCheck)
-    } else {
-        (p.danger_bg, p.danger, IconName::CircleAlert)
-    };
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .px(px(12.))
-        .py(px(8.))
-        .rounded(px(RAD_MD))
-        .bg(bg)
-        .child(icon(ic, 14.).text_color(fg))
-        .child(
-            text(msg)
-                .text_size(px(12.))
-                .line_height(relative(1.5))
-                .text_color(fg),
-        )
-}
-
 /// 密码强度条（修改主密码用）：空密码显示「—」，否则显示进度与强度文案
 pub fn strength_bar(p: &Palette, password: &str) -> Div {
     let (label, ok) = byte_pass_core::crypto::check_password_strength(password);

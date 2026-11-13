@@ -486,7 +486,6 @@ pub struct QuickAdd {
     username: Entity<InputState>,
     password: Entity<InputState>,
     url: Entity<InputState>,
-    error: Option<String>,
     /// 锁定后待清空表单（set_value 需要 window，在 render 里做）
     pending_clear: bool,
     _subs: Vec<Subscription>,
@@ -503,7 +502,6 @@ impl QuickAdd {
             username: cx.new(|cx| InputState::new(window, cx).placeholder("用户名")),
             password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("密码 *")),
             url: cx.new(|cx| InputState::new(window, cx).placeholder("网址")),
-            error: None,
             pending_clear: false,
             _subs: Vec::new(),
         };
@@ -523,7 +521,6 @@ impl QuickAdd {
         for s in [&self.title, &self.username, &self.password, &self.url] {
             s.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        self.error = None;
         let fh = self.title.focus_handle(cx);
         window.focus(&fh, cx);
         cx.notify();
@@ -534,7 +531,6 @@ impl QuickAdd {
         for s in [&self.title, &self.username, &self.password, &self.url] {
             s.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        self.error = None;
         self.pending_clear = false;
         cx.notify();
     }
@@ -549,13 +545,11 @@ impl QuickAdd {
         let title = self.title.read(cx).value().trim().to_string();
         let password = self.password.read(cx).value().to_string();
         if title.is_empty() {
-            self.error = Some("标题不能为空".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "标题不能为空");
             return;
         }
         if password.chars().count() < 8 {
-            self.error = Some("密码至少 8 位".into());
-            cx.notify();
+            toast(window, cx, Toast::Error, "密码至少 8 位");
             return;
         }
         let input = EntryInput {
@@ -576,20 +570,18 @@ impl QuickAdd {
         match result {
             Ok(_) => {
                 if let Err(e) = self.state.save_now() {
-                    self.error = Some(e);
-                    cx.notify();
+                    toast(window, cx, Toast::Error, e);
                     return;
                 }
                 self.state.notify_vault_replaced();
                 for s in [&self.title, &self.username, &self.password, &self.url] {
                     s.update(cx, |s, cx| s.set_value("", window, cx));
                 }
-                self.error = None;
                 crate::win32::hide(crate::win32::hwnd_of(window));
                 cx.notify();
             }
             Err(e) => {
-                self.error = Some(e.to_string());
+                toast(window, cx, Toast::Error, e.to_string());
                 cx.notify();
             }
         }
@@ -628,9 +620,6 @@ impl Render for QuickAdd {
                     }))),
             )
             .child(cx.new(|cx| TextInput::new(self.url.clone(), window, cx)))
-            .when_some(self.error.clone(), |d, e| {
-                d.child(text(e).text_size(px(12.)).text_color(p.danger))
-            })
             .child(
                 div()
                     .flex()

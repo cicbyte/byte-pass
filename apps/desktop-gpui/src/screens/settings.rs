@@ -150,8 +150,6 @@ pub struct SettingsScreen {
     hover: Option<usize>,
     /// 外观分区（主题 / 壁纸 / 动画，完整参考 desktop-gpui 实现）
     appearance: Option<Entity<crate::screens::settings_appearance::AppearanceSection>>,
-    error: Option<String>,
-    info: Option<String>,
     // 改密弹窗
     old_pw: Entity<InputState>,
     new_pw: Entity<InputState>,
@@ -256,19 +254,19 @@ impl SettingsScreen {
             );
             s.set_selected(Some(config.clipboard_clear_seconds.to_string().as_str()), cx);
         });
-        subs.push(cx.subscribe_in(&lock_select, window, |this, _, _: &SelectEvent, _, cx| {
+        subs.push(cx.subscribe_in(&lock_select, window, |this, _, _: &SelectEvent, window, cx| {
             let v = this.lock_select.read(cx).selected().and_then(|s| s.parse::<u32>().ok());
             if let Some(m) = v {
                 this.config.auto_lock_minutes = m;
-                this.save_config_now();
+                this.save_config_now(window, cx);
                 cx.notify();
             }
         }));
-        subs.push(cx.subscribe_in(&clip_select, window, |this, _, _: &SelectEvent, _, cx| {
+        subs.push(cx.subscribe_in(&clip_select, window, |this, _, _: &SelectEvent, window, cx| {
             let v = this.clip_select.read(cx).selected().and_then(|s| s.parse::<u32>().ok());
             if let Some(s) = v {
                 this.config.clipboard_clear_seconds = s;
-                this.save_config_now();
+                this.save_config_now(window, cx);
                 cx.notify();
             }
         }));
@@ -298,8 +296,6 @@ impl SettingsScreen {
             tab: Tab::Vault,
             hover: None,
             appearance: None,
-            error: None,
-            info: None,
             old_pw,
             new_pw,
             new_pw2,
@@ -324,7 +320,7 @@ impl SettingsScreen {
         };
         this.refresh_sync_status();
         // 快捷键录制：record 期间截获组合键；Esc 取消
-        cx.observe_keystrokes(|this, ev: &KeystrokeEvent, _window, cx| {
+        cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
             let Some(idx) = this.recording else { return };
             let key = ev.keystroke.key.as_str();
             if matches!(key, "shift" | "control" | "alt" | "meta" | "super" | "capslock") {
@@ -344,16 +340,14 @@ impl SettingsScreen {
                         .enumerate()
                         .find(|(j, v)| *j != idx && **v == combo)
                     {
-                        this.error = Some(format!("「{combo}」与「{}」冲突", labels[j]));
+                        toast(window, cx, Toast::Error, format!("「{combo}」与「{}」冲突", labels[j]));
                     } else {
                         this.edits[idx] = combo;
-                        this.error = None;
-                        this.info = None;
                     }
                     this.recording = None;
                 }
                 None => {
-                    this.error = Some("请使用带 Ctrl / Alt / Win 的组合键".into());
+                    toast(window, cx, Toast::Error, "请使用带 Ctrl / Alt / Win 的组合键");
                     this.recording = None;
                 }
             }
@@ -363,15 +357,14 @@ impl SettingsScreen {
         this
     }
 
-    fn save_shortcuts(&mut self, cx: &mut Context<Self>) {
+    fn save_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut cfg = vault::load_config();
         cfg.shortcuts.quick_search = self.edits[0].clone();
         cfg.shortcuts.quick_add = self.edits[1].clone();
         cfg.shortcuts.lock = self.edits[2].clone();
         cfg.shortcuts.toggle_window = self.edits[3].clone();
         if let Err(e) = vault::save_config(&cfg) {
-            self.error = Some(e.to_string());
-            cx.notify();
+            toast(window, cx, Toast::Error, e.to_string());
             return;
         }
         // 重新注册全局快捷键并收集失败警告
@@ -380,11 +373,14 @@ impl SettingsScreen {
         }
         let warnings = self.state.take_shortcut_warnings();
         if warnings.is_empty() {
-            self.error = None;
-            self.info = Some("快捷键已保存并注册".into());
+            toast(window, cx, Toast::Success, "快捷键已保存并注册");
         } else {
-            self.info = None;
-            self.error = Some(format!("部分快捷键注册失败：{}", warnings.join("；")));
+            toast(
+                window,
+                cx,
+                Toast::Error,
+                format!("部分快捷键注册失败：{}", warnings.join("；")),
+            );
         }
         cx.notify();
     }
@@ -393,11 +389,11 @@ impl SettingsScreen {
         &self.prefs
     }
 
-    fn save_config_now(&mut self) {
+    fn save_config_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(e) = vault::save_config(&self.config) {
-            self.error = Some(e.to_string());
+            toast(window, cx, Toast::Error, e.to_string());
         } else {
-            self.info = Some("设置已保存".into());
+            toast(window, cx, Toast::Success, "设置已保存");
         }
     }
 
@@ -474,8 +470,7 @@ impl SettingsScreen {
                 }
                 self.pwd_error = None;
                 self.pw_modal = false;
-                self.error = None;
-                self.info = Some("主密码已修改，如启用过快速解锁需重新启用".into());
+                toast(window, cx, Toast::Success, "主密码已修改，如启用过快速解锁需重新启用");
                 cx.notify();
             }
             Err(e) => {
@@ -493,7 +488,7 @@ impl SettingsScreen {
             .map(|v| v.vault_name.clone())
             .unwrap_or_default();
         if name.is_empty() {
-            self.error = Some("未解锁保险库".into());
+            toast(window, cx, Toast::Error, "未解锁保险库");
             cx.notify();
             return;
         }
@@ -503,7 +498,7 @@ impl SettingsScreen {
                 v.master_key.as_ref().map(|k| k.to_vec())
             };
             let Some(key) = key else {
-                self.error = Some("主密钥不可用".into());
+                toast(window, cx, Toast::Error, "主密钥不可用");
                 cx.notify();
                 return;
             };
@@ -511,26 +506,26 @@ impl SettingsScreen {
             match crate::biometric::HelloPrompt::begin("启用快速解锁") {
                 Ok(hp) => {
                     self.bio_prompt = Some((hp, key));
-                    self.start_bio_poll(cx);
+                    self.start_bio_poll(window, cx);
                 }
                 Err(e) => {
-                    self.error = Some(e);
+                    toast(window, cx, Toast::Error, e);
                     cx.notify();
                 }
             }
         } else {
             crate::biometric::remove_sealed(&name);
-            self.info = Some("已关闭快速解锁".into());
+            toast(window, cx, Toast::Success, "已关闭快速解锁");
         }
-        let _ = window;
         cx.notify();
     }
 
-    fn start_bio_poll(&mut self, cx: &mut Context<Self>) {
+    fn start_bio_poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wh = window.window_handle();
         self.bio_task = Some(cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
             let done = this
-                .update(cx, |this, cx| this.poll_bio(cx))
+                .update(cx, |this, cx| this.poll_bio(wh, cx))
                 .unwrap_or(true);
             if done {
                 break;
@@ -538,7 +533,7 @@ impl SettingsScreen {
         }));
     }
 
-    fn poll_bio(&mut self, cx: &mut Context<Self>) -> bool {
+    fn poll_bio(&mut self, wh: gpui_kit::AnyWindowHandle, cx: &mut Context<Self>) -> bool {
         let Some((hp, _)) = self.bio_prompt.as_ref() else { return true };
         // 验证弹窗不带属主，默认被主窗口挡住——只前置本次新弹出的
         crate::win32::raise_new_credential_dialog(hp.known_pids.as_slice());
@@ -556,23 +551,11 @@ impl SettingsScreen {
         self.bio_task = None;
         match result {
             Ok(true) => match crate::biometric::seal(&name, &key) {
-                Ok(()) => {
-                    self.error = None;
-                    self.info = Some("已启用 Windows Hello 快速解锁".into());
-                }
-                Err(e) => {
-                    self.error = Some(e);
-                    self.info = None;
-                }
+                Ok(()) => toast_on(wh, cx, Toast::Success, "已启用 Windows Hello 快速解锁"),
+                Err(e) => toast_on(wh, cx, Toast::Error, e),
             },
-            Ok(false) => {
-                self.error = Some("验证未通过".into());
-                self.info = None;
-            }
-            Err(e) => {
-                self.error = Some(e);
-                self.info = None;
-            }
+            Ok(false) => toast_on(wh, cx, Toast::Error, "验证未通过"),
+            Err(e) => toast_on(wh, cx, Toast::Error, e),
         }
         cx.notify();
         true
@@ -611,18 +594,11 @@ impl SettingsScreen {
                 .map(|n| format!("已导出 {n} 条到 {}", path.display()))
                 .map_err(|e| e.to_string());
             let _ = win.update(cx, |_root, window, cx| {
-                let _ = window;
-                this.update(cx, |this, cx| match done {
-                    Ok(msg) => {
-                        this.error = None;
-                        this.info = Some(msg);
-                    }
-                    Err(e) => {
-                        this.info = None;
-                        this.error = Some(format!("导出失败：{e}"));
-                    }
-                })
-                .ok();
+                match done {
+                    Ok(msg) => toast(window, cx, Toast::Success, msg),
+                    Err(e) => toast(window, cx, Toast::Error, format!("导出失败：{e}")),
+                }
+                this.update(cx, |_, cx| cx.notify()).ok();
             });
         }));
     }
@@ -681,11 +657,9 @@ impl SettingsScreen {
                 self.password_error = None;
                 self.import_password.update(cx, |s2, cx| s2.set_value("", window, cx));
                 if rows.is_empty() {
-                    self.info = Some("文件里没有可导入的条目".into());
+                    toast(window, cx, Toast::Info, "文件里没有可导入的条目");
                 } else {
                     self.import_preview = Some(rows);
-                    self.error = None;
-                    self.info = None;
                 }
             }
             Err(e) => {
@@ -702,11 +676,10 @@ impl SettingsScreen {
                     } else {
                         self.password_error = Some("密码错误，请重试".into());
                     }
-                    self.error = None;
                 } else if from_prompt {
                     self.password_error = Some(msg);
                 } else {
-                    self.error = Some(msg);
+                    toast(window, cx, Toast::Error, msg);
                 }
             }
         }
@@ -726,7 +699,7 @@ impl SettingsScreen {
         drop(v);
         let _ = self.state.save_now();
         self.import_password.update(cx, |s2, cx| s2.set_value("", window, cx));
-        self.info = Some(format!("已导入 {n} 条"));
+        toast(window, cx, Toast::Success, format!("已导入 {n} 条"));
         cx.emit(SettingsEvent::App(AppEvent::DataChanged));
         cx.notify();
     }
@@ -1116,13 +1089,15 @@ impl SettingsScreen {
         };
     }
 
-    fn toggle_sync(&mut self, cx: &mut Context<Self>) {
+    fn toggle_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let wh = window.window_handle();
         let mut handle = self.state.sync_server.lock().unwrap();
+        let mut started = false;
         if handle.is_some() {
             if let Some(h) = handle.take() {
                 h.shutdown.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            self.info = Some("同步服务已停止".into());
+            toast(window, cx, Toast::Info, "同步服务已停止");
         } else {
             let port = 8765u16;
             // 稳定名称：优先机器名（同一台桌面端跨重启 / 换 IP 不变），退回保险库名
@@ -1154,11 +1129,11 @@ impl SettingsScreen {
                 shutdown,
                 server,
             });
-            self.info = Some(format!("同步服务已启动（端口 {port}）"));
+            started = true;
+            toast(window, cx, Toast::Success, format!("同步服务已启动（端口 {port}）"));
         }
         drop(handle);
         // 放行 Windows 防火墙入站（固定规则名按端口幂等；非管理员会弹 UAC）
-        let started = self.info.as_deref().is_some_and(|s| s.starts_with("同步服务已启动"));
         if started {
             let port = 8765u16;
             self.io_task = Some(cx.spawn(async move |this, cx| {
@@ -1166,18 +1141,21 @@ impl SettingsScreen {
                     .background_executor()
                     .spawn(async move { crate::firewall::ensure_port_open(port) })
                     .await;
-                this.update(cx, |this, cx| {
-                    match res {
-                        Ok(()) => this.info = Some(format!("同步服务已启动（端口 {port}，已放行防火墙）")),
-                        Err(e) => {
-                            this.error = Some(format!(
-                                "防火墙放行失败：{e}（需管理员权限，手动放行 TCP {port}）"
-                            ))
-                        }
-                    }
-                    cx.notify();
-                })
-                .ok();
+                match res {
+                    Ok(()) => toast_on(
+                        wh,
+                        cx,
+                        Toast::Success,
+                        format!("同步服务已启动（端口 {port}，已放行防火墙）"),
+                    ),
+                    Err(e) => toast_on(
+                        wh,
+                        cx,
+                        Toast::Error,
+                        format!("防火墙放行失败：{e}（需管理员权限，手动放行 TCP {port}）"),
+                    ),
+                }
+                this.update(cx, |_, cx| cx.notify()).ok();
             }));
         }
         self.refresh_sync_status();
@@ -1358,8 +1336,6 @@ impl SettingsScreen {
                         cx.stop_propagation();
                         if this.tab != *tab {
                             this.tab = *tab;
-                            this.error = None;
-                            this.info = None;
                             cx.notify();
                         }
                     })),
@@ -1391,14 +1367,6 @@ impl SettingsScreen {
                     ),
             )
             .child(menu)
-    }
-
-    /// 顶部反馈条：只显示当前这一条（错误优先于成功），带图标的着色条
-    fn toast_line(&self, p: &Palette) -> Option<Div> {
-        if let Some(e) = &self.error {
-            return Some(notice_bar(p, false, e.clone()));
-        }
-        self.info.as_ref().map(|i| notice_bar(p, true, i.clone()))
     }
 
     fn render_vault(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -1675,9 +1643,9 @@ impl SettingsScreen {
                             self.config.hide_to_tray,
                             false,
                             false,
-                            cb0(cx, |this, _w, cx| {
+                            cb0(cx, |this, window, cx| {
                                 this.config.hide_to_tray = !this.config.hide_to_tray;
-                                this.save_config_now();
+                                this.save_config_now(window, cx);
                                 cx.notify();
                             }),
                         ),
@@ -1736,8 +1704,6 @@ impl SettingsScreen {
                 .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.recording = Some(i);
-                    this.error = None;
-                    this.info = None;
                     cx.notify();
                 }));
             let control = div()
@@ -1794,15 +1760,13 @@ impl SettingsScreen {
                                     "Ctrl+Alt+L".into(),
                                     "Ctrl+Alt+M".into(),
                                 ];
-                                this.error = None;
-                                this.info = None;
                                 cx.notify();
                             })),
                     )
                     .child(
                         Button::new("save-sc", "保存并注册")
                             .primary()
-                            .on_click(cb0(cx, |this, _w, cx| this.save_shortcuts(cx))),
+                            .on_click(cb0(cx, |this, window, cx| this.save_shortcuts(window, cx))),
                     ),
             )
     }
@@ -1817,8 +1781,8 @@ impl SettingsScreen {
                     p,
                     "局域网同步",
                     Some("开启后，同一局域网内的移动端可配对并同步保险库；传输内容为密文，保险库本身端到端加密。".into()),
-                    switch(p, "sync-switch", running, false, false, cb0(cx, |this, _w, cx| {
-                        this.toggle_sync(cx);
+                    switch(p, "sync-switch", running, false, false, cb0(cx, |this, window, cx| {
+                        this.toggle_sync(window, cx);
                     })),
                 )
                 .child(
@@ -2188,7 +2152,6 @@ impl SettingsScreen {
                     .text_size(px(12.))
                     .text_color(p.text_tertiary),
             );
-        let notice = self.toast_line(p);
         let inner = div()
             .flex()
             .flex_col()
@@ -2198,7 +2161,6 @@ impl SettingsScreen {
             .px(px(32.))
             .py(px(24.))
             .child(header)
-            .children(notice)
             .child(body);
         div()
             .id("settings-pane-wrap")

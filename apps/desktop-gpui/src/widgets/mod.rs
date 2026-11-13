@@ -623,6 +623,18 @@ pub fn toast(window: &mut Window, cx: &mut App, kind: Toast, msg: impl Into<Shar
     window.push_notification(n, cx);
 }
 
+/// 通过窗口句柄推送通知（异步任务 / 无 &mut Window 的上下文里用）；
+/// 窗口已关闭时静默忽略。
+pub fn toast_on(
+    window: gpui_kit::AnyWindowHandle,
+    cx: &mut impl AppContext,
+    kind: Toast,
+    msg: impl Into<SharedString>,
+) {
+    let msg = msg.into();
+    let _ = window.update(cx, |_, window, cx| toast(window, cx, kind, msg));
+}
+
 /// antd Input 外观（global.css 覆写）：bg-input + border-base、悬停 primary-border、
 /// 聚焦 primary 描边 + 2px 主色@15% 外环。`inner` 为无边框的输入体。
 pub fn input_shell(

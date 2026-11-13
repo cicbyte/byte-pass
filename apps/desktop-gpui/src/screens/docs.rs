@@ -14,48 +14,27 @@ use crate::events::AppEvent;
 use crate::style::*;
 use crate::widgets::*;
 
-pub struct DocsScreen {
-    /// 打开结果提示
-    info: Option<String>,
-    error: Option<String>,
-}
+pub struct DocsScreen;
 
 impl EventEmitter<AppEvent> for DocsScreen {}
 
 impl DocsScreen {
     pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
-        Self {
-            info: None,
-            error: None,
-        }
+        Self
     }
 
-    fn open_page(&mut self, page: &str, cx: &mut Context<Self>) {
+    fn open_page(&mut self, page: &str, window: &mut Window, cx: &mut Context<Self>) {
         match docs_server::open_page(page) {
-            Ok(msg) => {
-                self.info = Some(msg);
-                self.error = None;
-            }
-            Err(e) => {
-                self.error = Some(e);
-                self.info = None;
-            }
+            Ok(msg) => toast(window, cx, Toast::Success, msg),
+            Err(e) => toast(window, cx, Toast::Error, e),
         }
-        cx.notify();
     }
 
-    fn open_home(&mut self, cx: &mut Context<Self>) {
+    fn open_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match docs_server::open_docs() {
-            Ok(msg) => {
-                self.info = Some(msg);
-                self.error = None;
-            }
-            Err(e) => {
-                self.error = Some(e);
-                self.info = None;
-            }
+            Ok(msg) => toast(window, cx, Toast::Success, msg),
+            Err(e) => toast(window, cx, Toast::Error, e),
         }
-        cx.notify();
     }
 }
 
@@ -121,14 +100,6 @@ impl Render for DocsScreen {
                 })
         };
 
-        let mut status = div().flex().flex_col().gap_1();
-        if let Some(e) = &self.error {
-            status = status.child(text(e.clone()).text_size(px(12.)).text_color(p.danger));
-        }
-        if let Some(i) = &self.info {
-            status = status.child(text(i.clone()).text_size(px(12.)).text_color(p.success));
-        }
-
         div()
             .id("docs-page")
             .size_full()
@@ -158,10 +129,9 @@ impl Render for DocsScreen {
                             .primary()
                             .icon(IconName::ExternalLink)
                             .enabled(built)
-                            .on_click(cb0(cx, |this, _w, cx| this.open_home(cx))),
+                            .on_click(cb0(cx, |this, window, cx| this.open_home(window, cx))),
                     ),
             )
-            .child(status)
             .child(
                 div()
                     .flex()
@@ -173,7 +143,7 @@ impl Render for DocsScreen {
                         IconName::BookOpen,
                         "使用指南",
                         "安装、创建保险库、条目管理与主题设置",
-                        cb0(cx, |this, _w, cx| this.open_page("guide", cx)),
+                        cb0(cx, |this, window, cx| this.open_page("guide", window, cx)),
                     ))
                     .child(card(
                         &p,
@@ -181,7 +151,7 @@ impl Render for DocsScreen {
                         IconName::Terminal,
                         "CLI 命令",
                         "bp 命令行的全部子命令与示例",
-                        cb0(cx, |this, _w, cx| this.open_page("cli", cx)),
+                        cb0(cx, |this, window, cx| this.open_page("cli", window, cx)),
                     ))
                     .child(card(
                         &p,
@@ -189,7 +159,7 @@ impl Render for DocsScreen {
                         IconName::RefreshCw,
                         "局域网同步",
                         "移动端配对、扫码 / 配对串与同步流程",
-                        cb0(cx, |this, _w, cx| this.open_page("sync", cx)),
+                        cb0(cx, |this, window, cx| this.open_page("sync", window, cx)),
                     )),
             )
             .when(!built, |d| {

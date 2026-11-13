@@ -35,7 +35,6 @@ pub struct EntryEditor {
     note: Entity<TextareaState>,
     category: Entity<SingleSelect>,
     tags: Entity<TagInput>,
-    error: Option<String>,
     /// TOTP 活码（(code, 剩余秒)）
     totp_code: Option<(String, u64)>,
     totp_task: Option<Task<()>>,
@@ -148,7 +147,6 @@ impl EntryEditor {
             note,
             category,
             tags,
-            error: None,
             totp_code: None,
             totp_task: None,
             on_saved,
@@ -213,8 +211,7 @@ impl EntryEditor {
         let input = match self.collect(cx) {
             Ok(i) => i,
             Err(e) => {
-                self.error = Some(e);
-                cx.notify();
+                toast(window, cx, Toast::Error, e);
                 return;
             }
         };
@@ -228,16 +225,14 @@ impl EntryEditor {
         match result {
             Ok(_) => {
                 if let Err(e) = self.state.save_now() {
-                    self.error = Some(format!("保存文件失败：{e}"));
-                    cx.notify();
+                    toast(window, cx, Toast::Error, format!("保存文件失败：{e}"));
                     return;
                 }
                 (self.on_saved)(window, cx);
                 (self.on_close)(window, cx);
             }
             Err(e) => {
-                self.error = Some(e.to_string());
-                cx.notify();
+                toast(window, cx, Toast::Error, e.to_string());
             }
         }
     }
@@ -257,14 +252,12 @@ impl EntryEditor {
                 {
                     let mut v = this.state.vault.lock().unwrap();
                     if let Err(e) = commands::delete_entry(&mut v.entries, &id) {
-                        this.error = Some(e.to_string());
-                        cx.notify();
+                        toast(window, cx, Toast::Error, e.to_string());
                         return;
                     }
                 }
                 if let Err(e) = this.state.save_now() {
-                    this.error = Some(format!("保存文件失败：{e}"));
-                    cx.notify();
+                    toast(window, cx, Toast::Error, format!("保存文件失败：{e}"));
                     return;
                 }
                 (this.on_saved)(window, cx);
@@ -572,9 +565,6 @@ impl Render for EntryEditor {
             .child(self.tags.clone())
             .child(form_label(&p, "备注", false))
             .child(note_input)
-            .when_some(self.error.clone(), |d, e| {
-                d.child(text(e).text_size(px(12.)).text_color(p.danger))
-            })
             .child(footer);
 
         // 右侧抽屉：遮罩点按关闭，面板右贴边全高（对齐 Tauri 版 Drawer）
