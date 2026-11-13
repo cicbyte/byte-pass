@@ -450,6 +450,35 @@ mod imp {
         }).unwrap_or(0)
     }
 
+    /// 只改本窗口与输入法上下文的关联（不改系统输入法，其它应用不受影响）：
+    /// 密码框聚焦时关闭 IME 避免中文候选干扰；失焦时恢复默认。
+    pub fn set_ime_enabled(raw: Hwnd, enabled: bool) {
+        use windows::Win32::UI::Input::Ime::{
+            CPS_COMPLETE, HIMC, IACE_DEFAULT, ImmAssociateContextEx, ImmGetContext, ImmNotifyIME,
+            ImmReleaseContext, NI_COMPOSITIONSTR,
+        };
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+        if raw == 0 {
+            return;
+        }
+        unsafe {
+            let h = hwnd(raw);
+            if enabled {
+                let _ = ImmAssociateContextEx(h, HIMC::default(), IACE_DEFAULT);
+            } else {
+                // 结束未提交的拼音组合，避免切到密码框时丢字
+                if GetFocus() == h {
+                    let ctx = ImmGetContext(h);
+                    if !ctx.is_invalid() {
+                        let _ = ImmNotifyIME(ctx, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+                        let _ = ImmReleaseContext(h, ctx);
+                    }
+                }
+                let _ = ImmAssociateContextEx(h, HIMC::default(), 0);
+            }
+        }
+    }
+
     pub fn set_topmost(raw: Hwnd, on: bool) {
         // HWND_TOPMOST = -1，HWND_NOTOPMOST = -2
         let after = HWND(if on { -1isize } else { -2isize } as *mut core::ffi::c_void);
@@ -799,6 +828,7 @@ mod stub {
     pub fn hwnd_of(_: &gpui::Window) -> isize {
         0
     }
+    pub fn set_ime_enabled(_: isize, _: bool) {}
     pub fn set_topmost(_: isize, _: bool) {}
     pub fn set_click_through(_: isize, _: bool) {}
     pub fn show(_: isize, _: bool) {}

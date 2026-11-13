@@ -828,6 +828,9 @@ pub struct TextInput {
 
 impl TextInput {
     pub fn new(state: Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        if state.read(cx).presentation().is_masked() {
+            password_ime::register(&state, window, cx);
+        }
         let sub = cx.subscribe_in(&state, window, |this, _, ev: &InputEvent, _, cx| {
             match ev {
                 InputEvent::Focus => this.focus = true,
@@ -845,6 +848,56 @@ impl TextInput {
     pub fn mask_toggle(mut self) -> Self {
         self.mask_toggle = true;
         self
+    }
+}
+
+/// 密码框的输入法保护：密码框聚焦期间仅解除本应用窗口与输入法的关联，
+/// 直接输入键盘字符；失焦后恢复。只改本窗口，不动系统输入法。
+mod password_ime {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// 已登记的密码框焦点句柄（弱引用）及本窗口的定时复核任务
+        static REGISTRY: RefCell<(Vec<WeakFocusHandle>, Vec<Subscription>)> =
+            RefCell::new((Vec::new(), Vec::new()));
+    }
+
+    fn is_password_focus(window: &Window, cx: &App) -> bool {
+        window.focused(cx).is_some_and(|f| {
+            REGISTRY.with(|cell| {
+                cell.borrow().0.iter().any(|w| w.upgrade().is_some_and(|h| h == f))
+            })
+        })
+    }
+
+    /// 立即按当前焦点开关 IME；下一帧 GPUI 绘制结束再核对一次（绘制时可能重新挂上输入法）
+    fn sync(window: &mut Window, cx: &App) {
+        let off = is_password_focus(window, cx);
+        crate::win32::set_ime_enabled(crate::win32::hwnd_of(window), !off);
+        if off {
+            window.on_next_frame(move |window, cx| {
+                if is_password_focus(window, cx) {
+                    crate::win32::set_ime_enabled(crate::win32::hwnd_of(window), false);
+                }
+            });
+        }
+    }
+
+    pub(super) fn register(state: &Entity<InputState>, window: &mut Window, cx: &mut App) {
+        let handle = state.focus_handle(cx);
+        let weak = handle.downgrade();
+        REGISTRY.with(|cell| {
+            let mut guard = cell.borrow_mut();
+            if guard.0.iter().any(|w| w == &weak) {
+                return;
+            }
+            guard.0.push(weak);
+            let on_in = window.on_focus_in(&handle, cx, |window, cx| sync(window, cx));
+            let on_out = window.on_focus_out(&handle, cx, |_, window, cx| sync(window, cx));
+            guard.1.push(on_in);
+            guard.1.push(on_out);
+        });
     }
 }
 
