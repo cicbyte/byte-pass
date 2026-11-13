@@ -306,7 +306,8 @@ impl App {
 
     fn start_auto_lock(&mut self, cx: &mut Context<Self>) {
         self.auto_lock_task = Some(cx.spawn(async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
+            // 500ms 轮询：外部锁定（系统锁屏）时尽快切回解锁页
+            cx.background_executor().timer(Duration::from_millis(500)).await;
             if this.update(cx, |this, cx| this.check_auto_lock(cx)).is_err() {
                 break;
             }

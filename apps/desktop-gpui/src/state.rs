@@ -1,7 +1,7 @@
 //! 应用状态
 
 use byte_pass_core::model::Entry;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -83,6 +83,8 @@ pub struct AppState {
     pub data_dirty: AtomicBool,
     /// 最近一次保存失败信息（界面横幅展示，点掉为止）
     pub save_error: Mutex<Option<String>>,
+    /// 锁定时递增：快速窗口轮询它统一隐藏 / 清空，避免漏掉系统锁屏等路径
+    pub lock_epoch: AtomicU64,
 }
 
 impl AppState {
@@ -95,6 +97,7 @@ impl AppState {
             on_locked: Mutex::new(None),
             data_dirty: AtomicBool::new(false),
             save_error: Mutex::new(None),
+            lock_epoch: AtomicU64::new(0),
         }
     }
 
@@ -155,9 +158,18 @@ impl AppState {
 
     /// 锁定 vault
     pub fn lock(&self) {
+        let was_locked = self.vault.lock().map(|v| v.is_locked).unwrap_or(true);
         if let Ok(mut vault) = self.vault.lock() {
             vault.lock();
+            if !was_locked {
+                self.lock_epoch.fetch_add(1, Ordering::SeqCst);
+            }
         }
+    }
+
+    /// 当前锁定代际：变化说明刚发生了一次锁定
+    pub fn lock_epoch(&self) -> u64 {
+        self.lock_epoch.load(Ordering::SeqCst)
     }
 
     /// 把内存中的条目数据写回加密文件（每次变更后调用，对齐 Tauri 版自动保存）
@@ -229,5 +241,15 @@ mod tests {
     fn auto_lock_only_when_enabled_and_idle() {
         let v = VaultState::new(); // is_locked = true
         assert!(!v.should_auto_lock(5), "已锁定时不再判定");
+    }
+
+    #[test]
+    fn lock_epoch_bumps_once_per_lock() {
+        let state = AppState::new();
+        state.vault.lock().unwrap().is_locked = false;
+        state.lock();
+        assert_eq!(state.lock_epoch(), 1);
+        state.lock(); // 已锁定再锁不重复计数
+        assert_eq!(state.lock_epoch(), 1);
     }
 }

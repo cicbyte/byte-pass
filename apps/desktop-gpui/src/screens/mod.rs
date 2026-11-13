@@ -2,7 +2,6 @@
 
 pub mod audit;
 pub mod docs;
-pub mod entry_detail;
 pub mod entry_form;
 pub mod flag_list;
 pub mod generator;

@@ -28,8 +28,8 @@ const HK_TOGGLE: u32 = 4;
 pub struct QuickManager {
     state: Arc<AppState>,
     native: Option<crate::win32::Native>,
-    search_win: Option<(crate::win32::Hwnd, Entity<QuickSearch>)>,
-    add_win: Option<(crate::win32::Hwnd, Entity<QuickAdd>)>,
+    search_win: Option<(crate::win32::Hwnd, gpui_kit::AnyWindowHandle, Entity<QuickSearch>)>,
+    add_win: Option<(crate::win32::Hwnd, gpui_kit::AnyWindowHandle, Entity<QuickAdd>)>,
     /// 主窗口句柄（显示 / 隐藏用）
     main_hwnd: crate::win32::Hwnd,
 }
@@ -81,16 +81,32 @@ impl QuickManager {
             }
         }
 
-        // 事件泵：200ms 消化队列
+        // 事件泵：200ms 消化队列；同时盯锁定代际（系统锁屏等路径也会锁，统一在此隐藏/清空）
         let pump_queue = queue.clone();
+        let pump_state = state.clone();
+        let mut last_epoch = state.lock_epoch();
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
             let events: Vec<crate::win32::NativeEvent> = {
                 let mut q = pump_queue.lock().unwrap();
                 q.drain(..).collect()
             };
+            let epoch = pump_state.lock_epoch();
+            let locked = epoch != last_epoch;
+            if locked {
+                last_epoch = epoch;
+            }
             let alive = this
                 .update(cx, |this, cx| {
+                    if locked {
+                        this.hide_all();
+                        if let Some((_, _, v)) = &this.search_win {
+                            v.update(cx, |v, cx| v.reset(cx));
+                        }
+                        if let Some((_, _, v)) = &this.add_win {
+                            v.update(cx, |v, _| v.pending_clear = true);
+                        }
+                    }
                     for ev in events {
                         this.on_native(ev, cx);
                     }
@@ -141,10 +157,10 @@ impl QuickManager {
                 self.state.notify_locked();
                 self.hide_all();
                 // 清掉快速窗口的敏感内容
-                if let Some((_, v)) = &self.search_win {
+                if let Some((_, _, v)) = &self.search_win {
                     v.update(cx, |v, cx| v.reset(cx));
                 }
-                if let Some((_, v)) = &self.add_win {
+                if let Some((_, _, v)) = &self.add_win {
                     v.update(cx, |v, _| v.pending_clear = true);
                 }
                 cx.notify();
@@ -166,30 +182,33 @@ impl QuickManager {
     }
 
     fn hide_all(&mut self) {
-        if let Some((hwnd, _)) = &self.search_win {
+        if let Some((hwnd, _, _)) = &self.search_win {
             crate::win32::hide(*hwnd);
         }
-        if let Some((hwnd, _)) = &self.add_win {
+        if let Some((hwnd, _, _)) = &self.add_win {
             crate::win32::hide(*hwnd);
         }
     }
 
     #[allow(dead_code)]
     pub(crate) fn search_hwnd(&self) -> Option<crate::win32::Hwnd> {
-        self.search_win.as_ref().map(|(h, _)| *h)
+        self.search_win.as_ref().map(|(h, _, _)| *h)
     }
 
     #[allow(dead_code)]
     pub(crate) fn add_hwnd(&self) -> Option<crate::win32::Hwnd> {
-        self.add_win.as_ref().map(|(h, _)| *h)
+        self.add_win.as_ref().map(|(h, _, _)| *h)
     }
 
     fn toggle_search(&mut self, cx: &mut Context<Self>) {
-        if let Some((hwnd, _)) = &self.search_win {
-            let hwnd = *hwnd;
+        if let Some((hwnd, wh, view)) = &self.search_win {
+            let (hwnd, wh, view) = (*hwnd, *wh, view.clone());
             if crate::win32::is_visible(hwnd) {
                 crate::win32::hide(hwnd);
             } else {
+                let _ = wh.update(cx, |_, window, cx| {
+                    view.update(cx, |v, cx| v.on_show(window, cx));
+                });
                 crate::win32::show(hwnd, true);
             }
             return;
@@ -198,11 +217,14 @@ impl QuickManager {
     }
 
     fn toggle_add(&mut self, cx: &mut Context<Self>) {
-        if let Some((hwnd, _)) = &self.add_win {
-            let hwnd = *hwnd;
+        if let Some((hwnd, wh, view)) = &self.add_win {
+            let (hwnd, wh, view) = (*hwnd, *wh, view.clone());
             if crate::win32::is_visible(hwnd) {
                 crate::win32::hide(hwnd);
             } else {
+                let _ = wh.update(cx, |_, window, cx| {
+                    view.update(cx, |v, cx| v.on_show(window, cx));
+                });
                 crate::win32::show(hwnd, true);
             }
             return;
@@ -226,10 +248,10 @@ impl QuickManager {
         });
         cx.spawn(async move |this, cx| {
             match t.await {
-                Ok((_handle, view)) => {
+                Ok((handle, view)) => {
                     this.update(cx, |this, _| {
                         let hwnd = hwnd_cell.lock().unwrap().unwrap_or(0);
-                        this.search_win = Some((hwnd, view));
+                        this.search_win = Some((hwnd, handle, view));
                     })
                     .ok();
                 }
@@ -254,10 +276,10 @@ impl QuickManager {
         });
         cx.spawn(async move |this, cx| {
             match t.await {
-                Ok((_handle, view)) => {
+                Ok((handle, view)) => {
                     this.update(cx, |this, _| {
                         let hwnd = hwnd_cell.lock().unwrap().unwrap_or(0);
-                        this.add_win = Some((hwnd, view));
+                        this.add_win = Some((hwnd, handle, view));
                     })
                     .ok();
                 }
@@ -308,6 +330,8 @@ pub struct QuickSearch {
 impl QuickSearch {
     fn new(state: Arc<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("搜索条目，回车复制密码，Esc 关闭…"));
+        let fh = input.focus_handle(cx);
+        window.on_next_frame(move |window, cx| window.focus(&fh, cx));
         let mut this = Self {
             state,
             input,
@@ -374,6 +398,16 @@ impl QuickSearch {
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.results.clear();
         self.selected = 0;
+        cx.notify();
+    }
+
+    /// 每次唤出：清空上次查询与结果并聚焦输入框（对齐 Tauri 版 quick-search:show）
+    fn on_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |s, cx| s.set_value("", window, cx));
+        self.results.clear();
+        self.selected = 0;
+        let fh = self.input.focus_handle(cx);
+        window.focus(&fh, cx);
         cx.notify();
     }
 
@@ -460,9 +494,12 @@ pub struct QuickAdd {
 
 impl QuickAdd {
     fn new(state: Arc<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let title_input = cx.new(|cx| InputState::new(window, cx).placeholder("标题 *"));
+        let fh = title_input.focus_handle(cx);
+        window.on_next_frame(move |window, cx| window.focus(&fh, cx));
         let mut this = Self {
             state,
-            title: cx.new(|cx| InputState::new(window, cx).placeholder("标题 *")),
+            title: title_input,
             username: cx.new(|cx| InputState::new(window, cx).placeholder("用户名")),
             password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("密码 *")),
             url: cx.new(|cx| InputState::new(window, cx).placeholder("网址")),
@@ -479,6 +516,17 @@ impl QuickAdd {
             }
         }));
         this
+    }
+
+    /// 每次唤出：清空表单并聚焦标题（对齐 Tauri 版 quick-add:show）
+    fn on_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for s in [&self.title, &self.username, &self.password, &self.url] {
+            s.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.error = None;
+        let fh = self.title.focus_handle(cx);
+        window.focus(&fh, cx);
+        cx.notify();
     }
 
     /// 清空表单（由管理器在锁定时置 pending_clear，render 里有 window 才能 set_value）
@@ -537,6 +585,7 @@ impl QuickAdd {
                     s.update(cx, |s, cx| s.set_value("", window, cx));
                 }
                 self.error = None;
+                crate::win32::hide(crate::win32::hwnd_of(window));
                 cx.notify();
             }
             Err(e) => {
