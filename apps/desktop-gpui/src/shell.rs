@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! app-layout（flex ROW，画布留缝 8/10/10/8，gap 8）
-//!   ├── Sidebar   全高面板：logo header + 分组导航 + 底部版本条（200px / 折叠 60px）
+//!   ├── Sidebar   全高面板：logo header + 分组导航（200px / 折叠 60px）
 //!   └── .app-right（flex COLUMN，gap 8）
 //!       ├── Navbar      45px 面板：收缩钮 + 面包屑 ‖ 保险库切换 ‖ 锁定/主题/设置 + 窗口控制
 //!       └── .app-content 内容面板（各屏幕 fullsize 挂载）
@@ -32,8 +32,6 @@ use crate::style::*;
 use crate::theme;
 use crate::wallpaper;
 use crate::widgets::*;
-
-const VERSION: &str = concat!("byte-pass v", env!("CARGO_PKG_VERSION"));
 
 pub struct App {
     state: Arc<AppState>,
@@ -637,26 +635,6 @@ impl App {
                     }),
             )
             .child(nav)
-            // 底部版本条
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .h(px(STATUSBAR_H))
-                    .flex_none()
-                    .border_t_1()
-                    .border_color(p.border_light)
-                    .when(collapsed, |d| d.justify_center())
-                    .when(!collapsed, |d| d.px(px(16.)))
-                    .when(!collapsed, |d| {
-                        d.child(
-                            text(VERSION)
-                                .text_size(px(11.))
-                                .font_family(MONO)
-                                .text_color(p.text_tertiary),
-                        )
-                    }),
-            )
     }
 
     /// 保险库切换徽标（Navbar 中间）：点击浮层列出全部保险库

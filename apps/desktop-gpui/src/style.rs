@@ -287,7 +287,6 @@ impl Palette {
 
 // ===== 度量（global.css）=====
 pub const NAVBAR_H: f32 = 45.;
-pub const STATUSBAR_H: f32 = 48.;
 pub const SIDEBAR_W: f32 = 60.;
 pub const SIDEBAR_W_EXPANDED: f32 = 200.;
 /// 悬浮面板圆角（--radius-panel）
