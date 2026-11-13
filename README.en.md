@@ -2,7 +2,7 @@
 
 # byte-pass
 
-**Local-first · Zero-knowledge · End-to-end encrypted password manager**
+**A local password manager**
 
 [中文](README.md) | English
 
@@ -16,17 +16,17 @@
 
 ## Why byte-pass?
 
-Your passwords **never leave your device**. byte-pass uses Argon2id key derivation + XChaCha20-Poly1305 end-to-end encryption. The master password exists only in local memory and is destroyed on close.
+Passwords stay on your machine, and opening the vault requires your master password. Your phone can sync with the desktop over the local network.
 
-- 🔐 **Zero-knowledge** — No cloud, no backdoors, no data leaks
-- 🖥️ **Multi-platform** — Desktop GUI (native GPUI) / CLI / Terminal TUI / Mobile app, sharing one core
-- 🏦 **Multi-vault** — Isolate passwords by context (personal, work, family)
-- 🔑 **TOTP 2FA** — Built-in authenticator (Base32 / otpauth:// URI)
-- 🫆 **Windows Hello** — Unlock with fingerprint / face / PIN (Windows)
-- 🔗 **LAN sync** — Mobile pairs with desktop via QR / pairing string; ciphertext only, rollback-protected
-- ♻️ **Trash** — Soft-delete with restore
-- 🔒 **Auto-lock** — Idle timeout + system lock/sleep detection
-- 🎨 **Theme system** — Dark/light themes + wallpaper + animations
+- 🔐 **Local storage** — Vault files stay on your device, with no cloud service
+- 🖥️ **Multi-platform** — Desktop / CLI / terminal UI / mobile app share the data format
+- 🏦 **Multi-vault** — Separate passwords by context (personal, work, family)
+- 🔑 **One-time codes** — Add a secret to an entry to see the 6-digit code and countdown
+- 🫆 **Windows Hello** — Fingerprint / face / PIN quick unlock (Windows)
+- 🔗 **LAN sync** — Pair a phone with the desktop by QR or pairing string
+- ♻️ **Trash** — Restore deleted entries
+- 🔒 **Auto-lock** — Locks after idle time or system lock
+- 🎨 **Theme system** — Dark/light + 6 color presets + wallpaper + animations
 
 ---
 
@@ -115,32 +115,31 @@ Shortcuts: `←→` switch panel · `j/k` navigate · `c` copy password · `f` f
 
 ### Password management
 - Entry CRUD (title, username, password, URL, note, category, tags)
-- Right-side entry drawer (detail / edit / copy / favorite / archive / delete, live TOTP codes)
+- Right-side entry drawer (detail / edit / copy / favorite / archive / delete, live one-time codes)
 - Trash (soft-delete, restore, permanent delete, empty all)
 - Favorites / Archive
 - Categories + tags
 - Full-text search (title, username, URL, note, tags)
 - Password generator (custom length, charsets, exclude ambiguous characters)
 - Passphrase generation (1024-word list, configurable word count and separator)
-- TOTP code generation (Base32 / otpauth:// URI, SHA256/SHA512, 8 digits, custom period)
+- One-time codes: add a code secret or otpauth link to an entry to see the current 6-digit code and countdown (supports 8 digits and custom refresh periods)
 
 ### Security
-- Argon2id key derivation (64 MiB memory)
-- XChaCha20-Poly1305 end-to-end encryption
-- Memory keys auto-zeroized (Zeroizing)
-- Auto-lock (configurable idle timeout; also in CLI Shell / TUI)
-- System lock / sleep triggered auto-lock (Windows)
-- Windows Hello quick unlock (fingerprint / face / PIN; master key sealed via DPAPI)
+- Vault encrypted and stored locally; opening requires the master password
+- Locking clears password data from memory
+- Auto-lock (configurable idle timeout; also in CLI and terminal UI)
+- System lock / sleep auto-lock (Windows)
+- Windows Hello quick unlock (fingerprint / face / PIN)
 - Password strength meter
-- HIBP breach check (Have I Been Pwned)
+- Breached-password check against Have I Been Pwned; only the hash prefix is sent
 
 ### Data
 - JSON / CSV export (CSV escapes formula injection)
-- Encrypted JSON export (fresh salt + nonce, re-importable)
-- JSON / CSV / encrypted JSON import (preview with skip reasons)
+- Password-protected JSON export (re-import with the password)
+- JSON / CSV / password-protected JSON import (with preview)
 - .bps vault file import
 - Master password change
-- LAN sync (desktop as server; HMAC pairing auth + revision rollback protection, QR / pairing string)
+- LAN sync (pair by QR or pairing string; transfers only the encrypted vault, older versions cannot overwrite newer ones)
 
 ### Interface
 - Toolbox (card-style tools, open in dialogs)

@@ -326,7 +326,7 @@ impl Render for AuditScreen {
                 None,
             ))
             .child(section(
-                "密码泄露检查（HIBP）",
+                "密码泄露检查",
                 if leaked.is_empty() && !scan_running {
                     empty_state(
                         &p,

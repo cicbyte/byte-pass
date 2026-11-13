@@ -47,19 +47,19 @@ class AboutScreen extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('本地优先的密码管理器', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink)),
+                  Text('本机密码管理器', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: c.ink)),
                   const SizedBox(height: 8),
                   Text(
-                    '保险库在本机以 Argon2id + XChaCha20-Poly1305 加密，局域网同步到桌面端，不经过云端。',
+                    '保险库加密保存在本机，可在同一局域网内与电脑同步，不经过云端。',
                     style: TextStyle(fontSize: 13, color: c.sub, height: 1.6),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
-            _InfoRow(icon: Icons.lock_outline, label: '加密算法', value: 'Argon2id · XChaCha20-Poly1305'),
+            _InfoRow(icon: Icons.lock_outline, label: '保存方式', value: '本机加密保存'),
             const SizedBox(height: 10),
-            _InfoRow(icon: Icons.sync, label: '同步方式', value: '局域网 · 端到端密文'),
+            _InfoRow(icon: Icons.sync, label: '同步方式', value: '同一局域网直连'),
             const SizedBox(height: 10),
             _InfoRow(icon: Icons.devices_outlined, label: '平台支持', value: 'Android / iOS · 桌面端'),
           ],

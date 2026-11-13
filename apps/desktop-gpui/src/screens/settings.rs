@@ -503,7 +503,7 @@ impl SettingsScreen {
                 v.master_key.as_ref().map(|k| k.to_vec())
             };
             let Some(key) = key else {
-                toast(window, cx, Toast::Error, "主密钥不可用");
+                toast(window, cx, Toast::Error, "解锁状态已失效");
                 cx.notify();
                 return;
             };
@@ -1436,7 +1436,7 @@ impl SettingsScreen {
 
         // 快速解锁
         let bio_desc = if hello_ok {
-            "启用后可用指纹 / 人脸 / PIN 快速解锁；主密钥经 DPAPI 封存，仅当前 Windows 账户可解密。"
+            "启用后可用指纹 / 人脸 / PIN 快速解锁；凭据仅保存在当前 Windows 账户下。"
         } else {
             "当前设备未检测到可用的 Windows Hello（请先在系统设置中录入指纹、人脸或 PIN）。"
         };
@@ -1578,7 +1578,7 @@ impl SettingsScreen {
             .flex()
             .flex_col()
             .gap_2()
-            .child(tip_row(p, IconName::ShieldCheck, "所有密码使用 Argon2id 密钥派生 + XChaCha20-Poly1305 加密"))
+            .child(tip_row(p, IconName::ShieldCheck, "密码加密保存在本机，打开需要主密码"))
             .child(tip_row(p, IconName::KeyRound, "主密码不落盘；忘记主密码将无法恢复数据"))
             .child(tip_row(p, IconName::HardDrive, "建议定期把数据目录备份到安全位置"));
 
@@ -1793,7 +1793,7 @@ impl SettingsScreen {
                 setting_row(
                     p,
                     "局域网同步",
-                    Some("开启后，同一局域网内的移动端可配对并同步保险库；传输内容为密文，保险库本身端到端加密。".into()),
+                    Some("同一局域网内的手机可配对同步，手机上需用主密码解锁。".into()),
                     switch(p, "sync-switch", running, false, false, cb0(cx, |this, window, cx| {
                         this.toggle_sync(window, cx);
                     })),
@@ -2086,7 +2086,7 @@ impl SettingsScreen {
                             ),
                     )
                     .child(
-                        hint_text(p, "本地优先、零知识、端到端加密的密码管理器；桌面端使用 Rust + GPUI 原生实现。")
+                        hint_text(p, "本机密码管理器，桌面端使用 Rust + GPUI 构建。")
                             .mt(px(14.)),
                     ),
             )
@@ -2100,8 +2100,6 @@ impl SettingsScreen {
                             .gap_2()
                             .child(tech("Rust"))
                             .child(tech("GPUI"))
-                            .child(tech("Argon2id"))
-                            .child(tech("XChaCha20-Poly1305"))
                             .child(tech("WebView2")),
                     ),
             )

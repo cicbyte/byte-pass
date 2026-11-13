@@ -4,7 +4,7 @@ import { defineConfig } from 'vitepress'
 // base 设为 /docs/：构建产物由桌面端本地服务（/docs/）与内嵌 WebView2 加载
 export default defineConfig({
   title: 'byte-pass',
-  description: '本地优先的密码管理器 · 零知识 · 端到端加密',
+  description: '本机密码管理器',
   base: '/docs/',
   lang: 'zh-CN',
   lastUpdated: true,

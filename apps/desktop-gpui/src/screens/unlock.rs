@@ -442,16 +442,16 @@ impl UnlockScreen {
                     .font_weight(FontWeight::BOLD)
                     .text_color(p.text_primary),
             )
-            .child(text("安全 · 本地 · 隐私").text_size(px(14.)).text_color(p.text_secondary))
+            .child(text("本机密码管理器").text_size(px(14.)).text_color(p.text_secondary))
             .child(
                 div()
                     .mt_4()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(bullet(IconName::ShieldCheck, "零知识架构，数据永不离开设备"))
-                    .child(bullet(IconName::Lock, "Argon2id + XChaCha20-Poly1305 端到端加密"))
-                    .child(bullet(IconName::KeyRound, "TOTP 双因素、多保险库、回收站")),
+                    .child(bullet(IconName::ShieldCheck, "数据保存在本机，不上传云端"))
+                    .child(bullet(IconName::Lock, "主密码解锁，锁屏自动上锁"))
+                    .child(bullet(IconName::KeyRound, "多保险库、验证码、回收站")),
             )
     }
 

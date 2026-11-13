@@ -60,7 +60,7 @@ bp tui --vault personal
 | `vaults/*.bps` | 加密保险库文件 |
 | `vaults/vaults.json` | 保险库注册表（名称与提示） |
 | `config/config.json` | 应用配置（自动锁定等） |
-| `config/biometric/*.bin` | Windows Hello 快速解锁密钥（DPAPI 加密） |
+| `config/biometric/*.bin` | Windows Hello 快速解锁密钥（仅当前 Windows 账户可解密） |
 
 ## 下一步
 

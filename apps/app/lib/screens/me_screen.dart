@@ -208,7 +208,7 @@ class MeScreen extends StatelessWidget {
                 vault.biometricEnrolled
                     ? '已启用：再次打开 App 时可通过指纹 / 面容快速解锁。关闭后需输入主密码。'
                     : (vault.biometricAvailable
-                        ? '先用主密码解锁一次即可启用（主密钥会封存在系统安全存储中）。'
+                        ? '先用主密码解锁一次即可启用（解锁凭据保存在系统安全存储中）。'
                         : '当前设备没有可用的生物识别或锁屏凭据。'),
                 style: TextStyle(fontSize: 13, color: c.sub, height: 1.5),
               ),

@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: byte-pass
-  text: 本地优先的密码管理器
-  tagline: 零知识 · 端到端加密 · 数据永不离开你的设备
+  text: 本机密码管理器
+  tagline: 数据保存在本机 · 局域网同步 · 主密码解锁
   actions:
     - theme: brand
       text: 快速开始
@@ -14,16 +14,16 @@ hero:
       link: /cli
 
 features:
-  - title: 零知识架构
-    details: 无云端、无后门、无数据外泄风险。主密码仅存在于内存，关闭即销毁。
+  - title: 本机保存
+    details: 保险库文件保存在自己设备上，打开需输入主密码。
   - title: 多端覆盖
-    details: 桌面 GUI、命令行 CLI、终端 TUI 与移动端 App 共享同一份核心逻辑。
+    details: 桌面端、命令行、终端界面与手机 App 共用数据格式。
   - title: 多保险库
-    details: 按场景隔离密码（个人、工作、家庭），互不干扰。
-  - title: TOTP 双因素
-    details: 内置验证码生成，支持 Base32 与 otpauth:// URI，无需额外 Authenticator。
+    details: 按场景分开保存密码（个人、工作、家庭）。
+  - title: 验证码
+    details: 条目填入验证码密钥后，显示 6 位验证码与剩余秒数。
   - title: Windows Hello
-    details: 指纹 / 人脸 / PIN 快速解锁，免输主密码（Windows）。
-  - title: 回收站与健康审计
-    details: 条目软删除可恢复；随时检查弱密码、重复使用与已知泄露。
+    details: 指纹 / 人脸 / PIN 快速解锁（Windows）。
+  - title: 回收站与安全检查
+    details: 误删条目可恢复；检查弱密码、重复密码与公开泄露记录。
 ---
