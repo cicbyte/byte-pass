@@ -137,6 +137,7 @@ fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
                     match wry::WebViewBuilder::new()
                         .with_url(&url)
                         .with_bounds(rect_of(rect))
+                        .with_focused(false)
                         .build_as_child(&parent)
                     {
                         Ok(wv) => {
@@ -166,6 +167,7 @@ fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
                     match wry::WebViewBuilder::new()
                         .with_url(&url)
                         .with_bounds(rect_of(parked_rect()))
+                        .with_focused(false)
                         .build_as_child(&parent)
                     {
                         Ok(wv) => {

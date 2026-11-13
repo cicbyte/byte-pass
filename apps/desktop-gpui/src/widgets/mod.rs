@@ -855,14 +855,18 @@ impl Render for TextInput {
         let ring = if self.focus { p.primary_bg } else { hsla(0., 0., 0., 0.) };
         let hover_border = p.primary_border;
         let masked = self.state.read(cx).presentation().is_masked();
+        let state = self.state.clone();
         div()
             .id(self.id.clone())
             .w_full()
             .p(px(2.))
             .rounded(px(RAD_MD + 2.))
             .bg(ring)
-            // 输入框自己处理鼠标，不冒泡到窗口拖动区
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // 输入框自己处理鼠标，不冒泡到窗口拖动区；直接聚焦状态，避免首次点击时焦点未落到内层编辑器
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                state.update(cx, |s, cx| s.focus(window, cx));
+            })
             .child(
                 div()
                     .flex()
@@ -940,7 +944,11 @@ impl Render for TextareaInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
         let inner = div().flex_1().min_w_0().child(Textarea::new(&self.state).appearance(false));
+        let state = self.state.clone();
         textarea_shell(&p, self.id.clone(), self.focus, inner)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                state.update(cx, |s, cx| s.focus(window, cx));
+            })
     }
 }
 
