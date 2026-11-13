@@ -146,7 +146,7 @@ Shortcuts: `←→` switch panel · `j/k` navigate · `c` copy password · `f` f
 ### Interface
 - Toolbox (card-style tools, open in dialogs)
 - Card / list view toggle
-- Dark / light themes + 6 color presets + custom palette (themes importable / exportable as JSON)
+- Dark / light themes + 6 color presets
 - Custom wallpaper system (blur, mask, panel transparency)
 - Animation system
 - Quick search / quick add windows (global hotkeys, system tray)
