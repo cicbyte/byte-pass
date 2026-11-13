@@ -365,9 +365,10 @@ fn empty_state_impl(
     cx: &App,
 ) -> Div {
     let ease = crate::motion::enter_easing(cx);
-    let (tile_bg, tile_fg) = match tone {
-        EmptyTone::Neutral => (p.primary_bg, p.primary),
-        EmptyTone::Ok => (p.success_bg, p.success),
+    let p = *p;
+    let (accent, accent_bg) = match tone {
+        EmptyTone::Neutral => (p.primary, p.primary_bg),
+        EmptyTone::Ok => (p.success, p.success_bg),
     };
     div()
         .flex()
@@ -375,25 +376,91 @@ fn empty_state_impl(
         .flex_col()
         .items_center()
         .justify_center()
-        .py(px(48.))
+        .py(px(44.))
         .children(ic.map(|n| {
-            // 插画位：色块底衬 + 图标（pop 入场）
+            // 插画位：柔光晕 + 装饰环 + 渐变图标底座 + 小星点（pop 入场）
             crate::motion::pop(
                 SharedString::from(format!("{id}-icon")),
-                0.8,
+                0.82,
                 0.42,
                 ease,
                 0.,
                 cx,
                 move |scale| {
+                    let s = scale;
                     div()
+                        .relative()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .size(px(56. * scale))
-                        .rounded(px(16.))
-                        .bg(tile_bg)
-                        .child(icon(n, 24. * scale).text_color(tile_fg))
+                        .flex_none()
+                        .size(px(128. * s))
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .size(px(128. * s))
+                                        .rounded_full()
+                                        .bg(accent.opacity(0.06)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .size(px(96. * s))
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_dashed()
+                                        .border_color(accent.opacity(0.22)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(62. * s))
+                                .rounded(px(19. * s))
+                                .border_1()
+                                .border_color(accent.opacity(0.16))
+                                .bg(linear_gradient(
+                                    145.,
+                                    linear_color_stop(accent_bg, 0.),
+                                    linear_color_stop(p.bg_surface, 1.),
+                                ))
+                                .shadow(vec![BoxShadow::new(px(0.), px(8.), accent.opacity(0.14)).blur_radius(px(18.))])
+                                .child(icon(n, 25. * s).text_color(accent)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(17. * s))
+                                .right(px(21. * s))
+                                .size(px(8. * s))
+                                .rounded_full()
+                                .bg(accent.opacity(0.32)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .bottom(px(22. * s))
+                                .left(px(17. * s))
+                                .size(px(5. * s))
+                                .rounded_full()
+                                .bg(accent.opacity(0.22)),
+                        )
                         .into_any_element()
                 },
             )
@@ -407,9 +474,9 @@ fn empty_state_impl(
                 0.05,
                 cx,
                 div()
-                    .mt(px(16.))
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .mt(px(18.))
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(p.text_primary)
                     .child(label.into()),
             ),
@@ -422,7 +489,14 @@ fn empty_state_impl(
                 6.,
                 0.11,
                 cx,
-                div().mt(px(4.)).text_size(px(12.)).text_color(p.text_secondary).child(h),
+                div()
+                    .mt(px(6.))
+                    .max_w(px(340.))
+                    .text_center()
+                    .text_size(px(12.5))
+                    .line_height(relative(1.55))
+                    .text_color(p.text_secondary)
+                    .child(h),
             ))
         })
         .when_some(action, |d, (label, on_click)| {
@@ -433,7 +507,7 @@ fn empty_state_impl(
                 6.,
                 0.17,
                 cx,
-                div().mt(px(20.)).child(
+                div().mt(px(22.)).child(
                     Button::new(SharedString::from(format!("{id}-btn")), label)
                         .primary()
                         .on_click(on_click),
