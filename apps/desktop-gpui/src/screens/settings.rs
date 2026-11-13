@@ -204,8 +204,13 @@ impl SettingsScreen {
         let new_pw2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("再次输入新主密码"));
         let import_password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("导出密码"));
         let mut subs = Vec::new();
-        // 新密码输入时实时刷新强度条
+        // 新密码 / 确认输入时实时刷新强度条与要求清单
         subs.push(cx.subscribe_in(&new_pw, window, |_this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify();
+            }
+        }));
+        subs.push(cx.subscribe_in(&new_pw2, window, |_this, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 cx.notify();
             }
@@ -712,7 +717,10 @@ impl SettingsScreen {
         let pw = self.new_pw.read(cx).value().to_string();
         let pw2 = self.new_pw2.read(cx).value().to_string();
         let old = self.old_pw.read(cx).value().to_string();
-        let can_submit = !old.is_empty() && pw.chars().count() >= 8 && pw == pw2 && pw != old;
+        let can_submit = !old.is_empty()
+            && byte_pass_core::crypto::meets_password_policy(&pw)
+            && pw == pw2
+            && pw != old;
 
         let body = div()
             .flex()
@@ -769,7 +777,8 @@ impl SettingsScreen {
                     .gap_1()
                     .child(field_label(p, "新密码"))
                     .child(cx.new(|cx| TextInput::new(self.new_pw.clone(), window, cx).mask_toggle()))
-                    .child(strength_bar(p, &pw)),
+                    .child(strength_bar(p, &pw))
+                    .child(password_rules(p, &pw)),
             )
             .child(
                 div()

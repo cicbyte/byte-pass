@@ -216,3 +216,40 @@ pub fn strength_bar(p: &Palette, password: &str) -> Div {
             .text_color(if password.is_empty() { p.text_disabled } else { color }),
         )
 }
+
+
+/// 实时密码要求清单（与 core::crypto::meets_password_policy 对齐）：
+/// 至少 8 位、含小写、大写、数字、符号。满足项绿色对勾，未满足灰色圆点。
+pub fn password_rules(p: &Palette, password: &str) -> Div {
+    let lower = password.chars().any(|c| c.is_lowercase());
+    let upper = password.chars().any(|c| c.is_uppercase());
+    let digit = password.chars().any(|c| c.is_ascii_digit());
+    let symbol = password.chars().any(|c| !c.is_alphanumeric());
+    let len = password.chars().count() >= 8;
+    let row = |ok: bool, label: &'static str| {
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(icon(
+                if ok { IconName::CircleCheck } else { IconName::CircleDashed },
+                12.,
+            ).text_color(if ok { p.success } else { p.text_disabled }))
+            .child(
+                text(label)
+                    .text_size(px(11.))
+                    .text_color(if ok { p.text_secondary } else { p.text_tertiary }),
+            )
+    };
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(12.))
+        .gap_y(px(4.))
+        .child(row(len, "至少 8 位"))
+        .child(row(lower, "小写字母"))
+        .child(row(upper, "大写字母"))
+        .child(row(digit, "数字"))
+        .child(row(symbol, "符号"))
+}

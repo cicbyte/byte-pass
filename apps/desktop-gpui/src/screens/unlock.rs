@@ -53,6 +53,8 @@ pub struct UnlockScreen {
     import_task: Option<Task<()>>,
     /// 已选中的 .bps 路径（弹窗里展示，无需手输）
     import_file: Option<String>,
+    /// 输入变化订阅（创建/确认密码实时刷新要求与强度）
+    _subs: Vec<Subscription>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,8 +111,20 @@ impl UnlockScreen {
             modal: None,
             import_task: None,
             import_file: None,
+            _subs: Vec::new(),
         };
         let _ = this.password.read(cx);
+        // 创建保险库：主密码 / 确认输入实时刷新要求清单与强度
+        this._subs.push(cx.subscribe_in(&this.password, window, |_this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify();
+            }
+        }));
+        this._subs.push(cx.subscribe_in(&this.confirm, window, |_this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify();
+            }
+        }));
         this
     }
 
@@ -254,8 +268,13 @@ impl UnlockScreen {
             toast(window, cx, Toast::Error, "请输入保险库名称");
             return;
         }
-        if pw.chars().count() < 8 {
-            toast(window, cx, Toast::Error, "主密码至少 8 位");
+        if !crypto::meets_password_policy(&pw) {
+            toast(
+                window,
+                cx,
+                Toast::Error,
+                "主密码需至少 8 位，且同时包含大小写字母、数字和符号",
+            );
             return;
         }
         if pw != pw2 {
@@ -605,6 +624,7 @@ impl UnlockScreen {
             .child(form_label(&p, "主密码", true))
             .child(cx.new(|cx| TextInput::new(self.password.clone(), window, cx)))
             .child(self.strength_bar(&p, &pw))
+            .child(crate::screens::settings_common::password_rules(&p, &pw))
             .child(form_label(&p, "确认主密码", true))
             .child(cx.new(|cx| TextInput::new(self.confirm.clone(), window, cx)))
             .child(form_label(&p, "提示（可选）", false))
@@ -630,6 +650,7 @@ impl UnlockScreen {
                     .child(form_label(&p, "主密码", true))
                     .child(cx.new(|cx| TextInput::new(self.password.clone(), window, cx)))
                     .child(self.strength_bar(&p, &pw))
+                    .child(crate::screens::settings_common::password_rules(&p, &pw))
                     .child(form_label(&p, "确认主密码", true))
                     .child(cx.new(|cx| TextInput::new(self.confirm.clone(), window, cx)))
                     .child(form_label(&p, "提示（可选）", false))
