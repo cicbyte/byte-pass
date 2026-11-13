@@ -29,11 +29,12 @@ fn main() {
             .unwrap();
     }
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let docs_src = manifest_dir.join("../desktop/public/docs");
+    let docs_src = manifest_dir.join("../docs/.vitepress/dist");
+    println!("cargo:rerun-if-changed=../docs/.vitepress/dist/index.html");
     if docs_src.join("index.html").exists() {
         if let Ok(out_dir) = std::env::var("OUT_DIR") {
-            // OUT_DIR = target/<profile>/build/<pkg>-<hash>/out → 上三级即 <profile>（exe 所在）
-            if let Some(profile_dir) = Path::new(&out_dir).ancestors().nth(3) {
+            // OUT_DIR = target/<profile>/build/<pkg>/<hash>/out → 上四级即 <profile>（exe 所在）
+            if let Some(profile_dir) = Path::new(&out_dir).ancestors().nth(4) {
                 let _ = copy_dir(&docs_src, &profile_dir.join("docs"));
             }
         }

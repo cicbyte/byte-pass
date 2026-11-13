@@ -68,8 +68,7 @@ cd byte-pass
 cargo run -p byte-pass-gpui
 ```
 
-> 旧版桌面端（Tauri v2 + Vue 3）保留在 `apps/desktop`：`cd apps/desktop && pnpm install && pnpm tauri dev`。
-> 文档站源码同在该目录（VitePress），`pnpm docs:build` 构建后由桌面端内嵌阅读。
+> 文档站源码在 `apps/docs`（VitePress）：`cd apps/docs && pnpm install && pnpm build` 后重新 `cargo build`，产物会随 exe 打进 `docs/` 并由桌面端内嵌阅读。
 
 ### CLI
 
@@ -166,7 +165,7 @@ byte-pass/
 │   ├── src/model.rs       # 数据模型
 │   └── src/commands/      # 业务命令（CRUD、搜索、生成、TOTP、HIBP）
 ├── apps/desktop-gpui/     # 桌面端（GPUI + gpui-kit，当前主力）
-├── apps/desktop/          # 旧桌面端（Tauri v2 + Vue 3）+ VitePress 文档源
+├── apps/docs/             # VitePress 文档站源码
 ├── apps/app/              # 移动端（Flutter）
 └── apps/cli/              # 命令行（CLI + TUI）
     └── src/               # clap CLI + ratatui TUI
@@ -176,7 +175,6 @@ byte-pass/
 |---|---|
 | 加密 | Argon2id · XChaCha20-Poly1305 · SHA-1 (HIBP) |
 | 桌面端 | Rust · GPUI / gpui-kit · wry（WebView2 文档内嵌） |
-| 旧桌面端 | Tauri v2 · Vue 3 · Ant Design Vue |
 | 移动端 | Flutter |
 | CLI | clap · ratatui · crossterm |
 | 测试 | cargo test · pytest · uv |
@@ -189,7 +187,7 @@ byte-pass/
 |---|---|
 | `crates/core/` | 核心库 — 加密、数据模型、业务逻辑 |
 | `apps/desktop-gpui/` | 桌面端 — GPUI 原生（当前主力） |
-| `apps/desktop/` | 旧桌面端 — Tauri + Vue 3（含 VitePress 文档源） |
+| `apps/docs/` | VitePress 文档站源码（构建产物随应用分发） |
 | `apps/app/` | 移动端 — Flutter |
 | `apps/cli/` | CLI — `bp` 命令行 + TUI |
 | `tests/` | 测试套件 — pytest + YAML 测试数据 |

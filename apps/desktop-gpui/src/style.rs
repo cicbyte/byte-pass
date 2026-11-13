@@ -1,6 +1,6 @@
 //! style —— 与 Vue 版逐字对齐的设计 token。
 //!
-//! 色值来源：`apps/desktop/src/themes/presets.ts`（PAPER_NEUTRAL + PRESETS.paper +
+//! 色值来源：原 Vue 版 themes/presets.ts（PAPER_NEUTRAL + PRESETS.paper +
 //! SUPPLEMENT，默认「纸墨」预设）、`derivation.css`（面板阴影 / 导航层次 / 主色三态）、
 //! `global.css`（布局尺寸 / 间距 / 圆角）。
 //! 颜色一律运行时取 [`palette`]（随明暗切换实时生效），不使用编译期常量。

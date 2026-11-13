@@ -1,5 +1,5 @@
-//! docs_server —— 本地静态服务：把 VitePress 构建产物（apps/desktop/public/docs）按
-//! 站点配置的 `/docs/` 基路径提供给系统浏览器（GPUI 无 webview，文档在浏览器里看）。
+//! docs_server —— 本地静态服务：把 VitePress 构建产物（apps/docs/.vitepress/dist，
+//! 构建时拷到 exe 旁 docs/）按站点配置的 `/docs/` 基路径交给内嵌 WebView2 / 浏览器。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ pub fn docs_root() -> PathBuf {
             }
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../desktop/public/docs")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../docs/.vitepress/dist")
 }
 
 /// 确保服务在跑；返回基址（如 `http://127.0.0.1:8767/docs/`）。构建产物缺失返回 None。
@@ -62,7 +62,7 @@ pub fn open_docs() -> Result<String, String> {
             crate::win32::open_url(&base);
             Ok(format!("文档站在浏览器打开：{base}"))
         }
-        None => Err("文档未构建：在 apps/desktop 执行 `pnpm docs:build`".into()),
+        None => Err("文档未构建：在 apps/docs 执行 `pnpm build` 后重新 cargo build".into()),
     }
 }
 
@@ -74,7 +74,7 @@ pub fn open_page(page: &str) -> Result<String, String> {
             crate::win32::open_url(&url);
             Ok(format!("已在浏览器打开：{url}"))
         }
-        None => Err("文档未构建：在 apps/desktop 执行 `pnpm docs:build`".into()),
+        None => Err("文档未构建：在 apps/docs 执行 `pnpm build` 后重新 cargo build".into()),
     }
 }
 

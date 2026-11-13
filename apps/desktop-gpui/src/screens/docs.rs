@@ -1,6 +1,6 @@
 //! docs —— 文档页：打开 VitePress 文档站（本地静态服务 + 系统浏览器）。
 //!
-//! 文档源在 `apps/desktop/docs`（VitePress），构建产物在 `apps/desktop/public/docs`；
+//! 文档源在 `apps/docs`（VitePress），构建产物在 `apps/docs/.vitepress/dist`，构建时拷到 exe 旁 `docs/`；
 //! GPUI 无 webview，故经 `docs_server` 以 `/docs/` 基路径提供，浏览器中阅读。
 
 use std::rc::Rc;
@@ -194,7 +194,7 @@ impl Render for DocsScreen {
             )
             .when(!built, |d| {
                 d.child(
-                    text("文档未构建：在 apps/desktop 执行 `pnpm docs:build` 后即可打开。")
+                    text("文档未构建：在 apps/docs 执行 `pnpm build` 后重新构建应用即可打开。")
                         .text_size(px(12.))
                         .text_color(p.warning),
                 )

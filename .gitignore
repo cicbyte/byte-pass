@@ -30,15 +30,14 @@ rustc-ice-*.txt
 # PRD 及开发文档（不随版本管理）
 dev-docs/
 
-# === 前端（apps/desktop）===
+# === 文档站（apps/docs）===
 node_modules/
 dist/
 dist-ssr/
 *.local
-# VitePress 文档构建产物（docs:build 生成，勿提交）
-apps/desktop/docs/.vitepress/dist/
-apps/desktop/docs/.vitepress/cache/
-apps/desktop/public/docs/
+# VitePress 文档构建产物（勿提交）
+apps/docs/.vitepress/dist/
+apps/docs/.vitepress/cache/
 
 # === 编辑器 ===
 .vscode/*
@@ -50,8 +49,6 @@ apps/desktop/public/docs/
 # === 系统 ===
 .DS_Store
 Thumbs.db
-# === Tauri 生成产物（构建时自动生成）===
-apps/desktop/src-tauri/gen/
 .trae/
 .playwright/
 .playwright-cli/

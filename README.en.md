@@ -68,8 +68,7 @@ cd byte-pass
 cargo run -p byte-pass-gpui
 ```
 
-> The legacy desktop app (Tauri v2 + Vue 3) lives in `apps/desktop`: `cd apps/desktop && pnpm install && pnpm tauri dev`.
-> The VitePress documentation source is in the same directory; build with `pnpm docs:build` and read it embedded in the desktop app.
+> The VitePress documentation source is in `apps/docs`: `cd apps/docs && pnpm install && pnpm build`, then rebuild with `cargo build`; the output is bundled next to the exe as `docs/` and read inside the app.
 
 ### CLI
 
@@ -165,7 +164,7 @@ byte-pass/
 │   ├── src/model.rs       # Data models
 │   └── src/commands/      # Commands (CRUD, search, generator, TOTP, HIBP)
 ├── apps/desktop-gpui/     # Desktop app (GPUI + gpui-kit, current)
-├── apps/desktop/          # Legacy desktop (Tauri v2 + Vue 3) + VitePress docs source
+├── apps/docs/             # VitePress documentation source
 ├── apps/app/              # Mobile app (Flutter)
 └── apps/cli/              # CLI + TUI
     └── src/               # clap CLI + ratatui TUI
@@ -175,7 +174,6 @@ byte-pass/
 |---|---|
 | Crypto | Argon2id · XChaCha20-Poly1305 · SHA-1 (HIBP) |
 | Desktop | Rust · GPUI / gpui-kit · wry (WebView2 docs) |
-| Legacy desktop | Tauri v2 · Vue 3 · Ant Design Vue |
 | Mobile | Flutter |
 | CLI | clap · ratatui · crossterm |
 | Testing | cargo test · pytest · uv |
@@ -188,7 +186,7 @@ byte-pass/
 |---|---|
 | `crates/core/` | Core library — crypto, models, business logic |
 | `apps/desktop-gpui/` | Desktop app — native GPUI (current) |
-| `apps/desktop/` | Legacy desktop — Tauri + Vue 3 (VitePress docs source) |
+| `apps/docs/` | VitePress documentation source (output bundled with the app) |
 | `apps/app/` | Mobile app — Flutter |
 | `apps/cli/` | CLI — `bp` + TUI |
 | `tests/` | Test suite — pytest + YAML fixtures |
