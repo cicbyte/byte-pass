@@ -1,21 +1,15 @@
-//! theme_colors —— 可切换的配色（移植 `themes/presets.ts` 与 `stores/theme.ts` 的派生规则）。
+//! theme_colors —— 可切换的配色（移植 `themes/presets.ts` 的派生规则）。
 //!
-//! 6 套内置预设（纸墨 / 经典蓝 / 翡翠绿 / 紫罗兰 / 琥珀橙 / 玫瑰红）+ 1 套自定义，深 / 浅各一份
-//! [`ThemeColors`]：与原版同构的 25 个色值字符串，可直接导入 / 导出原版的 `byte-pass-theme.json`。
-//! 预览卡片、自定义编辑器和运行时调色板（[`Palette::from_colors`](crate::style::Palette::from_colors)）
-//! 都从这里取色。
+//! 6 套内置预设（纸墨 / 经典蓝 / 翡翠绿 / 紫罗兰 / 琥珀橙 / 玫瑰红），深 / 浅各一份
+//! [`ThemeColors`]：25 个色值字符串。预览卡片和运行时调色板
+//! （[`Palette::from_colors`](crate::style::Palette::from_colors)）都从这里取色。
 //!
 //! - 纸墨 / 经典蓝用手工精调的中性色板；其余预设只定「主色 + 页面底色」，由 [`derive_base_layer`] 派生；
 //! - 状态色 / 禁用文字按明暗固定补充，不参与预设色调（按钮 / 标签始终可辨）；
-//! - 主色淡底（15%）/ 描边（40%）/ 悬停 / 按下由主色派生，改主色时自动重算（见 [`set_token`]）。
+//! - 主色淡底（15%）/ 描边（40%）/ 悬停 / 按下由主色派生。
 
-use gpui_kit::{Hsla, Rgba, rgb};
+use gpui_kit::{Hsla, rgb};
 use serde::{Deserialize, Serialize};
-
-/// 自定义预设 key
-pub const CUSTOM: &str = "custom";
-/// 主题导入导出文件格式版本（对齐 stores/theme.ts 的 THEME_STATE_VERSION）
-pub const THEME_STATE_VERSION: u32 = 4;
 
 /// 单明暗态的完整色值表（对齐 themes/types.ts 的 ThemeColors）。
 /// JSON 键为 camelCase，与原版主题文件互通；字段名（snake_case）即编辑器里的 token key。
@@ -55,64 +49,6 @@ pub struct ThemeColors {
     pub shadow_md: String,
 }
 
-/// 一个可编辑 token
-pub struct FieldDef {
-    pub key: &'static str,
-    pub label: &'static str,
-}
-
-pub struct GroupDef {
-    pub label: &'static str,
-    pub fields: &'static [FieldDef],
-}
-
-/// 自定义编辑器的字段分组（对齐 AppearanceForm.vue 的 TOKEN_GROUPS）
-pub const TOKEN_GROUPS: [GroupDef; 6] = [
-    GroupDef { label: "主色", fields: &[FieldDef { key: "primary", label: "主题色" }] },
-    GroupDef {
-        label: "背景",
-        fields: &[
-            FieldDef { key: "bg_base", label: "页面底色" },
-            FieldDef { key: "bg_surface", label: "容器底色" },
-            FieldDef { key: "bg_input", label: "输入框背景" },
-            FieldDef { key: "bg_elevated", label: "浮层背景" },
-        ],
-    },
-    GroupDef {
-        label: "文字",
-        fields: &[
-            FieldDef { key: "text_primary", label: "主文字" },
-            FieldDef { key: "text_secondary", label: "次要文字" },
-            FieldDef { key: "text_tertiary", label: "弱化文字" },
-            FieldDef { key: "text_disabled", label: "禁用文字" },
-        ],
-    },
-    GroupDef {
-        label: "边框",
-        fields: &[
-            FieldDef { key: "border_base", label: "主边框" },
-            FieldDef { key: "border_light", label: "弱边框" },
-        ],
-    },
-    GroupDef {
-        label: "主色状态",
-        fields: &[
-            FieldDef { key: "primary_hover", label: "主色 · 悬停" },
-            FieldDef { key: "primary_active", label: "主色 · 按下" },
-            FieldDef { key: "primary_border", label: "主色 · 边框" },
-        ],
-    },
-    GroupDef {
-        label: "状态色",
-        fields: &[
-            FieldDef { key: "success", label: "成功" },
-            FieldDef { key: "warning", label: "警告" },
-            FieldDef { key: "danger", label: "危险" },
-            FieldDef { key: "info", label: "信息" },
-        ],
-    },
-];
-
 impl Default for ThemeColors {
     fn default() -> Self {
         Self::preset("paper", true)
@@ -125,23 +61,6 @@ macro_rules! token_fields {
         /// 派生里若用 `..Default::default()` 会无限递归。
         pub fn empty() -> Self {
             Self { $($name: String::new()),* }
-        }
-
-        /// 按 token key 取色值（key 即字段名）
-        pub fn get(&self, key: &str) -> Option<&str> {
-            match key {
-                $(stringify!($name) => Some(&self.$name),)*
-                _ => None,
-            }
-        }
-
-        /// 按 token key 写色值；key 不认识返回 false
-        pub fn set(&mut self, key: &str, value: String) -> bool {
-            match key {
-                $(stringify!($name) => self.$name = value,)*
-                _ => return false,
-            }
-            true
         }
     };
 }
@@ -179,49 +98,6 @@ impl ThemeColors {
         }
     }
 
-    /// 只改一个 token：改主色时重算派生项（对齐 themeStore.setCustomToken）
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn with_token(mut self, dark: bool, key: &str, value: &str) -> Self {
-        set_token(&mut self, dark, key, value);
-        self
-    }
-
-    /// 基于页面底色自动派生协调色板，保留主色与状态色（对齐 themeStore.autoFit）
-    pub fn auto_fitted(&self, dark: bool) -> Self {
-        let d = derive_base_layer(&self.bg_base, dark, &self.primary);
-        Self {
-            primary_bg: d.primary_bg,
-            color_hover: d.color_hover,
-            bg_surface: d.bg_surface,
-            bg_input: d.bg_input,
-            bg_elevated: d.bg_elevated,
-            text_primary: d.text_primary,
-            text_secondary: d.text_secondary,
-            text_tertiary: d.text_tertiary,
-            border_base: d.border_base,
-            border_light: d.border_light,
-            ..self.clone()
-        }
-    }
-}
-
-/// 改一个 token；改主色时重算淡底 / 描边 / 悬停 / 按下（对齐 themeStore.setCustomToken）。
-/// 十六进制会归一成 `#rrggbb`；rgba() 这类非十六进制值原样保留。
-pub fn set_token(c: &mut ThemeColors, dark: bool, key: &str, value: &str) -> bool {
-    let normalized = normalize_hex(value);
-    let value = if normalized.is_empty() { value.trim().to_string() } else { normalized };
-    if !c.set(key, value) {
-        return false;
-    }
-    if key == "primary" {
-        c.primary_bg = derive_primary_bg(&c.primary);
-        c.primary_border = derive_primary_border(&c.primary);
-        let (hover, active) = derive_primary_states(&c.primary);
-        c.primary_hover = hover;
-        c.primary_active = active;
-    }
-    c.color_hover = derive_hover(dark);
-    true
 }
 
 // ===== 预设定义 =====
@@ -243,10 +119,6 @@ pub const PRESETS: [PresetDef; 6] = [
     PresetDef { key: "amber", label: "琥珀橙", primary: ["#d97706", "#fbbf24"], bg_base: ["#faf6f0", "#1a140a"] },
     PresetDef { key: "rose", label: "玫瑰红", primary: ["#e11d48", "#fb7185"], bg_base: ["#f8f2f4", "#1a0d11"] },
 ];
-
-pub fn is_preset_key(v: &str) -> bool {
-    PRESETS.iter().any(|p| p.key == v) || v == CUSTOM
-}
 
 /// 经典蓝的精调 slate 中性色（[浅, 深]）：容器底 / 输入框 / 浮层 / 主文字 / 次文字 / 弱文字 / 主边框 / 弱边框
 const NEUTRAL_BLUE: [[&str; 8]; 2] = [
@@ -301,13 +173,6 @@ pub fn hex_to_rgb(hex: &str) -> [f32; 3] {
         Some(n) => [((n >> 16) & 255) as f32, ((n >> 8) & 255) as f32, (n & 255) as f32],
         None => [96., 165., 250.],
     }
-}
-
-/// 主色是否偏亮（相对亮度 > 0.7）：亮主色（纸墨深色的纸白）上要压墨字（token.ts isLightPrimary）
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn is_light_primary(hex: &str) -> bool {
-    let [r, g, b] = hex_to_rgb(hex);
-    (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255. > 0.7
 }
 
 /// hex 向白 / 黑混合 pct（0~1），返回 #rrggbb
@@ -410,106 +275,6 @@ pub fn parse_color(s: &str) -> Option<Hsla> {
     Some(c)
 }
 
-/// Hsla → "#rrggbb"（丢弃 alpha）
-pub fn to_hex(c: Hsla) -> String {
-    let c: Rgba = c.into();
-    format!("#{:02x}{:02x}{:02x}", (c.r * 255.).round() as u8, (c.g * 255.).round() as u8, (c.b * 255.).round() as u8)
-}
-
-/// 十六进制输入归一：补 #、展开 #rgb、右侧补 0 到 6 位；原样不是十六进制则返回空串
-pub fn normalize_hex(raw: &str) -> String {
-    let h = raw.trim().trim_start_matches('#').to_ascii_lowercase();
-    if h.is_empty() || h.len() > 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
-        return String::new();
-    }
-    let full = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect::<String>() } else { format!("{h:0<6}") };
-    format!("#{full}")
-}
-
-// ===== 导入 / 导出 =====
-
-/// 深浅两份色板
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ThemePair {
-    pub light: ThemeColors,
-    pub dark: ThemeColors,
-}
-
-impl Default for ThemePair {
-    fn default() -> Self {
-        Self { light: ThemeColors::preset("paper", false), dark: ThemeColors::preset("paper", true) }
-    }
-}
-
-/// 单个区域的三项覆盖（十六进制；空串 = 跟随主题默认）
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct RegionOverride {
-    pub bg: String,
-    pub text: String,
-    pub text_sub: String,
-}
-
-/// 区域覆盖集合（深浅各一套，跨预设保留；对齐 stores/theme.ts 的 regions）
-pub type RegionMap = std::collections::BTreeMap<String, RegionOverride>;
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct RegionSet {
-    pub light: RegionMap,
-    pub dark: RegionMap,
-}
-
-/// 区域键与中文名（顺序即编辑器行序）
-pub const REGION_KEYS: [(&str, &str); 5] = [
-    ("header", "顶部栏"),
-    ("sider", "侧边栏"),
-    ("footer", "底部栏"),
-    ("content", "内容区"),
-    ("card", "卡片/面板"),
-];
-
-/// 主题导入 / 导出格式（对齐 stores/theme.ts 的 ThemeState）。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct ThemeState {
-    pub version: u32,
-    pub preset: String,
-    /// auto / light / dark（原生版不区分 auto：导入时遇到 auto 保持当前明暗）
-    pub mode: String,
-    pub custom: ThemePair,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub regions: Option<RegionSet>,
-}
-
-impl Default for ThemeState {
-    fn default() -> Self {
-        Self { version: THEME_STATE_VERSION, preset: "paper".into(), mode: "auto".into(), custom: ThemePair::default(), regions: None }
-    }
-}
-
-impl ThemeState {
-    /// 解析一份主题 JSON（对齐 applyRawState + normalizeState）：
-    /// `preset` 必填；预设 key 不合法回落 blue；JSON 语法错误给出原样信息。
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("JSON 语法错误：{e}"))?;
-        if !v.as_object().is_some_and(|o| o.contains_key("preset")) {
-            return Err("不是有效的主题 JSON（缺少 preset 字段）".into());
-        }
-        let mut s: ThemeState = serde_json::from_value(v).map_err(|e| format!("主题 JSON 字段不合法：{e}"))?;
-        if !is_preset_key(&s.preset) {
-            s.preset = "blue".into();
-        }
-        s.version = THEME_STATE_VERSION;
-        Ok(s)
-    }
-
-    pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -528,58 +293,12 @@ mod tests {
     }
 
     #[test]
-    fn light_primary_detection() {
-        assert!(is_light_primary("#f2f2f0"));
-        assert!(is_light_primary("#fbbf24"));
-        assert!(!is_light_primary("#60a5fa"));
-        assert!(!is_light_primary("#2563eb"));
-    }
-
-    #[test]
-    fn parse_and_format_colors() {
-        assert_eq!(to_hex(parse_color("#1e293b").unwrap()), "#1e293b");
-        assert_eq!(to_hex(parse_color("#abc").unwrap()), "#aabbcc");
+    fn parse_colors() {
+        assert!(parse_color("#1e293b").is_some());
+        assert!(parse_color("#abc").is_some());
         let c = parse_color("rgba(34,197,94,0.14)").unwrap();
-        assert_eq!(to_hex(c), "#22c55e");
         assert!((c.a - 0.14).abs() < 1e-4);
         assert!(parse_color("nonsense").is_none());
-    }
-
-    #[test]
-    fn token_edit_recomputes_derived_primary() {
-        let c = ThemeColors::preset("paper", true).with_token(true, "primary", "#2563eb");
-        assert_eq!(c.primary_bg, "rgba(37, 99, 235, 0.15)");
-        assert_eq!(c.primary_border, "rgba(37, 99, 235, 0.4)");
-        assert_eq!(c.primary_hover, "#3f76ed");
-        assert_eq!(c.primary_active, "#2157cf");
-        assert_eq!(c.color_hover, "rgba(255, 255, 255, 0.05)");
-        assert!(!set_token(&mut c.clone(), true, "nope", "#000000"));
-        // rgba() 不是十六进制：原样保留
-        let mut rgba = c.clone();
-        assert!(set_token(&mut rgba, true, "primary_border", "rgba(1, 2, 3, 0.4)"));
-        assert_eq!(rgba.primary_border, "rgba(1, 2, 3, 0.4)");
-        assert_eq!(normalize_hex("abc"), "#aabbcc");
-        assert_eq!(normalize_hex("1e293b"), "#1e293b");
-        assert_eq!(normalize_hex("#12"), "#120000");
-        assert_eq!(normalize_hex("xyz"), "");
-    }
-
-    #[test]
-    fn theme_json_roundtrip_with_camel_case() {
-        let s = ThemeState { preset: "violet".into(), ..ThemeState::default() };
-        let text = s.to_json();
-        assert!(text.contains("\"preset\": \"violet\""));
-        assert!(text.contains("\"bgBase\""));
-        let back = ThemeState::parse(&text).unwrap();
-        assert_eq!(back, s);
-    }
-
-    #[test]
-    fn theme_json_validation() {
-        assert!(ThemeState::parse("{").unwrap_err().starts_with("JSON 语法错误："));
-        assert_eq!(ThemeState::parse("{}").unwrap_err(), "不是有效的主题 JSON（缺少 preset 字段）");
-        assert_eq!(ThemeState::parse("{\"preset\":\"nope\"}").unwrap().preset, "blue");
-        assert_eq!(ThemeState::parse("{\"preset\":\"custom\"}").unwrap().custom, ThemePair::default());
     }
 
     /// 纸墨预设必须和内置的 [`Palette::dark`] / [`Palette::light`] 对得上：它们是所有兜底值的来源
@@ -604,14 +323,5 @@ mod tests {
                 assert!(close(*x, *y), "{}.{name}: derived={x:?} builtin={y:?}", if dark { "dark" } else { "light" });
             }
         }
-    }
-
-    #[test]
-    fn auto_fit_keeps_primary_and_status_colors() {
-        let c = ThemeColors::preset("paper", true).auto_fitted(true);
-        assert_eq!(c.primary, "#f2f2f0");
-        assert_eq!(c.success, "#22c55e");
-        // 纸墨深色底 #191a1c：容器 = 向白 5%
-        assert_eq!(c.bg_surface, "#252527");
     }
 }

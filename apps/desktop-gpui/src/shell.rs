@@ -466,7 +466,10 @@ impl App {
         let s = cx.new(|cx| SettingsScreen::new(state, prefs, window, cx));
         self.subs.push(cx.subscribe_in(&s, window, |this, screen, ev, window, cx| match ev {
             crate::screens::settings::SettingsEvent::Retheme => {
-                this.prefs = screen.read(cx).prefs().clone();
+                // 设置页只负责主题预设 / 动画；明暗由导航栏按钮维护，不能拿旧克隆覆盖
+                let sp = screen.read(cx).prefs();
+                this.prefs.theme_preset = sp.theme_preset.clone();
+                this.prefs.motion = sp.motion.clone();
                 this.save_prefs();
                 this.retheme(cx);
             }
@@ -596,7 +599,7 @@ impl App {
         }
 
         let width = if collapsed { SIDEBAR_W } else { SIDEBAR_W_EXPANDED };
-        shell_panel(&p, self.zen, p.sider_bg)
+        shell_panel(&p, self.zen, p.bg_surface)
             .w(px(width))
             .flex_none()
             .flex()
@@ -623,7 +626,7 @@ impl App {
                             text("byte-pass")
                                 .text_size(px(14.))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(p.sider_text),
+                                .text_color(p.text_primary),
                         )
                     }),
             )
@@ -644,7 +647,7 @@ impl App {
                             text(VERSION)
                                 .text_size(px(11.))
                                 .font_family(MONO)
-                                .text_color(p.footer_text),
+                                .text_color(p.text_tertiary),
                         )
                     }),
             )
@@ -767,7 +770,7 @@ impl App {
         let p = cx.palette();
         let collapsed = self.prefs.sidebar_collapsed;
 
-        shell_panel(&p, self.zen, p.header_bg)
+        shell_panel(&p, self.zen, p.bg_surface)
             .h(px(NAVBAR_H))
             .flex_none()
             .flex()
@@ -904,7 +907,7 @@ impl App {
     fn content(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = cx.palette();
         let route = self.route.clone();
-        let panel = shell_panel(&p, self.zen, p.content_bg)
+        let panel = shell_panel(&p, self.zen, p.bg_base)
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -982,7 +985,7 @@ impl Render for App {
             .flex()
             .size_full()
             .bg(p.bg_base)
-            .text_color(p.content_text)
+            .text_color(p.text_primary)
             .text_size(px(14.))
             .line_height(relative(1.32))
             // 画布留缝：padding 8px 10px 10px；gap 8

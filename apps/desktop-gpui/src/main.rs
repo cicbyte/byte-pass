@@ -58,7 +58,7 @@ fn main() {
             let data_dir = byte_pass_core::vault::data_dir();
             wallpaper::init(prefs.wallpaper.clone(), Some(data_dir.as_path()), cx);
             motion::init(prefs.motion.clone(), cx);
-            // 主题：跟随上次选的预设 / 自定义色板 + 明暗（默认纸墨暗色）
+            // 主题：跟随上次选的预设 + 明暗（默认纸墨暗色）
             theme::apply(cx, &theme::palette_for(&prefs));
 
             // 文档静态服务预热

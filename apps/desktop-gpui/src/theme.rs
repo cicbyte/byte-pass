@@ -11,43 +11,13 @@ use gpui_kit::*;
 
 use crate::prefs::Prefs;
 use crate::style::{self, Mode, Palette};
-use crate::theme_colors::{self as tc, ThemeColors};
+use crate::theme_colors::ThemeColors;
 
-/// 当前该用的调色板：自定义预设取深 / 浅自定义色板，其余预设按 key 现算（纸墨 == 内置默认）。
+/// 当前该用的调色板：按预设 key 现算（纸墨 == 内置默认）。
 pub fn palette_for(prefs: &Prefs) -> Palette {
     let dark = prefs.mode() == Mode::Dark;
-    let colors = if prefs.theme_preset == tc::CUSTOM {
-        if dark { prefs.custom_dark.clone() } else { prefs.custom_light.clone() }
-    } else {
-        ThemeColors::preset(&prefs.theme_preset, dark)
-    };
+    let colors = ThemeColors::preset(&prefs.theme_preset, dark);
     let mut p = Palette::from_colors(&colors, dark);
-    // 区域覆盖（跨预设）：空串 = 不覆盖；card 面板底同时落到 bg_elevated（卡片常用底）
-    {
-        let regs = &prefs.regions;
-        let variant = if dark { &regs.dark } else { &regs.light };
-        for (key, o) in variant.iter() {
-            let bgc = tc::parse_color(&o.bg);
-            let txc = tc::parse_color(&o.text);
-            let subc = tc::parse_color(&o.text_sub);
-            if key == "card" {
-                if let Some(c) = bgc { p.card_bg = c; p.bg_elevated = c; }
-                if let Some(c) = txc { p.card_text = c; }
-                if let Some(c) = subc { p.card_sub = c; }
-                continue;
-            }
-            let (bg, tx, sub) = match key.as_str() {
-                "header" => (&mut p.header_bg, &mut p.header_text, &mut p.header_sub),
-                "sider" => (&mut p.sider_bg, &mut p.sider_text, &mut p.sider_sub),
-                "footer" => (&mut p.footer_bg, &mut p.footer_text, &mut p.footer_sub),
-                "content" => (&mut p.content_bg, &mut p.content_text, &mut p.content_sub),
-                _ => continue,
-            };
-            if let Some(c) = bgc { *bg = c; }
-            if let Some(c) = txc { *tx = c; }
-            if let Some(c) = subc { *sub = c; }
-        }
-    }
     // 壁纸态（原版 derivation.css：--bg-* = color-mix(--bg-*-orig, transparent var(--wp-panel-alpha))）：
     // 四个基础底色按「面板透明度」半透明，用到它们的容器自动透出垫在最底的壁纸层，不用逐个改
     if prefs.wallpaper.on() {

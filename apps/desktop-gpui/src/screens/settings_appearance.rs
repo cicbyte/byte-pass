@@ -1,49 +1,38 @@
-//! appearance —— 设置 · 外观：主题（预设 / 自定义色板 / 导入导出）、壁纸、动画。
+//! appearance —— 设置 · 外观：主题（6 套配色预设）、壁纸、动画。
 //!
 //! 对齐 views/settings/components/AppearanceForm.vue + ThemePreviewCard.vue：
-//! - 预览卡片永远用预设的深色变体渲染（原版同理，自定义卡片用 custom.dark）；
-//! - 自定义色板深 / 浅各一份，切「深色 / 浅色」页签即切应用的明暗——改哪套就看哪套；
-//! - 改动即时生效：每次改动整份回传给外壳（`SettingsEvent::Theme`），外壳落盘并重刷窗口；
-//! - 导入 / 导出与原版 `byte-pass-theme.json` 同构（区域覆盖原样保留，原生版暂不消费）。
+//! - 预览卡片永远用预设的深色变体渲染；
+//! - 切换预设即时生效：回传 `AppearanceEvent::Theme`，外壳落盘并重刷窗口；明暗由导航栏右上角按钮切换。
 //!
 //! 壁纸页对齐 WallpaperSection.vue：文件与成品图在全局的 [`Wallpaper`] 实体里（上传 / 选中 / 删除 /
-//! 三个滑块都改它），它发 `SettingsEvent::Wallpaper` 给外壳落盘；动画页对齐 AnimationForm.vue，
-//! 偏好在本视图里编辑，改动整份回传（`SettingsEvent::Motion`）。
+//! 三个滑块都改它），它发事件给外壳落盘；动画页对齐 AnimationForm.vue，偏好在本视图里编辑，
+//! 改动整份回传（`AppearanceEvent::Motion`）。
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Sizable;
-use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::input::{Input, InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::screens::settings_common::pane_title;
-
 /// 外观分区对外事件（设置页转发给外壳落盘 / 重刷）
 pub enum AppearanceEvent {
-    /// 主题改动：预设 + 深浅两份自定义色板（整份回传）；mode = 顺带切换明暗
+    /// 主题预设改动
     Theme(ThemeSelection),
     /// 动画偏好改动（壁纸改动走全局 Wallpaper 实体的事件）
     Motion(crate::prefs::MotionPrefs),
 }
 use crate::prefs::MotionPrefs;
 use crate::style::*;
-use crate::theme_colors::{self as tc, TOKEN_GROUPS, ThemeColors, ThemePair, ThemeState};
+use crate::theme_colors::{self as tc, ThemeColors};
 use crate::wallpaper::Wallpaper;
 use crate::widgets::form::{segmented, switch, underline_tabs};
 use crate::widgets::*;
 
-/// 主题改动：预设 + 深浅两份自定义色板（整份回传）；`mode` = 顺带切换明暗
+/// 主题预设改动
 #[derive(Clone)]
 pub struct ThemeSelection {
     pub preset: String,
-    pub custom_light: ThemeColors,
-    pub custom_dark: ThemeColors,
-    pub mode: Option<String>,
-    pub regions: crate::theme_colors::RegionSet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,37 +42,9 @@ enum Sub {
     Animation,
 }
 
-/// 一个可编辑 token 的取色器 + 十六进制输入
-struct Picker {
-    color: Entity<ColorPickerState>,
-    hex: Entity<InputState>,
-}
-
 pub struct AppearanceSection {
     sub: Sub,
     preset: String,
-    light: ThemeColors,
-    dark: ThemeColors,
-    /// 正在编辑（也正在预览）的变体是否为深色
-    edit_dark: bool,
-    /// 明暗跟随系统（三态：跟随系统 / 浅色 / 深色）
-    follow_system: bool,
-    /// 自定义编辑器：可视化 / JSON 代码
-    json_mode: bool,
-    /// 区域覆盖（header/sider/footer/content/card × bg/text/textSub，深浅两套）
-    regions: crate::theme_colors::RegionSet,
-    /// 区域覆盖的 15 个十六进制输入（顺序：5 区 × bg/text/textSub，随变体同步）
-    region_inputs: Vec<Entity<InputState>>,
-    /// 十六进制输入框获得焦点的 token 下标（描边高亮）
-    focused_hex: Option<usize>,
-    json: Entity<TextareaState>,
-    f_json: Entity<TextareaInput>,
-    /// 顺序同 TOKEN_GROUPS
-    pickers: Vec<Picker>,
-    /// 程序回填取色器 / 输入框期间忽略它们发的事件
-    syncing: bool,
-    /// 文件对话框任务（Task 丢弃即取消，必须留住）
-    task: Option<Task<()>>,
     /// 壁纸的全局状态（数据目录没打开时为 None）
     wallpaper: Option<Entity<Wallpaper>>,
     /// 动画偏好（对齐 useMotion 的 motionPrefs）：这里编辑，改动整份回传给外壳
@@ -101,60 +62,10 @@ pub struct AppearanceSection {
 
 impl EventEmitter<AppearanceEvent> for AppearanceSection {}
 
-/// 可编辑 token 的 key 列表（顺序同 TOKEN_GROUPS）
-fn field_keys() -> Vec<&'static str> {
-    TOKEN_GROUPS.iter().flat_map(|g| g.fields.iter().map(|f| f.key)).collect()
-}
-
-/// 另存 / 打开对话框的起始目录：用户目录下的「文档」，没有就用用户目录
-fn default_dir() -> PathBuf {
-    if let Ok(home) = std::env::var("USERPROFILE") {
-        let docs = PathBuf::from(&home).join("Documents");
-        return if docs.is_dir() { docs } else { PathBuf::from(home) };
-    }
-    std::env::current_dir().unwrap_or_default()
-}
-
-/// 没写扩展名时补上
-fn with_ext(mut path: PathBuf, ext: &str) -> PathBuf {
-    if path.extension().and_then(|e| e.to_str()).is_none_or(|e| !e.eq_ignore_ascii_case(ext)) {
-        let mut name = path.file_name().map(|s| s.to_os_string()).unwrap_or_default();
-        name.push(format!(".{ext}"));
-        path.set_file_name(name);
-    }
-    path
-}
-
 impl AppearanceSection {
     pub fn new(theme: ThemeSelection, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (preset, light, dark) = (theme.preset, theme.custom_light, theme.custom_dark);
-        let theme_regions = theme.regions;
-        let follow_system = theme.mode.as_deref() == Some("auto");
-        let edit_dark = theme.mode.as_deref() != Some("light");
-
-        let mut pickers = Vec::new();
+        let preset = theme.preset;
         let mut subs = Vec::new();
-        for (ix, key) in field_keys().into_iter().enumerate() {
-            let raw = if edit_dark { &dark } else { &light }.get(key).unwrap_or("").to_string();
-            let initial = tc::parse_color(&raw).unwrap_or(hsla(0., 0., 0., 1.));
-            let color = cx.new(|cx| ColorPickerState::new(window, cx).default_value(initial));
-            let hex = cx.new(|cx| InputState::new(window, cx).default_value(raw));
-            subs.push(cx.subscribe_in(&hex, window, move |this, _, ev: &InputEvent, window, cx| this.on_hex_event(ix, ev, window, cx)));
-            subs.push(cx.subscribe_in(&color, window, move |this, _, ev: &ColorPickerEvent, window, cx| this.on_color_event(ix, ev, window, cx)));
-            pickers.push(Picker { color, hex });
-        }
-        // 区域覆盖输入（5 区 × bg/text/textSub）
-        let mut region_inputs = Vec::new();
-        for ix in 0..15 {
-            let inp = cx.new(|cx| InputState::new(window, cx).placeholder("#RRGGBB"));
-            subs.push(cx.subscribe_in(&inp, window, move |this, _, ev: &InputEvent, window, cx| {
-                this.on_region_hex(ix, ev, window, cx)
-            }));
-            region_inputs.push(inp);
-        }
-        let json = cx.new(|cx| TextareaState::new(window, cx).placeholder("主题 JSON").rows(14));
-        let f_json = cx.new(|cx| TextareaInput::new(json.clone(), window, cx));
-
         // 壁纸：状态在全局实体里，这里只订阅它的变化（成品图 / 缩略图到了要重画）
         let wallpaper = crate::wallpaper::get(cx);
         let wp = wallpaper.as_ref().map(|w| w.read(cx).prefs().clone()).unwrap_or_default();
@@ -170,19 +81,6 @@ impl AppearanceSection {
         Self {
             sub: Sub::Theme,
             preset,
-            light,
-            dark,
-            edit_dark,
-            follow_system,
-            json_mode: false,
-            regions: theme_regions,
-            region_inputs,
-            focused_hex: None,
-            json,
-            f_json,
-            pickers,
-            syncing: false,
-            task: None,
             wallpaper,
             motion: crate::motion::prefs(cx),
             s_blur,
@@ -194,108 +92,12 @@ impl AppearanceSection {
         }
     }
 
-    fn edited(&self) -> &ThemeColors {
-        if self.edit_dark { &self.dark } else { &self.light }
-    }
-
-    fn edited_mut(&mut self) -> &mut ThemeColors {
-        if self.edit_dark { &mut self.dark } else { &mut self.light }
-    }
-
-    fn edited_mode(&self) -> &'static str {
-        if self.edit_dark { "dark" } else { "light" }
-    }
-
-    /// 跟随系统时不动应用明暗（None = 不切模式）
-    fn push_mode(&self) -> Option<&'static str> {
-        if self.follow_system {
-            None
-        } else {
-            Some(self.edited_mode())
-        }
-    }
-
-    /// 明暗三态：0 跟随系统 / 1 浅色 / 2 深色（选显式项顺带切编辑变体）
-    fn on_mode_pick(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        match ix {
-            0 => {
-                self.follow_system = true;
-                self.push(Some("auto"), cx);
-            }
-            1 => {
-                self.follow_system = false;
-                if self.edit_dark {
-                    self.edit_dark = false;
-                    self.sync_pickers(window, cx);
-                }
-                self.push(Some("light"), cx);
-            }
-            _ => {
-                self.follow_system = false;
-                if !self.edit_dark {
-                    self.edit_dark = true;
-                    self.sync_pickers(window, cx);
-                }
-                self.push(Some("dark"), cx);
-            }
-        }
-    }
-
-    /// 整份回传：外壳落盘并按当前预设 + 明暗重刷
-    fn push(&mut self, mode: Option<&str>, cx: &mut Context<Self>) {
+    /// 预设回传：外壳落盘并按当前预设重刷
+    fn push(&mut self, cx: &mut Context<Self>) {
         cx.emit(AppearanceEvent::Theme(ThemeSelection {
             preset: self.preset.clone(),
-            custom_light: self.light.clone(),
-            custom_dark: self.dark.clone(),
-            mode: mode.map(str::to_string),
-            regions: self.regions.clone(),
         }));
         cx.notify();
-    }
-
-    /// 把编辑中的色板回填到所有取色器 / 输入框（切变体、重置、自动协调、导入之后）
-    fn sync_pickers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let edited = self.edited().clone();
-        self.syncing = true;
-        for (ix, key) in field_keys().into_iter().enumerate() {
-            let raw = edited.get(key).unwrap_or("").to_string();
-            let picker = &self.pickers[ix];
-            if let Some(c) = tc::parse_color(&raw) {
-                picker.color.update(cx, |s, cx| s.set_value(c, window, cx));
-            }
-            if picker.hex.read(cx).value().as_ref() != raw.as_str() {
-                picker.hex.update(cx, |s, cx| s.set_value(raw, window, cx));
-            }
-        }
-        self.syncing = false;
-    }
-
-    fn current_state(&self) -> ThemeState {
-        ThemeState {
-            preset: self.preset.clone(),
-            mode: self.edited_mode().into(),
-            custom: ThemePair { light: self.light.clone(), dark: self.dark.clone() },
-            regions: Some(self.regions.clone()),
-            ..ThemeState::default()
-        }
-    }
-
-    /// 应用一份主题（文件导入 / JSON 应用）：预设 + 两份自定义色板 + 区域覆盖；明暗只在文件写明时才切
-    fn apply_state(&mut self, s: ThemeState, window: &mut Window, cx: &mut Context<Self>) {
-        let mode = match s.mode.as_str() {
-            "light" | "dark" => {
-                self.edit_dark = s.mode == "dark";
-                Some(s.mode.clone())
-            }
-            _ => None,
-        };
-        self.preset = s.preset;
-        self.light = s.custom.light;
-        self.dark = s.custom.dark;
-        self.regions = s.regions.unwrap_or_default();
-        self.sync_region_inputs(window, cx);
-        self.sync_pickers(window, cx);
-        self.push(mode.as_deref(), cx);
     }
 
     // ===== 事件 =====
@@ -313,243 +115,7 @@ impl AppearanceSection {
 
     fn on_preset(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.preset = key.into();
-        self.push(None, cx);
-    }
-
-    fn on_editor_mode(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.json_mode = ix == 1;
-        if self.json_mode {
-            self.refresh_json(window, cx);
-        }
-        cx.notify();
-    }
-
-    /// 切深 / 浅：顺带切应用明暗（改哪套就看哪套）
-    fn on_variant(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let dark = ix == 0;
-        if dark != self.edit_dark {
-            self.edit_dark = dark;
-            self.sync_pickers(window, cx);
-            self.sync_region_inputs(window, cx);
-            self.push(self.push_mode(), cx);
-        }
-    }
-
-    fn on_color_event(&mut self, ix: usize, ev: &ColorPickerEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing {
-            return;
-        }
-        let ColorPickerEvent::Change(Some(color)) = ev else { return };
-        let key = field_keys()[ix];
-        let dark = self.edit_dark;
-        tc::set_token(self.edited_mut(), dark, key, &tc::to_hex(*color));
-        // 改主色会连带改派生项（淡底 / 描边 / 悬停 / 按下），一并回填
-        self.sync_pickers(window, cx);
-        self.push(None, cx);
-    }
-
-    /// 当前变体的区域 map（可变）
-    fn regions_mut(&mut self) -> &mut crate::theme_colors::RegionMap {
-        if self.edit_dark {
-            &mut self.regions.dark
-        } else {
-            &mut self.regions.light
-        }
-    }
-
-    /// 回填区域输入（切变体 / 导入后）
-    fn sync_region_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let map = if self.edit_dark { self.regions.dark.clone() } else { self.regions.light.clone() };
-        self.syncing = true;
-        for (ix, (key, _)) in crate::theme_colors::REGION_KEYS.iter().enumerate() {
-            let o = map.get(*key).cloned().unwrap_or_default();
-            for (j, val) in [o.bg, o.text, o.text_sub].into_iter().enumerate() {
-                self.region_inputs[ix * 3 + j].update(cx, |s, cx| s.set_value(val, window, cx));
-            }
-        }
-        self.syncing = false;
-    }
-
-    /// 区域十六进制输入：改动即应用（空 = 清除覆盖）
-    fn on_region_hex(&mut self, ix: usize, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing {
-            return;
-        }
-        if !matches!(ev, InputEvent::Change) {
-            return;
-        }
-        let raw = self.region_inputs[ix].read(cx).value().trim().to_string();
-        if !raw.is_empty() && tc::parse_color(&raw).is_none() {
-            self.sync_region_inputs(window, cx); // 非法值回退
-            return;
-        }
-        let (key, attr) = (crate::theme_colors::REGION_KEYS[ix / 3].0, ix % 3);
-        let entry = self.regions_mut().entry(key.to_string()).or_default();
-        match attr {
-            0 => entry.bg = raw,
-            1 => entry.text = raw,
-            _ => entry.text_sub = raw,
-        }
-        self.push(None, cx);
-    }
-
-    /// 区域覆盖编辑器（当前变体；跨预设保留）
-    fn region_editor(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = cx.palette();
-        let mut rows = div().flex().flex_col().gap_2();
-        for (ix, (key, label)) in crate::theme_colors::REGION_KEYS.iter().enumerate() {
-            let _ = key;
-            let mut row = div().flex().items_center().gap_2().child(
-                text(*label).w(px(88.)).text_size(px(12.)).text_color(p.text_secondary),
-            );
-            for j in 0..3 {
-                let name = ["背景", "文字", "次要文字"][j];
-                row = row.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(text(name).text_size(px(10.)).text_color(p.text_tertiary))
-                        .child(crate::widgets::small_input(
-                            &p,
-                            format!("reg-{ix}-{j}"),
-                            &self.region_inputs[ix * 3 + j],
-                            96.,
-                            false,
-                        )),
-                );
-            }
-            rows = rows.child(row);
-        }
-        div()
-            .mt(px(16.))
-            .flex()
-            .flex_col()
-            .child(divider(&p, "区域覆盖"))
-            .child(
-                text("顶部栏 / 侧边栏 / 底部栏 / 内容区 / 卡片的独立配色，跨预设保留；留空跟随主题。")
-                    .text_size(px(11.))
-                    .text_color(p.text_tertiary),
-            )
-            .child(rows)
-            .into_any_element()
-    }
-
-    fn on_hex_event(&mut self, ix: usize, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.syncing {
-            return;
-        }
-        match ev {
-            InputEvent::Focus => {
-                self.focused_hex = Some(ix);
-                cx.notify();
-            }
-            InputEvent::Blur | InputEvent::PressEnter { .. } => {
-                // 回车是明确提交：非法值提示；失焦（输入到一半点走、或清空后多按了退格）只静默退回
-                let explicit = matches!(ev, InputEvent::PressEnter { .. });
-                if !explicit {
-                    self.focused_hex = None;
-                }
-                let key = field_keys()[ix];
-                let raw = self.pickers[ix].hex.read(cx).value().trim().to_string();
-                if tc::parse_color(&raw).is_none() {
-                    // 非法输入：退回当前值
-                    let cur = self.edited().get(key).unwrap_or("").to_string();
-                    self.pickers[ix].hex.update(cx, |s, cx| s.set_value(cur, window, cx));
-                    if explicit {
-                        toast(window, cx, Toast::Warning, format!("「{raw}」不是有效的颜色值"));
-                    }
-                    cx.notify();
-                    return;
-                }
-                let dark = self.edit_dark;
-                tc::set_token(self.edited_mut(), dark, key, &raw);
-                self.sync_pickers(window, cx);
-                self.push(None, cx);
-            }
-            _ => {}
-        }
-    }
-
-    /// 基于当前编辑变体的页面底色自动派生协调色板（保留主色 + 状态色）
-    fn on_auto_fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next = self.edited().auto_fitted(self.edit_dark);
-        *self.edited_mut() = next;
-        self.sync_pickers(window, cx);
-        self.push(None, cx);
-        toast(window, cx, Toast::Success, "已按底色自动协调");
-    }
-
-    /// 重置：两份变体都回到默认配色（对齐 AppearanceForm.resetVariant → 经典蓝）
-    fn on_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.dark = ThemeColors::preset("blue", true);
-        self.light = ThemeColors::preset("blue", false);
-        self.sync_pickers(window, cx);
-        self.push(None, cx);
-        toast(window, cx, Toast::Success, "已重置为默认配色");
-    }
-
-    fn refresh_json(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.current_state().to_json();
-        self.json.update(cx, |s, cx| s.set_value(text, window, cx));
-    }
-
-    fn on_apply_json(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.json.read(cx).value().to_string();
-        match ThemeState::parse(&text) {
-            Ok(s) => {
-                self.apply_state(s, window, cx);
-                toast(window, cx, Toast::Success, "已应用 JSON 主题");
-            }
-            Err(e) => toast(window, cx, Toast::Error, e),
-        }
-    }
-
-    // ===== 导入 / 导出 =====
-
-    fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let state = self.current_state();
-        let rx = cx.prompt_for_new_path(&default_dir(), Some("byte-pass-theme.json"));
-        let win = window.window_handle();
-        self.task = Some(cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = rx.await else { return };
-            let path = with_ext(path, "json");
-            let done = std::fs::write(&path, state.to_json()).map_err(|e| e.to_string());
-            let _ = win.update(cx, |_root, window, cx| {
-                this.update(cx, |_this, cx| {
-                    match &done {
-                        Ok(()) => toast(window, cx, Toast::Success, format!("已导出：{}", path.display())),
-                        Err(e) => toast(window, cx, Toast::Error, format!("导出失败：{e}")),
-                    }
-                })
-                .ok();
-            });
-        }));
-    }
-
-    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("选择要导入的主题（.json）".into()),
-        });
-        let win = window.window_handle();
-        self.task = Some(cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else { return };
-            let Some(file) = paths.into_iter().next() else { return };
-            let loaded = std::fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|text| ThemeState::parse(&text));
-            let _ = win.update(cx, |_root, window, cx| {
-                this.update(cx, |this, cx| match loaded {
-                    Ok(s) => {
-                        this.apply_state(s, window, cx);
-                        toast(window, cx, Toast::Success, "主题已导入");
-                    }
-                    Err(e) => toast(window, cx, Toast::Error, e),
-                })
-                .ok();
-            });
-        }));
+        self.push(cx);
     }
 
     // ===== 版式 =====
@@ -564,156 +130,17 @@ impl AppearanceSection {
                 SharedString::from(format!("theme-card-{}", def.key)),
                 def.label,
                 &ThemeColors::preset(def.key, true),
-                4,
                 preset == def.key,
                 cb0(cx, move |this, _, cx| this.on_preset(def.key, cx)),
             ));
         }
-        grid = grid.child(preview_card(
-            &p,
-            "theme-card-custom",
-            "自定义",
-            &self.dark,
-            3,
-            preset == tc::CUSTOM,
-            cb0(cx, |this, _, cx| this.on_preset(tc::CUSTOM, cx)),
-        ));
 
-        let mode_ix = if self.follow_system { 0 } else if self.edit_dark { 2 } else { 1 };
-        let mode_row = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .mt(px(8.))
-            .child(text("明暗").text_size(px(13.)).text_color(p.text_secondary))
-            .child(segmented(
-                &p,
-                "ap-mode",
-                &["跟随系统", "浅色", "深色"],
-                mode_ix,
-                false,
-                cb(cx, |this, ix: usize, window, cx| this.on_mode_pick(ix, window, cx)),
-            ));
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .pt(px(8.))
-            .px(px(4.))
-            .child(mode_row)
-            .child(divider(&p, "配色方案"))
-            .child(grid);
-        if preset == tc::CUSTOM {
-            body = body.child(self.custom_editor(cx));
-        }
-        body = body.child(self.region_editor(cx));
-        body.into_any_element()
-    }
-
-    fn custom_editor(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = cx.palette();
-        let json_mode = self.json_mode;
-        let mut editor = div()
-            .mt(px(16.))
-            .p(px(16.))
-            .flex()
-            .flex_col()
-            .bg(p.bg_elevated)
-            .border_1()
-            .border_color(p.border_light)
-            .rounded(px(RAD_LG))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .mb(px(16.))
-                    .child(text("自定义主题配色").text_size(px(14.)).line_height(relative(1.5)).font_weight(FontWeight::SEMIBOLD).text_color(p.text_primary))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .ml_auto()
-                            .child(Button::new("theme-export", "导出").icon(IconName::Download).small().on_click(cb0(cx, |this, window, cx| this.export(window, cx))))
-                            .child(Button::new("theme-import", "导入").icon(IconName::Upload).small().on_click(cb0(cx, |this, window, cx| this.import(window, cx))))
-                            .child(pill_tabs(&p, "theme-editor-mode", &["可视化", "JSON 代码"], usize::from(json_mode), cb(cx, |this, ix: usize, window, cx| this.on_editor_mode(ix, window, cx)))),
-                    ),
-            );
-        if json_mode {
-            editor = editor.child(self.json_editor(cx));
-        } else {
-            editor = editor.child(self.visual_editor(cx));
-        }
-        editor.into_any_element()
-    }
-
-    fn visual_editor(&self, cx: &mut Context<Self>) -> Div {
-        let p = cx.palette();
-        let edit_dark = self.edit_dark;
-        let subhead = div()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .mb(px(16.))
-            .child(pill_tabs(&p, "theme-variant", &["深色", "浅色"], usize::from(!edit_dark), cb(cx, |this, ix: usize, window, cx| this.on_variant(ix, window, cx))))
-            .child(text("改动即时生效").text_size(px(11.)).text_color(p.text_tertiary))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .ml_auto()
-                    .child(Button::new("theme-autofit", "按底色自动协调").small().on_click(cb0(cx, |this, window, cx| this.on_auto_fit(window, cx))))
-                    .child(Button::new("theme-reset", "重置").small().on_click(cb0(cx, |this, window, cx| this.on_reset(window, cx)))),
-            );
-
-        let focused_hex = self.focused_hex;
-        let mut groups = div().flex().flex_col().gap(px(20.));
-        let mut ix = 0;
-        for group in TOKEN_GROUPS.iter() {
-            let mut rows = div().flex().flex_col().gap(px(8.));
-            for field in group.fields.iter() {
-                let picker = &self.pickers[ix];
-                rows = rows.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(ColorPicker::new(&picker.color).large())
-                        .child(text(field.label).flex_1().text_size(px(13.)).line_height(relative(1.5)).text_color(p.text_secondary))
-                        .child(hex_input(&p, SharedString::from(format!("theme-hex-{ix}")), &picker.hex, focused_hex == Some(ix))),
-                );
-                ix += 1;
-            }
-            groups = groups.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(text(group.label).text_size(px(11.)).line_height(relative(1.5)).font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary))
-                    .child(rows),
-            );
-        }
-
-        div().flex().flex_col().child(subhead).child(groups)
-    }
-
-    fn json_editor(&self, cx: &mut Context<Self>) -> Div {
         div()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            // 多行框自带描边和底色（输入框外观），这里只定高度和等宽字号
-            .child(div().h(px(360.)).font_family(MONO).text_size(px(13.)).child(self.f_json.clone()))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap(px(8.))
-                    .child(Button::new("theme-json-refresh", "刷新").small().on_click(cb0(cx, |this, window, cx| this.refresh_json(window, cx))))
-                    .child(Button::new("theme-json-apply", "应用").primary().small().on_click(cb0(cx, |this, window, cx| this.on_apply_json(window, cx)))),
-            )
+            .child(divider(&p, "配色方案"))
+            .child(grid)
+            .into_any_element()
     }
 
     // ===== 壁纸 =====
@@ -834,22 +261,29 @@ impl AppearanceSection {
         let controls_on = has && prefs.enabled;
         let bad: Vec<String> = list.iter().filter(|n| wp.read(cx).failed(n)).cloned().collect();
 
-        let mut body = div().flex().flex_col().pt(px(8.)).px(px(4.)).child(divider(&p, "壁纸"));
+        let mut body = div().flex().flex_col().child(divider(&p, "壁纸"));
         body = body.child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
-                .mb(px(12.))
-                .child(switch(&p, "wp-enable", prefs.enabled, true, !has, cb0(cx, |this, _, cx| this.wp_toggle(cx))))
-                .child(text("启用壁纸").text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text_secondary))
+                .justify_between()
+                .gap_4()
+                .mb(px(16.))
                 .child(
-                    text("关闭后恢复纯色面板，已上传壁纸保留。")
-                        .flex_1()
-                        .text_size(px(11.))
-                        .line_height(relative(1.6))
-                        .text_color(p.text_tertiary),
-                ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(text("启用壁纸").text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(p.text_primary))
+                        .child(
+                            text("关闭后恢复纯色面板，已上传壁纸保留。")
+                                .mt(px(3.))
+                                .text_size(px(12.))
+                                .line_height(relative(1.6))
+                                .text_color(p.text_tertiary),
+                        ),
+                )
+                .child(switch(&p, "wp-enable", prefs.enabled, true, !has, cb0(cx, |this, _, cx| this.wp_toggle(cx)))),
         );
         body = body.child(info_alert(&p, "壁纸说明", IconName::Info, wallpaper_tips(&p)).mb(px(16.)));
 
@@ -1030,8 +464,7 @@ impl AppearanceSection {
         div()
             .flex()
             .flex_col()
-            .pt(px(8.))
-            .px(px(4.))
+            
             .child(divider(&p, "基本"))
             .child(motion_row(
                 &p,
@@ -1084,7 +517,7 @@ impl AppearanceSection {
     /// 数据目录没打开时的壁纸页：保留标题，说明原因
     fn placeholder(&self, cx: &App, title: &'static str, icon_name: IconName, lines: &[&'static str]) -> AnyElement {
         let p = cx.palette();
-        let mut body = div().flex().flex_col().pt(px(8.)).px(px(4.)).child(divider(&p, title));
+        let mut body = div().flex().flex_col().child(divider(&p, title));
         let mut card = div().flex().flex_col().items_center().py(px(40.)).gap(px(6.)).border_1().border_dashed().border_color(p.border_light).rounded(px(RAD_LG)).child(icon(icon_name, 28.).text_color(p.text_disabled).mb(px(6.)));
         for (i, line) in lines.iter().enumerate() {
             card = card.child(
@@ -1108,7 +541,7 @@ impl Render for AppearanceSection {
             Sub::Wallpaper => self.wallpaper_tab(cx),
             Sub::Animation => self.animation_tab(cx),
         };
-        div().flex().flex_col().child(pane_title(&p, "外观")).child(
+        div().w_full().flex().flex_col().child(
             div()
                 .flex()
                 .gap(px(4.))
@@ -1118,29 +551,6 @@ impl Render for AppearanceSection {
                 .child(underline_tabs(&p, "appearance-sub", &["主题", "壁纸", "动画"], sub as usize, cb(cx, |this, ix: usize, _, cx| this.on_sub(ix, cx)))),
         ).child(body)
     }
-}
-
-/// 十六进制输入（.color-hex：110×26、3px 6px 内边距、弱边框、3px 圆角、等宽 12px；
-/// 聚焦时描边转主色）
-fn hex_input(p: &Palette, id: SharedString, state: &Entity<InputState>, focused: bool) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .flex_none()
-        .items_center()
-        .w(px(110.))
-        .h(px(26.))
-        .px(px(6.))
-        .rounded(px(RAD_XS))
-        .border_1()
-        .border_color(if focused { p.primary } else { p.border_light })
-        .bg(p.bg_input)
-        .font_family(MONO)
-        .text_size(px(12.))
-        .text_color(p.text_secondary)
-        // 输入框自己处理鼠标，不冒泡到窗口拖动区
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .child(div().flex_1().min_w_0().child(Input::new(state).appearance(false)))
 }
 
 /// 节分隔（a-divider orientation=left plain）：带文字的分割线上下 16px；文字两侧各留 1em，
@@ -1158,50 +568,13 @@ fn divider(p: &Palette, label: &'static str) -> Div {
         .child(line().flex_1())
 }
 
-/// 并排的小页签（.mode-tab / .editor-tab：4px 12px 内边距、1px 主边框、4px 圆角、12px；
-/// 选中 = 主色实底 + 反色文字，未选 = 弱化色）
-fn pill_tabs(p: &Palette, id_prefix: &'static str, tabs: &[&'static str], active: usize, on_pick: Rc<dyn Fn(usize, &mut Window, &mut App)>) -> Div {
-    let mut row = div().flex().items_center().gap(px(2.));
-    for (i, label) in tabs.iter().enumerate() {
-        let on = i == active;
-        let on_pick = on_pick.clone();
-        let (hbg, hfg) = (p.bg_input, p.text_primary);
-        row = row.child(
-            div()
-                .id(SharedString::from(format!("{id_prefix}-{i}")))
-                .flex()
-                .flex_none()
-                .items_center()
-                .px(px(12.))
-                .py(px(4.))
-                .rounded(px(RAD_SM))
-                .border_1()
-                .border_color(if on { p.primary } else { p.border_base })
-                .bg(if on { p.primary } else { hsla(0., 0., 0., 0.) })
-                .text_size(px(12.))
-                .line_height(relative(1.5))
-                .text_color(if on { p.on_primary } else { p.text_tertiary })
-                .cursor_pointer()
-                .when(!on, |d| d.hover(move |s| s.bg(hbg).text_color(hfg)))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    cx.stop_propagation();
-                    on_pick(i, window, cx);
-                })
-                .child(*label),
-        );
-    }
-    row
-}
-
 /// 主题预览卡片（ThemePreviewCard.vue：140×90、8px 圆角、10px 内边距、4px 主色竖条、
 /// 标题 + 三条 4px 线 + 语义色圆点；选中时主色描边 + 右下角对勾）。预览一律用深色变体
-#[allow(clippy::too_many_arguments)]
 fn preview_card(
     p: &Palette,
     id: impl Into<ElementId>,
     label: &'static str,
     c: &ThemeColors,
-    dots: usize,
     active: bool,
     on_click: Rc<dyn Fn(&mut Window, &mut App)>,
 ) -> Stateful<Div> {
@@ -1226,7 +599,7 @@ fn preview_card(
                 .child(line(0.6, pc(&c.primary_bg, p.primary_bg))),
         );
     let mut dot_row = div().flex().gap(px(4.)).mt_auto();
-    for color in [&c.success, &c.warning, &c.danger].into_iter().chain(std::iter::once(&c.info).take(usize::from(dots >= 4))) {
+    for color in [&c.success, &c.warning, &c.danger, &c.info] {
         dot_row = dot_row.child(div().size(px(8.)).rounded_full().bg(pc(color, p.text_tertiary)));
     }
     body = body.child(dot_row);
@@ -1340,7 +713,7 @@ fn wallpaper_tips(p: &Palette) -> Div {
             Frag::T("调高「遮罩」可保证文字可读。"),
         ]))
         .child(li(&[Frag::T("图片存于数据目录"), Frag::S, Frag::C("wallpapers/"), Frag::T("，随备份保存。")]))
-        .child(li(&[Frag::T("启用壁纸时推荐使用"), Frag::B("自定义主题"), Frag::T("，以便精细调整面板 / 文字颜色，保证可读性。")]))
+        .child(li(&[Frag::T("启用壁纸后如觉文字对比不足，可调高「遮罩」或换一套配色预设。")]))
 }
 
 /// .wp-row：84px 标签 + 撑满的滑块（antd Slider 左右各留 6px）+ 44px 右对齐的等宽数值

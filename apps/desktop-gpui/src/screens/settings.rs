@@ -1,27 +1,26 @@
-//! settings —— 设置页：左侧 180px 标签菜单 + 右侧内容（对齐 views/settings/index.vue）。
+//! settings —— 设置页：左侧 196px 标签菜单 + 右侧可滚动内容区。
 //!
-//! 分区：保险库 / 数据 / 偏好 / 快捷键 / 同步 / 外观 / 关于 / 开发。
+//! 分区：保险库 / 数据 / 偏好 / 快捷键 / 同步 / 外观 / 关于。
 
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use byte_pass_core::commands;
-use byte_pass_core::commands::export::{self, ExportFormat};
+use byte_pass_core::commands::export::ExportFormat;
 use byte_pass_core::model::Config;
 use byte_pass_core::vault;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::clipboard;
 use crate::events::AppEvent;
 use crate::prefs::Prefs;
+use crate::screens::settings_common::*;
 use crate::state::{AppState, SyncServerHandle};
 use crate::style::*;
-use crate::theme;
-use crate::theme_colors::ThemeColors;
 use crate::widgets::form::*;
 use crate::widgets::*;
 
@@ -117,6 +116,18 @@ impl Tab {
         }
     }
 
+    fn desc(self) -> &'static str {
+        match self {
+            Tab::Vault => "管理当前保险库、快速解锁与主密码",
+            Tab::Storage => "查看数据目录，备份、导出与导入条目",
+            Tab::Preferences => "自动锁定、剪贴板清除与关闭窗口行为",
+            Tab::Shortcuts => "录制并注册全局快捷键",
+            Tab::Sync => "局域网同步服务与移动端配对",
+            Tab::Appearance => "主题配色、壁纸与动画偏好",
+            Tab::About => "版本信息与开源许可",
+        }
+    }
+
     fn icon(self) -> IconName {
         match self {
             Tab::Vault => IconName::Lock,
@@ -143,10 +154,12 @@ pub struct SettingsScreen {
     old_pw: Entity<InputState>,
     new_pw: Entity<InputState>,
     new_pw2: Entity<InputState>,
-    // 导出 / 导入
-    export_path: Entity<InputState>,
-    import_path: Entity<InputState>,
+    // 导入：加密导出文件的密码（仅在弹窗里录入）
     import_password: Entity<InputState>,
+    /// 密码弹窗：Some(待导入路径)。解析报「需要密码」时弹出，输完重试
+    password_prompt: Option<String>,
+    /// 密码弹窗内的错误（密码为空 / 密码错误），留在弹窗里显示
+    password_error: Option<String>,
     // 偏好
     config: Config,
     // 同步
@@ -163,6 +176,10 @@ pub struct SettingsScreen {
     /// 快捷键录制中（Some(行号)）；edits 为四条快捷键的编辑值
     recording: Option<usize>,
     edits: [String; 4],
+    /// 偏好的两个下拉（自动锁定 / 剪贴板清除）
+    lock_select: Entity<SingleSelect>,
+    clip_select: Entity<SingleSelect>,
+    subs: Vec<Subscription>,
 }
 
 impl EventEmitter<SettingsEvent> for SettingsScreen {}
@@ -176,9 +193,69 @@ impl SettingsScreen {
             config.shortcuts.lock.clone(),
             config.shortcuts.toggle_window.clone(),
         );
-        let data_dir = vault::data_dir();
-        let date = chrono::Local::now().format("%Y%m%d").to_string();
-        let export_path = data_dir.join(format!("byte-pass-export-{date}.json"));
+        let old_pw = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("当前主密码"));
+        let new_pw = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("新主密码（至少 8 位，含大小写、数字、符号）"));
+        let new_pw2 = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("再次输入新主密码"));
+        let import_password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("导出密码"));
+        let mut subs = Vec::new();
+        // 新密码输入时实时刷新强度条
+        subs.push(cx.subscribe_in(&new_pw, window, |_this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                cx.notify();
+            }
+        }));
+        // 密码弹窗里回车提交
+        subs.push(cx.subscribe_in(&import_password, window, |this, _, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                if let Some(path) = this.password_prompt.clone() {
+                    this.do_import(&path, window, cx);
+                }
+            }
+        }));
+        // 偏好下拉：选中即写配置
+        let lock_select = cx.new(|_| SingleSelect::new("自动锁定时间"));
+        let clip_select = cx.new(|_| SingleSelect::new("剪贴板清除时间"));
+        lock_select.update(cx, |s, cx| {
+            s.set_options(
+                [0u32, 1, 5, 10, 15, 30, 60]
+                    .into_iter()
+                    .map(|m| {
+                        (
+                            m.to_string(),
+                            if m == 0 { "禁用".to_string() } else { format!("{m} 分钟") },
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+                cx,
+            );
+            s.set_selected(Some(config.auto_lock_minutes.to_string().as_str()), cx);
+        });
+        clip_select.update(cx, |s, cx| {
+            s.set_options(
+                [10u32, 20, 30, 60, 120]
+                    .into_iter()
+                    .map(|v| (v.to_string(), format!("{v} 秒")))
+                    .collect::<Vec<_>>(),
+                cx,
+            );
+            s.set_selected(Some(config.clipboard_clear_seconds.to_string().as_str()), cx);
+        });
+        subs.push(cx.subscribe_in(&lock_select, window, |this, _, _: &SelectEvent, _, cx| {
+            let v = this.lock_select.read(cx).selected().and_then(|s| s.parse::<u32>().ok());
+            if let Some(m) = v {
+                this.config.auto_lock_minutes = m;
+                this.save_config_now();
+                cx.notify();
+            }
+        }));
+        subs.push(cx.subscribe_in(&clip_select, window, |this, _, _: &SelectEvent, _, cx| {
+            let v = this.clip_select.read(cx).selected().and_then(|s| s.parse::<u32>().ok());
+            if let Some(s) = v {
+                this.config.clipboard_clear_seconds = s;
+                this.save_config_now();
+                cx.notify();
+            }
+        }));
         let mut this = Self {
             state,
             prefs,
@@ -187,16 +264,12 @@ impl SettingsScreen {
             appearance: None,
             error: None,
             info: None,
-            old_pw: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("当前主密码")),
-            new_pw: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("新主密码")),
-            new_pw2: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("确认新主密码")),
-            export_path: cx.new(|cx| {
-                let mut s = InputState::new(window, cx).placeholder("导出文件路径");
-                s.set_value(export_path.to_string_lossy().to_string(), window, cx);
-                s
-            }),
-            import_path: cx.new(|cx| InputState::new(window, cx).placeholder("导入文件路径")),
-            import_password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("加密导出的密码（如有）")),
+            old_pw,
+            new_pw,
+            new_pw2,
+            import_password,
+            password_prompt: None,
+            password_error: None,
             config,
             sync_status: String::new(),
             hello_ok: crate::biometric::hello_available(),
@@ -205,9 +278,10 @@ impl SettingsScreen {
             import_preview: None,
             io_task: None,
             recording: None,
-            edits: [
-                sc0, sc1, sc2, sc3,
-            ],
+            edits: [sc0, sc1, sc2, sc3],
+            lock_select: lock_select.clone(),
+            clip_select: clip_select.clone(),
+            subs,
         };
         this.refresh_sync_status();
         // 快捷键录制：record 期间截获组合键；Esc 取消
@@ -290,17 +364,25 @@ impl SettingsScreen {
 
     // ===== 保险库 =====
 
-    fn change_password(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn change_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let old = self.old_pw.read(cx).value().to_string();
         let new = self.new_pw.read(cx).value().to_string();
         let new2 = self.new_pw2.read(cx).value().to_string();
-        if new.chars().count() < 8 {
-            self.error = Some("新主密码至少 8 位".into());
+        if old.is_empty() {
+            self.error = Some("请输入当前主密码".into());
+            self.info = None;
             cx.notify();
             return;
         }
         if new != new2 {
             self.error = Some("两次输入的新密码不一致".into());
+            self.info = None;
+            cx.notify();
+            return;
+        }
+        if new == old {
+            self.error = Some("新主密码不能与当前密码相同".into());
+            self.info = None;
             cx.notify();
             return;
         }
@@ -312,6 +394,7 @@ impl SettingsScreen {
             .unwrap_or_default();
         if name.is_empty() {
             self.error = Some("未解锁保险库".into());
+            self.info = None;
             cx.notify();
             return;
         }
@@ -323,12 +406,16 @@ impl SettingsScreen {
                     let mut v = self.state.vault.lock().unwrap();
                     v.master_key = Some(new_key);
                 }
+                for input in [&self.old_pw, &self.new_pw, &self.new_pw2] {
+                    input.update(cx, |s, cx| s.set_value("", window, cx));
+                }
                 self.error = None;
-                self.info = Some("主密码已修改，快速解锁需重新启用".into());
+                self.info = Some("主密码已修改，如启用过快速解锁需重新启用".into());
                 cx.notify();
             }
             Err(e) => {
                 self.error = Some(e.to_string());
+                self.info = None;
                 cx.notify();
             }
         }
@@ -490,53 +577,19 @@ impl SettingsScreen {
             let Some(file) = paths.into_iter().next() else { return };
             let _ = win.update(cx, |_root, window, cx| {
                 this.update(cx, |this, cx| {
-                    let s = file.to_string_lossy().to_string();
-                    this.import_path.update(cx, |s2, cx| s2.set_value(s, window, cx));
-                    this.do_import(window, cx);
+                    this.do_import(&file.to_string_lossy(), window, cx);
                 })
                 .ok();
             });
         }));
     }
 
-    fn do_export(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.export_path.read(cx).value().trim().to_string();
-        if path.is_empty() {
-            self.error = Some("请填写导出路径".into());
-            cx.notify();
-            return;
-        }
-        let entries = {
-            let v = self.state.vault.lock().unwrap();
-            v.entries.clone()
-        };
-        let fmt = if path.to_lowercase().ends_with(".csv") {
-            ExportFormat::Csv
-        } else {
-            ExportFormat::Json
-        };
-        match commands::export::export_entries(&entries, fmt, std::path::Path::new(&path), None) {
-            Ok(n) => {
-                self.error = None;
-                self.info = Some(format!("已导出 {n} 条到 {path}"));
-            }
-            Err(e) => self.error = Some(e.to_string()),
-        }
-        cx.notify();
-    }
-
-    fn do_import(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.import_path.read(cx).value().trim().to_string();
-        if path.is_empty() {
-            self.error = Some("请填写导入路径".into());
-            cx.notify();
-            return;
-        }
+    fn do_import(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let from_prompt = self.password_prompt.is_some();
         let pw = self.import_password.read(cx).value().to_string();
         let pw = if pw.is_empty() { None } else { Some(pw) };
-        match commands::export::parse_import_entries(std::path::Path::new(&path), pw.as_deref()) {
+        match commands::export::parse_import_entries(std::path::Path::new(path), pw.as_deref()) {
             Ok(items) => {
-                // 预览：空标题 / 文件内重复 / 与库内条目重复 → Skipped
                 let v = self.state.vault.lock().unwrap();
                 let mut seen = std::collections::HashSet::new();
                 let rows: Vec<ImportRow> = items
@@ -560,6 +613,9 @@ impl SettingsScreen {
                     })
                     .collect();
                 drop(v);
+                self.password_prompt = None;
+                self.password_error = None;
+                self.import_password.update(cx, |s2, cx| s2.set_value("", window, cx));
                 if rows.is_empty() {
                     self.info = Some("文件里没有可导入的条目".into());
                 } else {
@@ -570,18 +626,31 @@ impl SettingsScreen {
             }
             Err(e) => {
                 let msg = e.to_string();
-                self.error = Some(if msg.contains(byte_pass_core::commands::export::ERR_NEED_PASSWORD) {
-                    "该文件为加密导出，请填写导出密码后重试".into()
+                if msg.contains(byte_pass_core::commands::export::ERR_NEED_PASSWORD) {
+                    // 加密导出：弹密码框；已弹过说明刚输入的密码不对
+                    if !from_prompt {
+                        self.password_prompt = Some(path.to_string());
+                        self.password_error = None;
+                        let fh = self.import_password.focus_handle(cx);
+                        window.focus(&fh, cx);
+                    } else if self.import_password.read(cx).value().is_empty() {
+                        self.password_error = Some("请输入导出密码".into());
+                    } else {
+                        self.password_error = Some("密码错误，请重试".into());
+                    }
+                    self.error = None;
+                } else if from_prompt {
+                    self.password_error = Some(msg);
                 } else {
-                    msg
-                });
+                    self.error = Some(msg);
+                }
             }
         }
         cx.notify();
     }
 
-    /// 确认导入（只导未跳过的）
-    fn commit_import(&mut self, cx: &mut Context<Self>) {
+    /// 确认导入（只导未跳过的）；成功后清空导入密码
+    fn commit_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(rows) = self.import_preview.take() else { return };
         let mut v = self.state.vault.lock().unwrap();
         let mut n = 0;
@@ -592,47 +661,209 @@ impl SettingsScreen {
         }
         drop(v);
         let _ = self.state.save_now();
+        self.import_password.update(cx, |s2, cx| s2.set_value("", window, cx));
         self.info = Some(format!("已导入 {n} 条"));
         cx.emit(SettingsEvent::App(AppEvent::DataChanged));
         cx.notify();
+    }
+
+    /// 加密导出文件的密码弹窗（需要时才弹）
+    fn password_prompt_view(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let path = self.password_prompt.as_ref()?;
+        let file_name = std::path::Path::new(path)
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.clone());
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(38.))
+                            .rounded(px(RAD_MD))
+                            .bg(p.primary_bg)
+                            .child(icon(IconName::FileLock, 18.).text_color(p.primary)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                text("加密导出文件")
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text_primary),
+                            )
+                            .child(
+                                text(file_name)
+                                    .text_size(px(12.))
+                                    .font_family(MONO)
+                                    .text_color(p.text_tertiary)
+                                    .overflow_hidden()
+                                    .truncate(),
+                            ),
+                    ),
+            )
+            .child(
+                text("该文件为加密导出，请输入导出时设置的密码继续。")
+                    .text_size(px(12.))
+                    .line_height(relative(1.6))
+                    .text_color(p.text_secondary),
+            )
+            .child(field_label(p, "导出密码"))
+            .child(cx.new(|cx| TextInput::new(self.import_password.clone(), window, cx).mask_toggle()))
+            .when_some(self.password_error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(px(RAD_SM))
+                        .bg(p.danger_bg)
+                        .child(icon(IconName::CircleAlert, 13.).text_color(p.danger))
+                        .child(text(e).text_size(px(12.)).text_color(p.danger)),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .pt_2()
+                    .child(Button::new("pw-cancel", "取消").on_click(cb0(cx, |this, window, cx| {
+                        this.password_prompt = None;
+                        this.password_error = None;
+                        this.import_password.update(cx, |s, cx| s.set_value("", window, cx));
+                        cx.notify();
+                    })))
+                    .child(Button::new("pw-ok", "解密并预览").primary().on_click(cb0(cx, |this, window, cx| {
+                        let path = this.password_prompt.clone().unwrap_or_default();
+                        this.do_import(&path, window, cx);
+                    }))),
+            );
+        let card = shell_panel(p, false, p.bg_surface).w(px(440.)).p(px(24.)).child(body);
+        Some(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0., 0., 0., 0.45))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.password_prompt = None;
+                    this.password_error = None;
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .id("pw-modal-card")
+                        .child(card)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                )
+                .into_any_element(),
+        )
     }
 
     /// 导入预览弹窗
     fn import_preview_view(&mut self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
         let rows = self.import_preview.as_ref()?;
         let importable = rows.iter().filter(|r| r.reason.is_none()).count();
-        let mut list = div().id("import-rows").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
+        let skipped = rows.len() - importable;
+        let summary = if skipped == 0 {
+            format!("共 {} 条，全部可导入", rows.len())
+        } else {
+            format!("共 {} 条，可导入 {importable} 条，跳过 {skipped} 条", rows.len())
+        };
+        let mut list = div().id("import-rows").flex().flex_col().gap_1().max_h(px(340.)).overflow_y_scroll();
         for r in rows.iter() {
+            let skipped = r.reason.is_some();
             let (label, color) = match &r.reason {
                 None => ("导入".to_string(), p.success),
-                Some(why) => (format!("跳过：{why}"), p.text_tertiary),
+                Some(why) => (format!("跳过 · {why}"), p.text_tertiary),
             };
             list = list.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py(px(6.))
+                    .gap_3()
+                    .px(px(10.))
+                    .py(px(7.))
                     .rounded(px(RAD_SM))
                     .bg(p.bg_input)
-                    .child(ellipsis(r.input.title.clone()).w(px(200.)).text_size(px(12.)).text_color(p.text_primary))
-                    .child(ellipsis(r.input.username.clone()).flex_1().text_size(px(12.)).text_color(p.text_secondary))
-                    .child(text(label).text_size(px(11.)).text_color(color)),
+                    .when(skipped, |d| d.opacity(0.72))
+                    .child(
+                        icon(
+                            if skipped { IconName::CircleX } else { IconName::CircleCheck },
+                            14.,
+                        )
+                        .text_color(color),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .flex_1()
+                            .child(
+                                ellipsis(r.input.title.clone())
+                                    .text_size(px(13.))
+                                    .text_color(p.text_primary),
+                            )
+                            .when(!r.input.username.is_empty(), |d| {
+                                d.child(
+                                    ellipsis(r.input.username.clone())
+                                        .text_size(px(11.))
+                                        .text_color(p.text_secondary),
+                                )
+                            }),
+                    )
+                    .child(text(label).flex_none().text_size(px(11.)).text_color(color)),
             );
         }
         let body = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(text("导入预览").text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(p.text_primary))
-            .child(text(format!("共 {} 条，可导入 {importable} 条", rows.len())).text_size(px(12.)).text_color(p.text_secondary))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text("导入预览")
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_primary),
+                    )
+                    .child(
+                        text(summary)
+                            .ml_auto()
+                            .text_size(px(12.))
+                            .text_color(p.text_secondary),
+                    ),
+            )
             .child(list)
             .child(
                 div()
                     .flex()
                     .justify_end()
                     .gap_2()
+                    .pt_2()
                     .child(Button::new("imp-cancel", "取消").on_click(cb0(cx, |this, _w, cx| {
                         this.import_preview = None;
                         cx.notify();
@@ -641,10 +872,10 @@ impl SettingsScreen {
                         Button::new("imp-ok", format!("导入 {importable} 条"))
                             .primary()
                             .enabled(importable > 0)
-                            .on_click(cb0(cx, |this, _w, cx| this.commit_import(cx))),
+                            .on_click(cb0(cx, |this, window, cx| this.commit_import(window, cx))),
                     ),
             );
-        let card = shell_panel(p, false, p.bg_surface).w(px(560.)).p(px(24.)).child(body);
+        let card = shell_panel(p, false, p.bg_surface).w(px(600.)).p(px(24.)).child(body);
         Some(
             div()
                 .absolute()
@@ -817,18 +1048,6 @@ impl SettingsScreen {
 
     // ===== 外观 =====
 
-    fn set_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
-        self.prefs.mode = mode.to_string();
-        cx.emit(SettingsEvent::Retheme);
-        cx.notify();
-    }
-
-    fn set_preset(&mut self, preset: &str, cx: &mut Context<Self>) {
-        self.prefs.theme_preset = preset.to_string();
-        cx.emit(SettingsEvent::Retheme);
-        cx.notify();
-    }
-
     // ===== 渲染 =====
 
     fn appearance_section(
@@ -842,21 +1061,11 @@ impl SettingsScreen {
         }
         let ts = ThemeSelection {
             preset: self.prefs.theme_preset.clone(),
-            custom_light: self.prefs.custom_light.clone(),
-            custom_dark: self.prefs.custom_dark.clone(),
-            mode: Some(self.prefs.mode.clone()),
-            regions: self.prefs.regions.clone(),
         };
         let s = cx.new(|cx| AppearanceSection::new(ts, window, cx));
         cx.subscribe(&s, |this, _view, ev: &AppearanceEvent, cx| match ev {
             AppearanceEvent::Theme(ts) => {
                 this.prefs.theme_preset = ts.preset.clone();
-                this.prefs.custom_light = ts.custom_light.clone();
-                this.prefs.custom_dark = ts.custom_dark.clone();
-                this.prefs.regions = ts.regions.clone();
-                if let Some(m) = &ts.mode {
-                    this.prefs.mode = m.clone();
-                }
                 cx.emit(SettingsEvent::Retheme);
             }
             AppearanceEvent::Motion(m) => {
@@ -871,57 +1080,94 @@ impl SettingsScreen {
     }
 
     fn render_tabs(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mut menu = div().w(px(180.)).flex_none().flex().flex_col().gap_1().p_2();
+        let mut menu = div().flex().flex_col().gap_1();
         for (i, tab) in Tab::ALL.iter().enumerate() {
             let active = self.tab == *tab;
             let hover = self.hover == Some(i);
+            let bg = if active {
+                p.primary_bg
+            } else if hover {
+                p.nav_hover()
+            } else {
+                hsla(0., 0., 0., 0.)
+            };
+            let fg = if active {
+                p.primary
+            } else if hover {
+                p.text_primary
+            } else {
+                p.text_secondary
+            };
             menu = menu.child(
                 div()
                     .id(format!("tab-{i}"))
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .h(px(34.))
-                    .px_3()
-                    .rounded(px(RAD_LG))
-                    .bg(if active { p.nav_active() } else if hover { p.nav_hover() } else { hsla(0., 0., 0., 0.) })
+                    .gap_3()
+                    .h(px(38.))
+                    .px(px(12.))
+                    .rounded(px(RAD_MD))
+                    .bg(bg)
                     .cursor_pointer()
-                    .child(icon(tab.icon(), 15.).text_color(if active || hover { p.text_primary } else { p.text_tertiary }))
+                    .child(icon(tab.icon(), 16.).text_color(if active { p.primary } else if hover { p.text_primary } else { p.text_tertiary }))
                     .child(
                         text(tab.label())
                             .text_size(px(13.))
-                            .text_color(if active || hover { p.text_primary } else { p.text_secondary }),
+                            .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                            .text_color(fg),
                     )
                     .on_hover(cx.listener(move |this, hov: &bool, _, cx| {
-                        this.hover = (*hov).then_some(i);
-                        cx.notify();
+                        let next = (*hov).then_some(i);
+                        if this.hover != next {
+                            this.hover = next;
+                            cx.notify();
+                        }
                     }))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.tab = *tab;
-                        cx.notify();
+                        if this.tab != *tab {
+                            this.tab = *tab;
+                            this.error = None;
+                            this.info = None;
+                            cx.notify();
+                        }
                     })),
             );
         }
-        shell_panel(p, false, p.bg_surface).child(menu)
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(196.))
+            .gap_4()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px(px(12.))
+                    .pt(px(6.))
+                    .child(
+                        text("设置")
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text_primary),
+                    )
+                    .child(
+                        text(self.tab.label())
+                            .text_size(px(12.))
+                            .text_color(p.text_tertiary),
+                    ),
+            )
+            .child(menu)
     }
 
-    fn toast_line(&self, p: &Palette) -> Div {
-        let mut line = div().flex().flex_col().gap_1();
+    /// 顶部反馈条：只显示当前这一条（错误优先于成功），带图标的着色条
+    fn toast_line(&self, p: &Palette) -> Option<Div> {
         if let Some(e) = &self.error {
-            line = line.child(text(e.clone()).text_size(px(12.)).text_color(p.danger));
+            return Some(notice_bar(p, false, e.clone()));
         }
-        if let Some(i) = &self.info {
-            line = line.child(text(i.clone()).text_size(px(12.)).text_color(p.success));
-        }
-        line
-    }
-
-    fn section_title(p: &Palette, t: &str) -> Div {
-        text(t)
-            .text_size(px(14.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text_primary)
+        self.info.as_ref().map(|i| notice_bar(p, true, i.clone()))
     }
 
     fn render_vault(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
@@ -933,465 +1179,877 @@ impl SettingsScreen {
             .unwrap_or_default();
         let hello_ok = self.hello_ok;
         let hello_on = !name.is_empty() && crate::biometric::is_sealed(&name);
-        div()
+
+        // 当前保险库
+        let info = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px(px(14.))
+            .py(px(12.))
+            .rounded(px(RAD_MD))
+            .border_1()
+            .border_color(p.border_light)
+            .bg(p.bg_input)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(34.))
+                    .rounded(px(RAD_MD))
+                    .bg(p.primary_bg)
+                    .child(icon(IconName::Lock, 16.).text_color(p.primary)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .flex_1()
+                    .child(
+                        text(if name.is_empty() { "未解锁保险库".to_string() } else { name.clone() })
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(if name.is_empty() { p.text_tertiary } else { p.text_primary }),
+                    )
+                    .child(
+                        text(if name.is_empty() { "解锁后可管理主密码与快速解锁" } else { "本地加密保险库" })
+                            .mt(px(2.))
+                            .text_size(px(12.))
+                            .text_color(p.text_tertiary),
+                    ),
+            );
+
+        // 快速解锁
+        let bio_desc = if hello_ok {
+            "启用后可用指纹 / 人脸 / PIN 快速解锁；主密钥经 DPAPI 封存，仅当前 Windows 账户可解密。"
+        } else {
+            "当前设备未检测到可用的 Windows Hello（请先在系统设置中录入指纹、人脸或 PIN）。"
+        };
+        let bio = setting_row(
+            p,
+            "Windows Hello 快速解锁",
+            Some(bio_desc.into()),
+            switch(
+                p,
+                "bio-switch",
+                hello_on,
+                false,
+                !hello_ok,
+                cb0(cx, move |this, window, cx| {
+                    this.toggle_biometric(!hello_on, window, cx);
+                }),
+            ),
+        );
+
+        // 修改主密码
+        let pw = self.new_pw.read(cx).value().to_string();
+        let pw2 = self.new_pw2.read(cx).value().to_string();
+        let old = self.old_pw.read(cx).value().to_string();
+        let can_submit = !old.is_empty() && pw.chars().count() >= 8 && pw == pw2 && pw != old;
+        let form = div()
             .flex()
             .flex_col()
             .gap_4()
-            .child(Self::section_title(p, "当前保险库"))
-            .child(text(name.clone()).text_size(px(16.)).text_color(p.primary))
-            .child(Self::section_title(p, "Windows Hello 快速解锁"))
+            .max_w(px(440.))
             .child(
-                text(if hello_ok {
-                    "启用后可用指纹 / 人脸 / PIN 快速解锁（主密钥经 DPAPI 封存，受账户保护）"
-                } else {
-                    "当前设备不支持 Windows Hello"
-                })
-                .text_size(px(12.))
-                .text_color(p.text_secondary),
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(field_label(p, "当前密码"))
+                    .child(cx.new(|cx| TextInput::new(self.old_pw.clone(), window, cx).mask_toggle())),
             )
             .child(
-                switch(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(field_label(p, "新密码"))
+                    .child(cx.new(|cx| TextInput::new(self.new_pw.clone(), window, cx).mask_toggle()))
+                    .child(strength_bar(p, &pw)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(field_label(p, "确认新密码"))
+                    .child(cx.new(|cx| TextInput::new(self.new_pw2.clone(), window, cx).mask_toggle())),
+            )
+            .child(
+                hint_text(
                     p,
-                    "bio-switch",
-                    hello_on,
-                    false,
-                    !hello_ok,
-                    cb0(cx, move |this, window, cx| {
-                        this.toggle_biometric(!hello_on, window, cx);
-                    }),
-                ),
+                    "至少 8 位，且同时包含大小写字母、数字和符号。修改后需重新启用 Windows Hello 快速解锁；忘记主密码将无法恢复数据。",
+                )
+                .max_w(px(420.)),
             )
-            .child(Self::section_title(p, "修改主密码"))
-            .child(form_label(p, "当前密码", true))
-            .child(cx.new(|cx| TextInput::new(self.old_pw.clone(), window, cx)))
-            .child(form_label(p, "新密码", true))
-            .child(cx.new(|cx| TextInput::new(self.new_pw.clone(), window, cx).mask_toggle()))
-            .child(form_label(p, "确认新密码", true))
-            .child(cx.new(|cx| TextInput::new(self.new_pw2.clone(), window, cx).mask_toggle()))
             .child(
-                Button::new("change-pw", "修改密码")
-                    .primary()
-                    .on_click(cb0(cx, |this, window, cx| this.change_password(window, cx))),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .pt_1()
+                    .child(
+                        Button::new("change-pw", "修改主密码")
+                            .primary()
+                            .enabled(can_submit)
+                            .on_click(cb0(cx, |this, window, cx| this.change_password(window, cx))),
+                    )
+                    .when(old.is_empty() || pw.is_empty(), |d| {
+                        d.child(text("填写上方三项后可提交").text_size(px(12.)).text_color(p.text_tertiary))
+                    }),
+            );
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                section(p, false)
+                    .child(section_head(p, "当前保险库"))
+                    .child(info),
+            )
+            .child(
+                section(p, false)
+                    .child(section_head(p, "快速解锁"))
+                    .child(bio),
+            )
+            .child(
+                section(p, true)
+                    .child(section_head(p, "修改主密码"))
+                    .child(form),
             )
     }
 
     fn render_storage(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let dir = vault::data_dir().to_string_lossy().to_string();
-        div()
+        let open_dir: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(|_w: &mut Window, _cx: &mut App| {
+            crate::win32::open_url(&byte_pass_core::vault::data_dir().to_string_lossy());
+        });
+        let dir_row = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .h(px(36.))
+                    .px(px(12.))
+                    .rounded(px(RAD_MD))
+                    .border_1()
+                    .border_color(p.border_light)
+                    .bg(p.bg_input)
+                    .child(
+                        ellipsis(dir)
+                            .text_size(px(12.))
+                            .font_family(MONO)
+                            .text_color(p.text_secondary),
+                    ),
+            )
+            .child(
+                Button::new("open-data-dir", "打开目录")
+                    .icon(IconName::FolderOpen)
+                    .on_click(open_dir),
+            );
+
+        let export = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(Self::section_title(p, "数据目录"))
-            .child(text(dir).text_size(px(12.)).text_color(p.text_secondary))
+            .child(warn_row(
+                p,
+                "JSON / CSV 导出文件包含明文密码，请妥善保管，不要随意外传或长期留在公共目录。",
+            ))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(Button::new("open-data-dir", "打开目录").small().on_click(std::rc::Rc::new(|_w: &mut Window, _cx: &mut App| { crate::win32::open_url(&byte_pass_core::vault::data_dir().to_string_lossy().as_ref()); }))),
+                    .child(
+                        Button::new("do-export-json", "导出 JSON…")
+                            .primary()
+                            .icon(IconName::Download)
+                            .on_click(cb0(cx, |this, window, cx| {
+                                this.export_dialog(false, window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("do-export-csv", "导出 CSV…")
+                            .icon(IconName::FileText)
+                            .on_click(cb0(cx, |this, window, cx| {
+                                this.export_dialog(true, window, cx);
+                            })),
+                    ),
             )
-            .child(
-                text("加密采用 Argon2id 派生 + XChaCha20-Poly1305；导出文件为明文，请妥善保管。")
-                    .text_size(px(11.))
-                    .text_color(p.text_tertiary),
-            )
-            .child(Self::section_title(p, "导出条目"))
-            .child(form_label(p, "导出路径（.json / .csv）", true))
-            .child(cx.new(|cx| TextInput::new(self.export_path.clone(), window, cx)))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(Button::new("do-export", "导出").primary().on_click(cb0(cx, |this, window, cx| {
-                        this.do_export(window, cx);
-                    })))
-                    .child(Button::new("do-export-json", "导出 JSON…").on_click(cb0(cx, |this, window, cx| {
-                        this.export_dialog(false, window, cx);
-                    })))
-                    .child(Button::new("do-export-csv", "导出 CSV…").on_click(cb0(cx, |this, window, cx| {
-                        this.export_dialog(true, window, cx);
-                    }))),
-            )
-            .child(Self::section_title(p, "导入条目"))
-            .child(form_label(p, "导入路径", true))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(div().flex_1().child(cx.new(|cx| TextInput::new(self.import_path.clone(), window, cx))))
-                    .child(Button::new("pick-import", "选择文件…").on_click(cb0(cx, |this, window, cx| {
-                        this.import_dialog(window, cx);
-                    }))),
-            )
-            .child(form_label(p, "加密导出密码（如有）", false))
-            .child(cx.new(|cx| TextInput::new(self.import_password.clone(), window, cx).mask_toggle()))
-            .child(
-                Button::new("do-import", "导入").primary().on_click(cb0(cx, |this, window, cx| {
-                    this.do_import(window, cx);
-                })),
-            )
-    }
+            .child(hint_text(
+                p,
+                "选择保存位置后导出，完成后页面会提示导出的条目数与落点。",
+            ));
 
-    fn render_preferences(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let mins = self.config.auto_lock_minutes;
-        let clip = self.config.clipboard_clear_seconds;
-        let chip = |p: &Palette, id: String, label: String, on: bool, on_click: Rc<dyn Fn(&mut Window, &mut App)>| {
-            div()
-                .id(id)
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(px(RAD_SM))
-                .border_1()
-                .border_color(if on { p.primary_border } else { p.border_light })
-                .bg(if on { p.primary_bg } else { p.bg_input })
-                .text_size(px(12.))
-                .text_color(if on { p.primary } else { p.text_secondary })
-                .cursor_pointer()
-                .child(text(label))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    cx.stop_propagation();
-                    on_click(window, cx);
-                })
-        };
-        let mut lock_row = div().flex().flex_wrap().gap_2();
-        for m in [0u32, 1, 5, 10, 15, 30, 60] {
-            let label = if m == 0 { "禁用".to_string() } else { format!("{m} 分钟") };
-            lock_row = lock_row.child(chip(
-                p,
-                format!("lock-{m}"),
-                label,
-                mins == m,
-                cb0(cx, move |this, _w, cx| {
-                    this.config.auto_lock_minutes = m;
-                    this.save_config_now();
-                    cx.notify();
-                }),
-            ));
-        }
-        let mut clip_row = div().flex().flex_wrap().gap_2();
-        for s in [10u32, 20, 30, 60, 120] {
-            clip_row = clip_row.child(chip(
-                p,
-                format!("clip-{s}"),
-                format!("{s} 秒"),
-                clip == s,
-                cb0(cx, move |this, _w, cx| {
-                    this.config.clipboard_clear_seconds = s;
-                    this.save_config_now();
-                    cx.notify();
-                }),
-            ));
-        }
-        div()
+        let import = div()
             .flex()
             .flex_col()
             .gap_3()
-            .child(Self::section_title(p, "自动锁定"))
-            .child(lock_row)
-            .child(Self::section_title(p, "剪贴板清除"))
-            .child(clip_row)
-            .child(Self::section_title(p, "关闭窗口"))
+            .child(hint_text(
+                p,
+                "支持 byte-pass 导出（JSON / CSV / 加密 JSON）、Chrome / Edge 浏览器导出的 CSV 与 Bitwarden 未加密 JSON。选择文件后先预览，确认无误再导入；加密导出会自动弹出密码框。",
+            ))
             .child(
-                switch(
+                div().flex().items_center().gap_2().child(
+                    Button::new("pick-import", "选择文件并导入…")
+                        .primary()
+                        .icon(IconName::Upload)
+                        .on_click(cb0(cx, |this, window, cx| {
+                            this.import_dialog(window, cx);
+                        })),
+                ),
+            );
+
+        let security = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(tip_row(p, IconName::ShieldCheck, "所有密码使用 Argon2id 密钥派生 + XChaCha20-Poly1305 加密"))
+            .child(tip_row(p, IconName::KeyRound, "主密码不落盘；忘记主密码将无法恢复数据"))
+            .child(tip_row(p, IconName::HardDrive, "建议定期把数据目录备份到安全位置"));
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                section(p, false)
+                    .child(section_head(p, "数据目录"))
+                    .child(dir_row)
+                    .child(
+                        hint_text(
+                            p,
+                            "所有保险库文件、配置与壁纸都保存在此目录；目录位置为兼容历史版本保持固定。",
+                        )
+                        .mt(px(8.)),
+                    ),
+            )
+            .child(
+                section(p, false)
+                    .child(section_head(p, "导出条目"))
+                    .child(export),
+            )
+            .child(
+                section(p, false)
+                    .child(section_head(p, "导入条目"))
+                    .child(import),
+            )
+            .child(
+                section(p, true)
+                    .child(section_head(p, "安全说明"))
+                    .child(security),
+            )
+    }
+
+    fn render_preferences(&mut self, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let lock_select = div()
+            .w(px(150.))
+            .child(single_select(&self.lock_select, "pref-lock"));
+        let clip_select = div()
+            .w(px(150.))
+            .child(single_select(&self.clip_select, "pref-clip"));
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                section(p, false).child(setting_row(
                     p,
-                    "tray-switch",
-                    self.config.hide_to_tray,
-                    false,
-                    false,
-                    cb0(cx, |this, _w, cx| {
-                        this.config.hide_to_tray = !this.config.hide_to_tray;
-                        this.save_config_now();
-                        cx.notify();
-                    }),
+                    "自动锁定",
+                    Some("闲置超过该时间后自动锁定保险库；系统锁屏或睡眠时也会立即锁定。".into()),
+                    lock_select,
+                )),
+            )
+            .child(
+                section(p, false)
+                    .child(setting_row(
+                        p,
+                        "剪贴板自动清除",
+                        Some("复制密码后，经过该时间自动清空剪贴板，避免被其他程序读取。".into()),
+                        clip_select,
+                    )),
+            )
+            .child(
+                section(p, true).child(
+                    setting_row(
+                        p,
+                        "关闭窗口时最小化到托盘",
+                        Some("开启后点击关闭按钮只隐藏窗口，可从托盘菜单重新打开或退出；关闭后点关闭按钮直接退出应用。".into()),
+                        switch(
+                            p,
+                            "tray-switch",
+                            self.config.hide_to_tray,
+                            false,
+                            false,
+                            cb0(cx, |this, _w, cx| {
+                                this.config.hide_to_tray = !this.config.hide_to_tray;
+                                this.save_config_now();
+                                cx.notify();
+                            }),
+                        ),
+                    ),
                 ),
             )
-            .child(text("开启后点关闭按钮最小化到托盘，可从托盘菜单退出").text_size(px(11.)).text_color(p.text_tertiary))
     }
 
     fn render_shortcuts(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
-        let labels = ["快速搜索", "快速添加", "锁定保险库", "显示 / 隐藏主窗口"];
-        let mut rows = div().flex().flex_col().gap_2();
-        for i in 0..4 {
+        let icons = [
+            (IconName::Search, "快速搜索", "呼出快速搜索窗口"),
+            (IconName::Plus, "快速添加", "呼出快速添加窗口"),
+            (IconName::Lock, "锁定保险库", "立即锁定当前保险库"),
+            (IconName::AppWindow, "显示 / 隐藏主窗口", "切换主窗口的显示状态"),
+        ];
+        let mut rows = div().flex().flex_col().w_full();
+        for (i, (ic, label, desc)) in icons.iter().enumerate() {
             let recording = self.recording == Some(i);
-            let value = if recording {
-                "按下快捷键…（Esc 取消）".to_string()
-            } else {
-                self.edits[i].clone()
-            };
+            let value = self.edits[i].clone();
+            let conflict = !value.is_empty()
+                && self
+                    .edits
+                    .iter()
+                    .enumerate()
+                    .any(|(j, v)| j != i && *v == value);
+            let box_ = div()
+                .id(format!("hk-{i}"))
+                .flex()
+                .items_center()
+                .justify_center()
+                .min_w(px(170.))
+                .h(px(32.))
+                .px(px(10.))
+                .rounded(px(RAD_MD))
+                .border_1()
+                .border_color(if recording {
+                    p.primary
+                } else if conflict {
+                    p.warning
+                } else {
+                    p.border_base
+                })
+                .bg(p.bg_input)
+                .font_family(MONO)
+                .text_size(px(12.))
+                .text_color(if recording { p.primary } else { p.text_primary })
+                .cursor_pointer()
+                .hover(|s| s.border_color(p.primary_border))
+                .child(text(if recording {
+                    "按下快捷键…（Esc 取消）".to_string()
+                } else if value.is_empty() {
+                    "未设置".to_string()
+                } else {
+                    value.clone()
+                }))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.recording = Some(i);
+                    this.error = None;
+                    this.info = None;
+                    cx.notify();
+                }));
+            let control = div()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap_1()
+                .child(box_)
+                .when(conflict, |d| {
+                    d.child(
+                        text("与其他快捷键冲突")
+                            .text_size(px(11.))
+                            .text_color(p.warning),
+                    )
+                });
             rows = rows.child(
+                row_sep(
+                    p,
+                    i == icons.len() - 1,
+                    icon_setting_row(p, *ic, *label, *desc, control),
+                ),
+            );
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .child(
+                section(p, false)
+                    .child(section_head(p, "全局快捷键"))
+                    .child(
+                        hint_text(
+                            p,
+                            "点击右侧快捷键框后按下新的组合键，需带 Ctrl / Alt / Shift / Win；保存后立即重新注册。",
+                        )
+                        .mb(px(6.)),
+                    )
+                    .child(rows),
+            )
+            .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .child(text(labels[i]).w(px(140.)).text_size(px(13.)).text_color(p.text_secondary))
+                    .gap_2()
+                    .pt(px(16.))
                     .child(
-                        div()
-                            .id(format!("hk-{i}"))
-                            .px_3()
-                            .py(px(4.))
-                            .rounded(px(RAD_SM))
-                            .border_1()
-                            .border_color(if recording { p.primary } else { p.border_light })
-                            .bg(p.bg_input)
-                            .font_family(MONO)
-                            .text_size(px(12.))
-                            .text_color(if recording { p.primary } else { p.text_primary })
-                            .cursor_pointer()
-                            .child(text(value))
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.recording = Some(i);
+                        Button::new("reset-sc", "恢复默认")
+                            .icon(IconName::RotateCcw)
+                            .on_click(cb0(cx, |this, _w, cx| {
+                                this.edits = [
+                                    "Ctrl+Alt+Space".into(),
+                                    "Ctrl+Alt+N".into(),
+                                    "Ctrl+Alt+L".into(),
+                                    "Ctrl+Alt+M".into(),
+                                ];
                                 this.error = None;
                                 this.info = None;
                                 cx.notify();
                             })),
+                    )
+                    .child(
+                        Button::new("save-sc", "保存并注册")
+                            .primary()
+                            .on_click(cb0(cx, |this, _w, cx| this.save_shortcuts(cx))),
                     ),
-            );
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(Self::section_title(p, "全局快捷键"))
-            .child(text("点右侧输入框后按下新组合键；需带 Ctrl / Alt / Win。保存后立即重新注册。").text_size(px(11.)).text_color(p.text_tertiary))
-            .child(rows)
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(Button::new("reset-sc", "恢复默认").on_click(cb0(cx, |this, _w, cx| {
-                        this.edits = [
-                            "Ctrl+Alt+Space".into(),
-                            "Ctrl+Alt+N".into(),
-                            "Ctrl+Alt+L".into(),
-                            "Ctrl+Alt+M".into(),
-                        ];
-                        this.error = None;
-                        cx.notify();
-                    })))
-                    .child(Button::new("save-sc", "保存并注册").primary().on_click(cb0(cx, |this, _w, cx| {
-                        this.save_shortcuts(cx);
-                    }))),
             )
     }
 
     fn render_sync(&mut self, p: &Palette, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let running = self.state.sync_server.lock().map(|h| h.is_some()).unwrap_or(false);
         let (qr, key) = self.pairing_data().unwrap_or_default();
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(Self::section_title(p, "局域网同步（供移动端配对）"))
+
+        let head = section(p, running)
             .child(
-                text("桌面端作为同步服务器，移动端扫码或粘贴配对串连接；传输密文，保险库本身端到端加密。")
-                    .text_size(px(12.))
-                    .text_color(p.text_secondary),
-            )
-            .child(
-                switch(p, "sync-switch", running, false, false, cb0(cx, |this, _w, cx| {
-                    this.toggle_sync(cx);
-                })),
-            )
-            .child(text(self.sync_status.clone()).text_size(px(12.)).text_color(p.text_tertiary))
-            .when(running && !qr.is_empty(), |d| {
-                d.child(
+                setting_row(
+                    p,
+                    "局域网同步",
+                    Some("开启后，同一局域网内的移动端可配对并同步保险库；传输内容为密文，保险库本身端到端加密。".into()),
+                    switch(p, "sync-switch", running, false, false, cb0(cx, |this, _w, cx| {
+                        this.toggle_sync(cx);
+                    })),
+                )
+                .child(
                     div()
                         .flex()
-                        .gap_4()
+                        .items_center()
+                        .gap_2()
+                        .mt(px(12.))
+                        .child(
+                            div()
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(if running { p.success } else { p.text_disabled }),
+                        )
+                        .child(
+                            text(self.sync_status.clone())
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.))
+                                .text_color(if running { p.text_secondary } else { p.text_tertiary }),
+                        ),
+                ),
+            )
+            .when(!running, |d| {
+                d.child(hint_text(p, "开启同步开关后，这里会显示配对二维码、配对串与核对码。").mt(px(8.)))
+            });
+
+        let mut page = div().flex().flex_col().w_full().child(head);
+
+        if running && !qr.is_empty() {
+            let code = self.pairing_code().unwrap_or_default();
+            let qr_card = div()
+                .flex()
+                .items_center()
+                .gap_5()
+                .p(px(16.))
+                .rounded(px(RAD_LG))
+                .border_1()
+                .border_color(p.border_light)
+                .bg(p.bg_input)
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap_2()
+                        .flex_none()
                         .child(Self::qr_view(p, &qr))
+                        .child(text("移动端扫码配对").text_size(px(11.)).text_color(p.text_tertiary)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .flex_1()
+                        .min_w_0()
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap_2()
-                                .w(px(320.))
-                                .child(Self::section_title(p, "配对串"))
+                                .gap_1()
+                                .child(text("核对码").text_size(px(12.)).text_color(p.text_secondary))
                                 .child(
-                                    ellipsis(qr.clone())
-                                        .text_size(px(11.))
+                                    text(code)
+                                        .text_size(px(30.))
                                         .font_family(MONO)
-                                        .text_color(p.text_secondary),
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(p.primary),
                                 )
                                 .child(
-                                    div().flex().gap_2()
-                                        .child(Button::new("copy-qr", "复制配对串").small().on_click(Rc::new({
-                                            let qr = qr.clone();
-                                            move |window: &mut Window, cx: &mut App| {
-                                                clipboard::copy(&qr, 0);
-                                                toast(window, cx, Toast::Success, "已复制配对串");
-                                            }
-                                        })))
-                                        .child(Button::new("copy-key", "仅复制密钥").small().on_click(Rc::new({
-                                            let key = key.clone();
-                                            move |window: &mut Window, cx: &mut App| {
-                                                clipboard::copy(&key, 0);
-                                                toast(window, cx, Toast::Success, "已复制密钥");
-                                            }
-                                        }))),
+                                    hint_text(
+                                        p,
+                                        "移动端配对时显示的 6 位码应与此一致，不一致请取消配对。",
+                                    ),
                                 ),
-                        ),
-                )
-            })
-            .when(running, |d| {
-                // 核对码：手机端配对成功后目视比对
-                let code = self.pairing_code().unwrap_or_default();
-                d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(Self::section_title(p, "核对码"))
-                        .child(
-                            text(code)
-                                .text_size(px(28.))
-                                .font_family(MONO)
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(p.primary),
                         )
                         .child(
-                            text("配对成功后与手机端显示的 6 位码比对，一致才继续。")
-                                .text_size(px(11.))
-                                .text_color(p.text_tertiary),
-                        ),
-                )
-            })
-            .when(running, |d| {
-                let rows = self.paired_rows();
-                let mut list = div().id("pair-list").flex().flex_col().gap_1();
-                if rows.is_empty() {
-                    list = list.child(text("还没有已配对的设备").text_size(px(12.)).text_color(p.text_tertiary));
-                }
-                for (i, (name, when)) in rows.iter().enumerate() {
-                    list = list.child(
-                        div()
-                            .id(format!("pair-dev-{i}"))
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .px_3()
-                            .py(px(6.))
-                            .rounded(px(RAD_SM))
-                            .bg(p.bg_input)
-                            .child(icon(IconName::Smartphone, 13.).text_color(p.text_tertiary))
-                            .child(ellipsis(name.clone()).flex_1().text_size(px(12.)).text_color(p.text_primary))
-                            .child(text(when.clone()).text_size(px(11.)).text_color(p.text_tertiary)),
-                    );
-                }
-                d.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(text("配对串").text_size(px(12.)).text_color(p.text_secondary))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .px(px(10.))
+                                        .py(px(6.))
+                                        .rounded(px(RAD_SM))
+                                        .border_1()
+                                        .border_color(p.border_light)
+                                        .bg(p.bg_surface)
+                                        .child(
+                                            ellipsis(qr.clone())
+                                                .font_family(MONO)
+                                                .text_size(px(11.))
+                                                .text_color(p.text_secondary),
+                                        ),
+                                ),
+                        )
                         .child(
                             div()
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(Self::section_title(p, "已配对设备"))
                                 .child(
-                                    Button::new("pair-refresh", "刷新")
+                                    Button::new("copy-qr", "复制配对串")
                                         .small()
-                                        .on_click(cb0(cx, |this, _w, cx| {
-                                            this.refresh_sync_status();
-                                            cx.notify();
+                                        .icon(IconName::Copy)
+                                        .on_click(Rc::new({
+                                            let qr = qr.clone();
+                                            move |window: &mut Window, cx: &mut App| {
+                                                clipboard::copy(&qr, 0);
+                                                toast(window, cx, Toast::Success, "已复制配对串");
+                                            }
+                                        })),
+                                )
+                                .child(
+                                    Button::new("copy-key", "仅复制密钥")
+                                        .small()
+                                        .icon(IconName::KeyRound)
+                                        .on_click(Rc::new({
+                                            let key = key.clone();
+                                            move |window: &mut Window, cx: &mut App| {
+                                                clipboard::copy(&key, 0);
+                                                toast(window, cx, Toast::Success, "已复制密钥");
+                                            }
                                         })),
                                 ),
+                        ),
+                );
+            page = page.child(
+                section(p, false)
+                    .child(section_head(p, "移动端配对"))
+                    .child(qr_card),
+            );
+
+            let rows = self.paired_rows();
+            let mut list = div().flex().flex_col().gap_1();
+            if rows.is_empty() {
+                list = list.child(
+                    text("还没有已配对的设备")
+                        .py(px(8.))
+                        .text_size(px(12.))
+                        .text_color(p.text_tertiary),
+                );
+            }
+            for (i, (name, when)) in rows.iter().enumerate() {
+                list = list.child(
+                    div()
+                        .id(format!("pair-dev-{i}"))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px(px(12.))
+                        .py(px(8.))
+                        .rounded(px(RAD_SM))
+                        .bg(p.bg_input)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .justify_center()
+                                .size(px(28.))
+                                .rounded(px(RAD_MD))
+                                .bg(p.bg_elevated)
+                                .child(icon(IconName::Smartphone, 14.).text_color(p.text_secondary)),
                         )
-                        .child(list),
-                )
-            })
+                        .child(ellipsis(name.clone()).text_size(px(13.)).text_color(p.text_primary))
+                        .child(text(when.clone()).flex_none().text_size(px(11.)).text_color(p.text_tertiary)),
+                );
+            }
+            page = page.child(
+                section(p, true)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .mb(px(10.))
+                            .child(section_head(p, "已配对设备").mb(px(0.)))
+                            .child(
+                                Button::new("pair-refresh", "刷新")
+                                    .small()
+                                    .icon(IconName::RefreshCw)
+                                    .on_click(cb0(cx, |this, _w, cx| {
+                                        this.refresh_sync_status();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(list),
+            );
+        }
+        page
     }
 
     fn render_about(&self, p: &Palette) -> Div {
+        let version = env!("CARGO_PKG_VERSION");
+        let year = chrono::Local::now().format("%Y").to_string();
+        let tech = |label: &'static str| {
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .px(px(10.))
+                .py(px(3.))
+                .rounded(px(RAD_SM))
+                .border_1()
+                .border_color(p.border_light)
+                .bg(p.bg_input)
+                .text_size(px(12.))
+                .text_color(p.text_secondary)
+                .child(label)
+        };
+        let link = |id: &'static str, ic: IconName, label: &'static str, url: &'static str| {
+            div()
+                .id(id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.primary)
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.75))
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    cx.stop_propagation();
+                    crate::win32::open_url(url);
+                })
+                .child(icon(ic, 14.))
+                .child(label)
+        };
+
         div()
             .flex()
             .flex_col()
-            .items_center()
-            .gap_3()
-            .py_6()
-            .child(img(crate::assets::LOGO).size(px(64.)).object_fit(ObjectFit::Contain))
+            .w_full()
             .child(
-                text("byte-pass")
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(p.text_primary),
+                section(p, false)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_4()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .size(px(56.))
+                                    .rounded(px(RAD_LG))
+                                    .border_1()
+                                    .border_color(p.border_light)
+                                    .bg(p.bg_input)
+                                    .child(img(crate::assets::LOGO).size(px(40.)).object_fit(ObjectFit::Contain)),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        text("byte-pass")
+                                            .text_size(px(20.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(p.text_primary),
+                                    )
+                                    .child(
+                                        text(format!("版本 v{version}"))
+                                            .font_family(MONO)
+                                            .text_size(px(12.))
+                                            .text_color(p.text_tertiary),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        hint_text(p, "本地优先、零知识、端到端加密的密码管理器；桌面端使用 Rust + GPUI 原生实现。")
+                            .mt(px(14.)),
+                    ),
             )
-            .child(text(format!("版本 {}", env!("CARGO_PKG_VERSION"))).text_size(px(12.)).text_color(p.text_secondary))
-            .child(text("本地优先 · 零知识 · 端到端加密密码管理器").text_size(px(12.)).text_color(p.text_tertiary))
             .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(Button::new("about-gh", "GitHub").small().on_click(std::rc::Rc::new(|_w: &mut Window, _cx: &mut App| {
-                        crate::win32::open_url("https://github.com/cicbyte/byte-pass");
-                    })))
-                    .child(Button::new("about-license", "MIT License").small().on_click(std::rc::Rc::new(|_w: &mut Window, _cx: &mut App| {
-                        crate::win32::open_url("https://github.com/cicbyte/byte-pass/blob/master/LICENSE");
-                    }))),
+                section(p, false)
+                    .child(section_head(p, "技术栈"))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(tech("Rust"))
+                            .child(tech("GPUI"))
+                            .child(tech("Argon2id"))
+                            .child(tech("XChaCha20-Poly1305"))
+                            .child(tech("WebView2")),
+                    ),
+            )
+            .child(
+                section(p, true)
+                    .child(section_head(p, "开源与许可"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_5()
+                            .child(link(
+                                "about-gh",
+                                IconName::Github,
+                                "源代码",
+                                "https://github.com/cicbyte/byte-pass",
+                            ))
+                            .child(link(
+                                "about-license",
+                                IconName::BadgeCheck,
+                                "MIT License",
+                                "https://github.com/cicbyte/byte-pass/blob/master/LICENSE",
+                            )),
+                    )
+                    .child(
+                        text(format!("© {year} cicbyte"))
+                            .mt(px(12.))
+                            .text_size(px(12.))
+                            .text_color(p.text_tertiary),
+                    ),
             )
     }
 
     fn render_content(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.tab {
-            Tab::Vault => self.render_vault(p, window, cx),
-            Tab::Storage => self.render_storage(p, window, cx),
-            Tab::Preferences => self.render_preferences(p, cx),
-            Tab::Shortcuts => self.render_shortcuts(p, cx),
-            Tab::Sync => self.render_sync(p, window, cx),
+        let tab = self.tab;
+        let body: AnyElement = match tab {
+            Tab::Vault => self.render_vault(p, window, cx).into_any_element(),
+            Tab::Storage => self.render_storage(p, window, cx).into_any_element(),
+            Tab::Preferences => self.render_preferences(p, window, cx).into_any_element(),
+            Tab::Shortcuts => self.render_shortcuts(p, cx).into_any_element(),
+            Tab::Sync => self.render_sync(p, window, cx).into_any_element(),
             Tab::Appearance => {
                 let s = self.appearance_section(window, cx);
-                div().w_full().h_full().child(s)
+                s.into_any_element()
             }
-            Tab::About => self.render_about(p),
+            Tab::About => self.render_about(p).into_any_element(),
         };
-        // 外观分区自带 pane_title，不再重复标题
-        let title = match self.tab {
-            Tab::Appearance => None,
-            t => Some(t.label()),
-        };
-        let preview = self.import_preview_view(&p, cx);
+        let header = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                text(tab.label())
+                    .text_size(px(18.))
+                    .line_height(relative(1.4))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text_primary),
+            )
+            .child(
+                text(tab.desc())
+                    .text_size(px(12.))
+                    .text_color(p.text_tertiary),
+            );
+        let notice = self.toast_line(p);
+        let inner = div()
+            .flex()
+            .flex_col()
+            .gap_5()
+            .w_full()
+            .max_w(px(920.))
+            .px(px(32.))
+            .py(px(24.))
+            .child(header)
+            .children(notice)
+            .child(body);
         div()
             .id("settings-pane-wrap")
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .flex()
+            .flex_col()
             .child(
-                shell_panel(p, false, p.bg_surface)
+                div()
+                    .id("settings-scroll")
                     .flex_1()
-                    .min_w_0()
-                    .p_6()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .children(title.map(|t| {
-                                text(t)
-                                    .text_size(px(16.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text_primary)
-                            }))
-                            .child(self.toast_line(p))
-                            .child(body),
-                    ),
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(inner),
             )
-            .children(preview)
     }
 }
 
 impl Render for SettingsScreen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
-        // 外观区取色板需要亮暗判断
-        let _ = theme::palette_for(&self.prefs);
+        let preview = self.import_preview_view(&p, cx);
+        let pw_modal = self.password_prompt_view(&p, window, cx);
         div()
             .id("settings-page")
             .size_full()
             .flex()
-            .gap_4()
-            .p_4()
-            .child(self.render_tabs(&p, cx))
+            .bg(p.bg_base)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w(px(208.))
+                    .h_full()
+                    .p_3()
+                    .border_r_1()
+                    .border_color(p.border_light)
+                    .child(self.render_tabs(&p, cx)),
+            )
             .child(self.render_content(&p, window, cx))
+            .children(preview)
+            .children(pw_modal)
     }
 }

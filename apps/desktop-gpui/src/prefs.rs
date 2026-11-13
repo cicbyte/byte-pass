@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::style::Mode;
-use crate::theme_colors::ThemeColors;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct WindowRect {
@@ -116,17 +115,9 @@ pub struct Prefs {
     pub sidebar_collapsed: bool,
     #[serde(default)]
     pub window: Option<WindowRect>,
-    /// 主题预设：paper / blue / emerald / violet / amber / rose / custom（对齐原版 PresetKey）
+    /// 主题预设：paper / blue / emerald / violet / amber / rose
     #[serde(default = "default_preset")]
     pub theme_preset: String,
-    /// 自定义色板（深 / 浅各一套；「外观 → 自定义」编辑的就是这两份）
-    #[serde(default)]
-    pub custom_dark: ThemeColors,
-    /// 区域覆盖（header/sider/footer/content/card × bg/text/textSub，跨预设保留）
-    #[serde(default)]
-    pub regions: crate::theme_colors::RegionSet,
-    #[serde(default = "default_custom_light")]
-    pub custom_light: ThemeColors,
     #[serde(default)]
     pub wallpaper: WallpaperPrefs,
     #[serde(default)]
@@ -135,10 +126,6 @@ pub struct Prefs {
 
 fn default_preset() -> String {
     "paper".into()
-}
-
-fn default_custom_light() -> ThemeColors {
-    ThemeColors::preset("paper", false)
 }
 
 fn default_mode() -> String {
@@ -152,9 +139,6 @@ impl Default for Prefs {
             sidebar_collapsed: false,
             window: None,
             theme_preset: default_preset(),
-            custom_dark: ThemeColors::default(),
-            custom_light: default_custom_light(),
-            regions: crate::theme_colors::RegionSet::default(),
             wallpaper: WallpaperPrefs::default(),
             motion: MotionPrefs::default(),
         }
@@ -168,9 +152,15 @@ impl Prefs {
     }
 
     pub fn load(path: Option<&Path>) -> Self {
-        path.and_then(|p| std::fs::read_to_string(p).ok())
+        let mut prefs: Self = path
+            .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // 旧版本存过已移除的 "custom" 预设：回落到默认纸墨
+        if !crate::theme_colors::PRESETS.iter().any(|p| p.key == prefs.theme_preset) {
+            prefs.theme_preset = default_preset();
+        }
+        prefs
     }
 
     pub fn save(&self, path: Option<&Path>) {
