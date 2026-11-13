@@ -36,7 +36,6 @@ pub struct UnlockScreen {
     password: Entity<InputState>,
     confirm: Entity<InputState>,
     hint: Entity<InputState>,
-    import_path: Entity<InputState>,
     import_name: Entity<InputState>,
     show_password: bool,
     error: Option<String>,
@@ -49,6 +48,10 @@ pub struct UnlockScreen {
     hello_task: Option<Task<()>>,
     /// 「新建 / 导入」弹窗
     modal: Option<Modal>,
+    /// 文件选择框异步任务（Task 丢弃即取消，必须留住）
+    import_task: Option<Task<()>>,
+    /// 已选中的 .bps 路径（弹窗里展示，无需手输）
+    import_file: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,7 +97,6 @@ impl UnlockScreen {
             password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("主密码")),
             confirm: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("确认主密码")),
             hint: cx.new(|cx| InputState::new(window, cx).placeholder(hint_text)),
-            import_path: cx.new(|cx| InputState::new(window, cx).placeholder(".bps 文件路径")),
             import_name: cx.new(|cx| InputState::new(window, cx).placeholder("导入后的名称")),
             show_password: false,
             error: None,
@@ -104,6 +106,8 @@ impl UnlockScreen {
             hello_vault: String::new(),
             hello_task: None,
             modal: None,
+            import_task: None,
+            import_file: None,
         };
         let _ = this.password.read(cx);
         this
@@ -284,11 +288,42 @@ impl UnlockScreen {
         }
     }
 
+    /// 系统文件选择框选 .bps（对齐 Tauri 版 open({ filters: bps })）：选中后填名称、开确认弹窗
+    fn pick_import_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("选择保险库文件（.bps）".into()),
+        });
+        let win = window.window_handle();
+        self.import_task = Some(cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Some(file) = paths.into_iter().next() else { return };
+            let _ = win.update(cx, |_root, window, cx| {
+                this.update(cx, |this, cx| {
+                    let path = file.to_string_lossy().to_string();
+                    let stem = file
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_default();
+                    this.import_file = Some(path);
+                    this.import_name.update(cx, |s, cx| s.set_value(stem, window, cx));
+                    this.error = None;
+                    this.modal = Some(Modal::Import);
+                    cx.notify();
+                })
+                .ok();
+            });
+        }));
+        cx.notify();
+    }
+
     fn do_import(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.import_path.read(cx).value().trim().to_string();
+        let path = self.import_file.clone().unwrap_or_default();
         let name = self.import_name.read(cx).value().trim().to_string();
         if path.is_empty() || name.is_empty() {
-            self.error = Some("请填写文件路径与名称".into());
+            self.error = Some("请选择文件并填写名称".into());
             cx.notify();
             return;
         }
@@ -503,9 +538,8 @@ impl UnlockScreen {
                         this.modal = Some(Modal::Create);
                         cx.notify();
                     })))
-                    .child(Button::new("btn-import-vault", "导入保险库").on_click(cb0(cx, |this, _window, cx| {
-                        this.modal = Some(Modal::Import);
-                        cx.notify();
+                    .child(Button::new("btn-import-vault", "导入保险库").on_click(cb0(cx, |this, window, cx| {
+                        this.pick_import_file(window, cx);
                     }))),
             )
     }
@@ -631,12 +665,44 @@ impl UnlockScreen {
                 ("新建保险库", body)
             }
             Modal::Import => {
+                let file_display = self.import_file.clone().unwrap_or_default();
                 let body = div()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(form_label(&p, ".bps 文件路径", true))
-                    .child(cx.new(|cx| TextInput::new(self.import_path.clone(), window, cx)))
+                    .child(form_label(&p, "保险库文件", true))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(32.))
+                                    .px(px(10.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(RAD_MD))
+                                    .border_1()
+                                    .border_color(p.border_light)
+                                    .bg(p.bg_input)
+                                    .child(
+                                        ellipsis(file_display)
+                                            .font_family(MONO)
+                                            .text_size(px(12.))
+                                            .text_color(p.text_secondary),
+                                    ),
+                            )
+                            .child(
+                                Button::new("btn-repick-import", "重新选择…")
+                                    .small()
+                                    .on_click(cb0(cx, |this, window, cx| {
+                                        this.pick_import_file(window, cx);
+                                    })),
+                            ),
+                    )
                     .child(form_label(&p, "导入后的名称", true))
                     .child(cx.new(|cx| TextInput::new(self.import_name.clone(), window, cx)))
                     .child(self.error_line(p));
