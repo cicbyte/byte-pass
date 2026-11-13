@@ -150,10 +150,14 @@ pub struct SettingsScreen {
     appearance: Option<Entity<crate::screens::settings_appearance::AppearanceSection>>,
     error: Option<String>,
     info: Option<String>,
-    // 改密表单
+    // 改密弹窗
     old_pw: Entity<InputState>,
     new_pw: Entity<InputState>,
     new_pw2: Entity<InputState>,
+    /// 修改主密码弹窗是否打开
+    pw_modal: bool,
+    /// 改密弹窗内的错误（校验失败 / 当前密码错误），留在弹窗里显示
+    pwd_error: Option<String>,
     // 导入：加密导出文件的密码（仅在弹窗里录入）
     import_password: Entity<InputState>,
     /// 密码弹窗：Some(待导入路径)。解析报「需要密码」时弹出，输完重试
@@ -204,6 +208,14 @@ impl SettingsScreen {
                 cx.notify();
             }
         }));
+        // 改密弹窗里回车提交
+        for input in [&old_pw, &new_pw, &new_pw2] {
+            subs.push(cx.subscribe_in(input, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) && this.pw_modal {
+                    this.change_password(window, cx);
+                }
+            }));
+        }
         // 密码弹窗里回车提交
         subs.push(cx.subscribe_in(&import_password, window, |this, _, ev: &InputEvent, window, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -267,6 +279,8 @@ impl SettingsScreen {
             old_pw,
             new_pw,
             new_pw2,
+            pw_modal: false,
+            pwd_error: None,
             import_password,
             password_prompt: None,
             password_error: None,
@@ -364,25 +378,50 @@ impl SettingsScreen {
 
     // ===== 保险库 =====
 
+    /// 改密弹窗：打开并清空三项与弹窗错误
+    fn open_change_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [&self.old_pw, &self.new_pw, &self.new_pw2] {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.pwd_error = None;
+        self.pw_modal = true;
+        let fh = self.old_pw.focus_handle(cx);
+        window.focus(&fh, cx);
+        cx.notify();
+    }
+
+    /// 改密弹窗：关闭并清空输入
+    fn close_change_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for input in [&self.old_pw, &self.new_pw, &self.new_pw2] {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        self.pwd_error = None;
+        self.pw_modal = false;
+        cx.notify();
+    }
+
+    /// 改密弹窗提交：失败把错误留在弹窗里（不清输入），成功关闭弹窗并清空
     fn change_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let old = self.old_pw.read(cx).value().to_string();
         let new = self.new_pw.read(cx).value().to_string();
         let new2 = self.new_pw2.read(cx).value().to_string();
         if old.is_empty() {
-            self.error = Some("请输入当前主密码".into());
-            self.info = None;
+            self.pwd_error = Some("请输入当前主密码".into());
+            cx.notify();
+            return;
+        }
+        if new.chars().count() < 8 {
+            self.pwd_error = Some("新主密码至少 8 位".into());
             cx.notify();
             return;
         }
         if new != new2 {
-            self.error = Some("两次输入的新密码不一致".into());
-            self.info = None;
+            self.pwd_error = Some("两次输入的新密码不一致".into());
             cx.notify();
             return;
         }
         if new == old {
-            self.error = Some("新主密码不能与当前密码相同".into());
-            self.info = None;
+            self.pwd_error = Some("新主密码不能与当前密码相同".into());
             cx.notify();
             return;
         }
@@ -393,8 +432,7 @@ impl SettingsScreen {
             .map(|v| v.vault_name.clone())
             .unwrap_or_default();
         if name.is_empty() {
-            self.error = Some("未解锁保险库".into());
-            self.info = None;
+            self.pwd_error = Some("未解锁保险库".into());
             cx.notify();
             return;
         }
@@ -409,13 +447,14 @@ impl SettingsScreen {
                 for input in [&self.old_pw, &self.new_pw, &self.new_pw2] {
                     input.update(cx, |s, cx| s.set_value("", window, cx));
                 }
+                self.pwd_error = None;
+                self.pw_modal = false;
                 self.error = None;
                 self.info = Some("主密码已修改，如启用过快速解锁需重新启用".into());
                 cx.notify();
             }
             Err(e) => {
-                self.error = Some(e.to_string());
-                self.info = None;
+                self.pwd_error = Some(e.to_string());
                 cx.notify();
             }
         }
@@ -665,6 +704,141 @@ impl SettingsScreen {
         self.info = Some(format!("已导入 {n} 条"));
         cx.emit(SettingsEvent::App(AppEvent::DataChanged));
         cx.notify();
+    }
+
+    /// 修改主密码弹窗（收口入口，避免把三行密码框常驻在设置页）
+    fn change_password_view(&mut self, p: &Palette, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.pw_modal {
+            return None;
+        }
+        let pw = self.new_pw.read(cx).value().to_string();
+        let pw2 = self.new_pw2.read(cx).value().to_string();
+        let old = self.old_pw.read(cx).value().to_string();
+        let can_submit = !old.is_empty() && pw.chars().count() >= 8 && pw == pw2 && pw != old;
+
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .size(px(38.))
+                            .rounded(px(RAD_MD))
+                            .bg(p.primary_bg)
+                            .child(icon(IconName::KeyRound, 18.).text_color(p.primary)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                text("修改主密码")
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text_primary),
+                            )
+                            .child(
+                                text("当前主密码用于验证身份；修改后需用新密码解锁，快速解锁需重新启用。")
+                                    .text_size(px(12.))
+                                    .line_height(relative(1.55))
+                                    .text_color(p.text_secondary),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(field_label(p, "当前密码"))
+                    .child(cx.new(|cx| TextInput::new(self.old_pw.clone(), window, cx).mask_toggle())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(field_label(p, "新密码"))
+                    .child(cx.new(|cx| TextInput::new(self.new_pw.clone(), window, cx).mask_toggle()))
+                    .child(strength_bar(p, &pw)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(field_label(p, "确认新密码"))
+                    .child(cx.new(|cx| TextInput::new(self.new_pw2.clone(), window, cx).mask_toggle())),
+            )
+            .child(hint_text(
+                p,
+                "至少 8 位，含大小写字母、数字和符号；忘记主密码将无法恢复数据。",
+            ))
+            .when_some(self.pwd_error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .rounded(px(RAD_SM))
+                        .bg(p.danger_bg)
+                        .child(icon(IconName::CircleAlert, 13.).text_color(p.danger))
+                        .child(text(e).text_size(px(12.)).text_color(p.danger)),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .items_center()
+                    .gap_2()
+                    .pt_2()
+                    .child(
+                        Button::new("cpw-cancel", "取消").on_click(cb0(cx, |this, window, cx| {
+                            this.close_change_password(window, cx);
+                        })),
+                    )
+                    .child(
+                        Button::new("cpw-ok", "修改主密码")
+                            .primary()
+                            .enabled(can_submit)
+                            .on_click(cb0(cx, |this, window, cx| this.change_password(window, cx))),
+                    ),
+            );
+        let card = shell_panel(p, false, p.bg_surface).w(px(440.)).p(px(24.)).child(body);
+        Some(
+            div()
+                .id("cpw-overlay")
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(hsla(0., 0., 0., 0.45))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    this.close_change_password(window, cx);
+                }))
+                .child(
+                    div()
+                        .id("cpw-modal-card")
+                        .child(card)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
+                )
+                .into_any_element(),
+        )
     }
 
     /// 加密导出文件的密码弹窗（需要时才弹）
@@ -1244,62 +1418,15 @@ impl SettingsScreen {
             ),
         );
 
-        // 修改主密码
-        let pw = self.new_pw.read(cx).value().to_string();
-        let pw2 = self.new_pw2.read(cx).value().to_string();
-        let old = self.old_pw.read(cx).value().to_string();
-        let can_submit = !old.is_empty() && pw.chars().count() >= 8 && pw == pw2 && pw != old;
-        let form = div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .max_w(px(440.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(field_label(p, "当前密码"))
-                    .child(cx.new(|cx| TextInput::new(self.old_pw.clone(), window, cx).mask_toggle())),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(field_label(p, "新密码"))
-                    .child(cx.new(|cx| TextInput::new(self.new_pw.clone(), window, cx).mask_toggle()))
-                    .child(strength_bar(p, &pw)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(field_label(p, "确认新密码"))
-                    .child(cx.new(|cx| TextInput::new(self.new_pw2.clone(), window, cx).mask_toggle())),
-            )
-            .child(
-                hint_text(
-                    p,
-                    "至少 8 位，且同时包含大小写字母、数字和符号。修改后需重新启用 Windows Hello 快速解锁；忘记主密码将无法恢复数据。",
-                )
-                .max_w(px(420.)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .pt_1()
-                    .child(
-                        Button::new("change-pw", "修改主密码")
-                            .primary()
-                            .enabled(can_submit)
-                            .on_click(cb0(cx, |this, window, cx| this.change_password(window, cx))),
-                    )
-                    .when(old.is_empty() || pw.is_empty(), |d| {
-                        d.child(text("填写上方三项后可提交").text_size(px(12.)).text_color(p.text_tertiary))
-                    }),
-            );
+        // 修改主密码：入口收进弹窗
+        let change_row = setting_row(
+            p,
+            "修改主密码",
+            Some("需要同时包含大小写字母、数字和符号，至少 8 位；修改后需重新启用 Windows Hello 快速解锁。".into()),
+            Button::new("open-change-pw", "修改主密码")
+                .icon(IconName::KeyRound)
+                .on_click(cb0(cx, |this, window, cx| this.open_change_password(window, cx))),
+        );
 
         div()
             .flex()
@@ -1317,8 +1444,8 @@ impl SettingsScreen {
             )
             .child(
                 section(p, true)
-                    .child(section_head(p, "修改主密码"))
-                    .child(form),
+                    .child(section_head(p, "主密码"))
+                    .child(change_row),
             )
     }
 
@@ -2031,6 +2158,7 @@ impl Render for SettingsScreen {
         let p = cx.palette();
         let preview = self.import_preview_view(&p, cx);
         let pw_modal = self.password_prompt_view(&p, window, cx);
+        let change_modal = self.change_password_view(&p, window, cx);
         div()
             .id("settings-page")
             .size_full()
@@ -2051,5 +2179,6 @@ impl Render for SettingsScreen {
             .child(self.render_content(&p, window, cx))
             .children(preview)
             .children(pw_modal)
+            .children(change_modal)
     }
 }
