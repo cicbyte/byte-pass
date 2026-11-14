@@ -10,9 +10,17 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 function Invoke-Checked {
     param([string]$Label, [string]$FilePath, [string[]]$Arguments)
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Label failed with exit code $LASTEXITCODE"
+    # 编译器的 warning 走 stderr；Stop 策略会把原生命令的 stderr 误当成终止错误
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $FilePath @Arguments
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    if ($code -ne 0) {
+        throw "$Label failed with exit code $code"
     }
 }
 
@@ -28,7 +36,8 @@ try {
     if (-not $SkipDocs) {
         Push-Location (Join-Path $Root 'apps/docs')
         try {
-            Invoke-Checked 'pnpm build (apps/docs)' 'pnpm' @('build')
+            # 用 pnpm.cmd 直走原生进程：PowerShell 包装脚本的 stderr 提示在 Stop 策略下会被当成终止错误
+            Invoke-Checked 'pnpm build (apps/docs)' 'pnpm.cmd' @('build')
         } finally {
             Pop-Location
         }
