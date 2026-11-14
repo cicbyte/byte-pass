@@ -648,8 +648,6 @@ impl App {
             .map(|v| v.vault_name.clone())
             .unwrap_or_default();
         let label = if name.is_empty() { "选择保险库".to_string() } else { name };
-        let open = self.vault_popover;
-        let anchor = self.vault_popover_bounds.get();
         let badge = div()
             .id("vault-switcher")
             .flex()
@@ -666,88 +664,108 @@ impl App {
             .child(icon(IconName::Lock, 12.).text_color(p.text_tertiary))
             .child(text(label).text_size(px(12.)).text_color(p.text_primary))
             .child(icon(IconName::ChevronDown, 10.).opacity(0.5))
-
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 cx.stop_propagation();
                 this.vault_popover = !this.vault_popover;
                 cx.notify();
             }));
-
-        let menu_el: Option<AnyElement> = if open {
-            anchor.map(|b| {
-                let this = cx.entity();
-                let mut menu = div()
-                    .absolute()
-                    .top(b.origin.y + b.size.height + px(4.))
-                    .left(b.origin.x)
-                    .w(px(220.))
-                    .py(px(6.))
-                    .rounded(px(RAD_MD))
-                    .border_1()
-                    .border_color(p.border_light)
-                    .bg(p.bg_elevated)
-                    .shadow(p.shadow_md());
-                let vaults = byte_pass_core::vault::list_vaults();
-                for v in vaults {
-                    let is_active = Some(&v.name) == this.read(cx).state.vault.lock().ok().map(|s| s.vault_name.clone()).as_ref();
-                    let name = v.name.clone();
-                    let hint = v.hint.clone();
-                    let row = div()
-                        .id(format!("vault-{name}"))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py(px(6.))
-                        .cursor_pointer()
-                        .child(
-                            text(name.clone())
-                                .text_size(px(13.))
-                                .text_color(p.text_primary),
-                        )
-                        .when(!hint.is_empty(), |d| {
-                            d.child(text(hint).text_size(px(11.)).text_color(p.text_tertiary))
-                        })
-                        .when(is_active, |d| d.child(icon(IconName::Check, 12.).text_color(p.primary)))
-                        .hover(|s| s.bg(p.hover))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.vault_popover = false;
-                            // 切换保险库 = 锁定当前 + 记下目标去解锁页
-                            this.state.lock();
-                            this.release_screens();
-                            this.pending_vault = Some(name.clone());
-                            this.unlock_mode = UnlockMode::Unlock;
-                            this.route = Route::Unlock;
-                            this.unlock = None;
-                            cx.notify();
-                        }));
-                    menu = menu.child(row);
-                }
-                menu = menu.child(
-                    div().id("vault-new").flex().items_center().gap_2().px_3().py(px(6.)).cursor_pointer()
-                        .child(icon(IconName::Plus, 12.).text_color(p.primary))
-                        .child(text("新建保险库").text_size(px(13.)).text_color(p.primary))
-                        .hover(|s| s.bg(p.hover))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.vault_popover = false;
-                            this.unlock_mode = UnlockMode::Create;
-                            this.route = Route::Unlock;
-                            this.unlock = None;
-                            cx.notify();
-                        })),
-                );
-                menu.into_any_element()
-            })
-        } else {
-            None
-        };
         div()
             .on_children_prepainted(track_bounds(&self.vault_popover_bounds))
             .child(badge)
-            .children(menu_el)
             .into_any_element()
+    }
+
+    /// 保险库切换菜单：渲染在面板外的浮层里，避免被导航栏的圆角裁剪
+    fn vault_menu_layer(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.vault_popover {
+            return None;
+        }
+        let b = self.vault_popover_bounds.get()?;
+        let p = cx.palette();
+        let active_name = self
+            .state
+            .vault
+            .lock()
+            .ok()
+            .map(|s| s.vault_name.clone())
+            .unwrap_or_default();
+        let anchor = Bounds { origin: point(b.origin.x, b.bottom() + px(4.)), size: size(b.size.width, px(0.)) };
+        let win = window.bounds().size;
+        let mask = overlay(
+            div()
+                .id("vault-menu-mask")
+                .w(win.width)
+                .h(win.height)
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.vault_popover = false;
+                    cx.notify();
+                })),
+        );
+        let mut menu = div()
+            .id("vault-menu")
+            .w(px(220.))
+            .py(px(6.))
+            .rounded(px(RAD_MD))
+            .border_1()
+            .border_color(p.border_light)
+            .bg(p.bg_elevated)
+            .shadow(p.shadow_md())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        for v in byte_pass_core::vault::list_vaults() {
+            let is_active = v.name == active_name;
+            let name = v.name.clone();
+            let hint = v.hint.clone();
+            menu = menu.child(
+                div()
+                    .id(format!("vault-{name}"))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .py(px(6.))
+                    .cursor_pointer()
+                    .child(text(name.clone()).text_size(px(13.)).text_color(p.text_primary))
+                    .when(!hint.is_empty(), |d| {
+                        d.child(text(hint).text_size(px(11.)).text_color(p.text_tertiary))
+                    })
+                    .when(is_active, |d| d.child(icon(IconName::Check, 12.).text_color(p.primary)))
+                    .hover(|s| s.bg(p.hover))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.vault_popover = false;
+                        // 切换保险库 = 锁定当前 + 记下目标去解锁页
+                        this.state.lock();
+                        this.release_screens();
+                        this.pending_vault = Some(name.clone());
+                        this.unlock_mode = UnlockMode::Unlock;
+                        this.route = Route::Unlock;
+                        this.unlock = None;
+                        cx.notify();
+                    })),
+            );
+        }
+        menu = menu.child(
+            div()
+                .id("vault-new")
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py(px(6.))
+                .cursor_pointer()
+                .child(icon(IconName::Plus, 12.).text_color(p.primary))
+                .child(text("新建保险库").text_size(px(13.)).text_color(p.primary))
+                .hover(|s| s.bg(p.hover))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.vault_popover = false;
+                    this.unlock_mode = UnlockMode::Create;
+                    this.route = Route::Unlock;
+                    this.unlock = None;
+                    cx.notify();
+                })),
+        );
+        Some(div().child(mask).child(popover_below(anchor, menu)).into_any_element())
     }
 
     fn render_navbar(&self, cx: &mut Context<Self>) -> Div {
@@ -985,6 +1003,7 @@ impl Render for App {
         root
             .when(!focus, |d| d.child(self.render_sidebar(cx)))
             .child(right)
+            .children(self.vault_menu_layer(window, cx))
             // 帧末回调：悬停状态同步（hover_resync）
             .child(
                 canvas(|_, _, _| {}, |_, _, window, _| {
