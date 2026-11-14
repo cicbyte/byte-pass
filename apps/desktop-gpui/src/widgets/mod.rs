@@ -24,6 +24,7 @@ pub use tag_input::{TagInput, TagInputEvent};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -891,6 +892,54 @@ fn next_field_id(prefix: &'static str) -> SharedString {
     format!("{prefix}-{n}").into()
 }
 
+/// 输入框内嵌动作（密码框的生成 / 生成设置等）：和显隐图标共用同一套钮样式
+pub struct InputAction {
+    id: SharedString,
+    icon: IconName,
+    tooltip: SharedString,
+    active: bool,
+    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+}
+
+/// 输入框尾部的图标动作钮：24×24、统一圆角 / 悬停底 / 选中主色，带轻提示
+fn input_action_button(
+    p: &Palette,
+    id: SharedString,
+    icon_name: IconName,
+    tooltip: SharedString,
+    active: bool,
+    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+) -> Stateful<Div> {
+    let (bg, fg) = if active {
+        (p.primary_bg, p.primary)
+    } else {
+        (hsla(0., 0., 0., 0.), p.text_secondary)
+    };
+    let (hbg, hfg) = if active {
+        (p.primary_bg, p.primary)
+    } else {
+        (p.bg_elevated, p.text_primary)
+    };
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(24.))
+        .rounded(px(RAD_SM))
+        .bg(bg)
+        .text_color(fg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hbg).text_color(hfg))
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        .child(icon(icon_name, 14.))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            on_click(window, cx);
+        })
+}
+
 /// 单行输入框视图：包一层实体自己跟焦点环，弹窗 / 列表里直接当元素用
 pub struct TextInput {
     id: SharedString,
@@ -898,6 +947,8 @@ pub struct TextInput {
     focus: bool,
     /// 右侧带「显示 / 隐藏」小眼睛（密码框）
     mask_toggle: bool,
+    /// 右侧内嵌动作（与显隐图标同款式的图标钮）
+    actions: Vec<InputAction>,
     _sub: Subscription,
     _obs: Subscription,
 }
@@ -917,12 +968,33 @@ impl TextInput {
         });
         // 任何状态变化（含 toggle mask）都重绘本输入框
         let obs = cx.observe(&state, |_, _, cx| cx.notify());
-        Self { id: next_field_id("field"), state, focus: false, mask_toggle: false, _sub: sub, _obs: obs }
+        Self {
+            id: next_field_id("field"),
+            state,
+            focus: false,
+            mask_toggle: false,
+            actions: Vec::new(),
+            _sub: sub,
+            _obs: obs,
+        }
     }
 
     /// 带小眼睛（配合 `InputState::masked`）
     pub fn mask_toggle(mut self) -> Self {
         self.mask_toggle = true;
+        self
+    }
+
+    /// 在输入框尾部内嵌一个图标动作钮（`active` 为主色选中态，如展开设置面板）
+    pub fn action(
+        mut self,
+        id: impl Into<SharedString>,
+        icon_name: IconName,
+        tooltip: impl Into<SharedString>,
+        active: bool,
+        on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+    ) -> Self {
+        self.actions.push(InputAction { id: id.into(), icon: icon_name, tooltip: tooltip.into(), active, on_click });
         self
     }
 }
@@ -985,6 +1057,41 @@ impl Render for TextInput {
         let hover_border = p.primary_border;
         let masked = self.state.read(cx).presentation().is_masked();
         let state = self.state.clone();
+        // 显隐 / 生成 / 生成设置统一为输入框尾部的 24px 图标动作钮
+        let mut trailing: Vec<AnyElement> = Vec::new();
+        if self.mask_toggle {
+            let state = self.state.clone();
+            trailing.push(
+                input_action_button(
+                    &p,
+                    SharedString::from(format!("{}-mask-toggle", self.id)),
+                    if masked { IconName::Eye } else { IconName::EyeOff },
+                    SharedString::from(if masked { "显示密码" } else { "隐藏密码" }),
+                    false,
+                    Rc::new(move |window, cx| {
+                        state.update(cx, |s, cx| {
+                            let now = !s.presentation().is_masked();
+                            s.set_masked(now, window, cx);
+                        });
+                    }),
+                )
+                .into_any_element(),
+            );
+        }
+        for action in &self.actions {
+            trailing.push(
+                input_action_button(
+                    &p,
+                    SharedString::from(format!("{}-{}", self.id, action.id)),
+                    action.icon,
+                    action.tooltip.clone(),
+                    action.active,
+                    action.on_click.clone(),
+                )
+                .into_any_element(),
+            );
+        }
+        let has_trailing = !trailing.is_empty();
         div()
             .id(self.id.clone())
             .w_full()
@@ -1004,7 +1111,8 @@ impl Render for TextInput {
                     .w_full()
                     .min_w_0()
                     .h(px(32.))
-                    .px(px(11.))
+                    .pl(px(11.))
+                    .pr(px(if has_trailing { 4. } else { 11. }))
                     .rounded(px(RAD_MD))
                     .border_1()
                     .border_color(border)
@@ -1016,31 +1124,21 @@ impl Render for TextInput {
                             .min_w_0()
                             .child(Input::new(&self.state).appearance(false)),
                     )
-                    .when(self.mask_toggle, |d| {
-                        let state = self.state.clone();
+                    .when(has_trailing, |d| {
                         d.child(
                             div()
-                                .id("mask-toggle")
                                 .flex_none()
-                                .size(px(22.))
+                                .w(px(1.))
+                                .h(px(16.))
+                                .bg(p.border_light),
+                        )
+                        .child(
+                            div()
+                                .flex_none()
                                 .flex()
                                 .items_center()
-                                .justify_center()
-                                .rounded(px(RAD_SM))
-                                .text_color(p.text_secondary)
-                                .cursor_pointer()
-                                .hover(|s| s.bg(p.bg_elevated).text_color(p.text_primary))
-                                .child(icon(
-                                    if masked { IconName::Eye } else { IconName::EyeOff },
-                                    14.,
-                                ))
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    state.update(cx, |s, cx| {
-                                        let now = !s.presentation().is_masked();
-                                        s.set_masked(now, window, cx);
-                                    });
-                                }),
+                                .gap(px(2.))
+                                .children(trailing),
                         )
                     }),
             )

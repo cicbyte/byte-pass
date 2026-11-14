@@ -620,7 +620,26 @@ impl Render for EntryEditor {
 
         let title_input = cx.new(|cx| TextInput::new(self.title.clone(), window, cx));
         let user_input = self.user_suggest.clone();
-        let pass_input = cx.new(|cx| TextInput::new(self.password.clone(), window, cx).mask_toggle());
+        // 密码框尾部动作统一成同款图标钮：显隐 / 生成 / 生成设置
+        let gen_password = cb0(cx, |this, window, cx| {
+            this.fill_password(window, cx);
+        });
+        let toggle_gen_options = cb0(cx, |this, _window, cx| {
+            this.gen_open = !this.gen_open;
+            cx.notify();
+        });
+        let pass_input = cx.new(|cx| {
+            TextInput::new(self.password.clone(), window, cx)
+                .mask_toggle()
+                .action("ed-gen", IconName::Sparkles, "生成随机密码", false, gen_password)
+                .action(
+                    "ed-gen-opts",
+                    IconName::SlidersHorizontal,
+                    if self.gen_open { "收起生成设置" } else { "生成设置" },
+                    self.gen_open,
+                    toggle_gen_options,
+                )
+        });
         let url_input = cx.new(|cx| TextInput::new(self.url.clone(), window, cx));
         let totp_input = cx.new(|cx| TextInput::new(self.totp.clone(), window, cx));
         let note_input = cx.new(|cx| TextareaInput::new(self.note.clone(), window, cx));
@@ -697,45 +716,7 @@ impl Render for EntryEditor {
             .gap_3()
             .child(self.field_row(&p, "标题", true, title_input, None, cx))
             .child(self.field_row(&p, "用户名", false, user_input, copy_user, cx))
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .gap_2()
-                    .child(div().flex_1().min_w_0().child(self.field_row(&p, "密码", false, pass_input, copy_pass, cx)))
-                    .child(
-                        div().h(px(36.)).flex().items_center().gap_1()
-                            .child(
-                                Button::new("ed-gen", "生成")
-                                    .icon(IconName::Sparkles)
-                                    .height(36.)
-                                    .on_click(cb0(cx, |this, window, cx| {
-                                        this.fill_password(window, cx);
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id("ed-gen-opts")
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .size(px(36.))
-                                    .rounded(px(RAD_MD))
-                                    .border_1()
-                                    .border_color(if self.gen_open { p.primary_border } else { p.border_base })
-                                    .bg(if self.gen_open { p.primary_bg } else { p.bg_input })
-                                    .text_color(if self.gen_open { p.primary } else { p.text_secondary })
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(p.bg_elevated).text_color(p.text_primary))
-                                    .child(icon(IconName::SlidersHorizontal, 14.))
-                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.gen_open = !this.gen_open;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
+            .child(self.field_row(&p, "密码", false, pass_input, copy_pass, cx))
             .children(self.gen_open.then(|| self.gen_options(&p, cx)))
             .child(self.field_row(&p, "网址", false, url_input, None, cx))
             .child(form_label(&p, "分类", false))

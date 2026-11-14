@@ -611,6 +611,9 @@ impl Render for QuickAdd {
             self.do_pending_clear(window, cx);
         }
         let p = cx.palette();
+        let gen_password = cb0(cx, |this, window, cx| {
+            this.generate(window, cx);
+        });
         div()
             .id("quick-add")
             .size_full()
@@ -627,15 +630,11 @@ impl Render for QuickAdd {
             )
             .child(cx.new(|cx| TextInput::new(self.title.clone(), window, cx)))
             .child(self.user_suggest.clone())
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(div().flex_1().child(cx.new(|cx| TextInput::new(self.password.clone(), window, cx).mask_toggle())))
-                    .child(Button::new("qa-gen", "生成").small().on_click(cb0(cx, |this, window, cx| {
-                        this.generate(window, cx);
-                    }))),
-            )
+            .child(cx.new(|cx| {
+                TextInput::new(self.password.clone(), window, cx)
+                    .mask_toggle()
+                    .action("qa-gen", IconName::Sparkles, "生成随机密码", false, gen_password)
+            }))
             .child(cx.new(|cx| TextInput::new(self.url.clone(), window, cx)))
             .child(
                 div()
