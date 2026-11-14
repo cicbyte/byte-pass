@@ -486,7 +486,7 @@ impl EntryEditor {
             )
     }
 
-    fn totp_block(&self, p: &Palette) -> Div {
+    fn totp_block(&self, p: &Palette) -> AnyElement {
         match &self.totp_code {
             Some((code, remain)) => {
                 let total = 30.0;
@@ -495,6 +495,18 @@ impl EntryEditor {
                 let color = if urgent { p.danger } else { p.primary };
                 let code = code.clone();
                 div()
+                    .id("totp-copy")
+                    .cursor_pointer()
+                    .tooltip(move |window, cx| Tooltip::new("点击复制验证码").build(window, cx))
+                    .hover(|s| s.border_color(p.primary_border))
+                    .on_mouse_down(MouseButton::Left, {
+                        let code = code.clone();
+                        move |_, window, cx| {
+                            cx.stop_propagation();
+                            clipboard::copy(&code, 30);
+                            toast(window, cx, Toast::Success, "已复制验证码");
+                        }
+                    })
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -516,15 +528,7 @@ impl EntryEditor {
                                     .text_color(color),
                             )
                             .child(
-                                div()
-                                    .id("totp-copy")
-                                    .cursor_pointer()
-                                    .child(text(format!("{remain}s")).text_size(px(12.)).text_color(p.text_secondary))
-                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        clipboard::copy(&code, 30);
-                                        toast(window, cx, Toast::Success, "已复制验证码");
-                                    }),
+                                text(format!("{remain}s")).text_size(px(12.)).text_color(p.text_secondary),
                             ),
                     )
                     .child(
@@ -535,8 +539,9 @@ impl EntryEditor {
                             .bg(p.bg_input)
                             .child(div().w(px(200. * frac)).h_full().rounded(px(RAD_XS)).bg(color)),
                     )
+                    .into_any_element()
             }
-            None => div(),
+            None => div().into_any_element(),
         }
     }
 }

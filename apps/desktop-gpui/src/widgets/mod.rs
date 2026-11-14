@@ -259,7 +259,7 @@ impl RenderOnce for Button {
             .bg(bg)
             .text_size(px(14.))
             .text_color(fg)
-            .when(!self.enabled, |d| d.opacity(0.5).cursor_default())
+            .when(!self.enabled, |d| d.opacity(0.5).cursor_not_allowed())
             // 空文案 = 纯图标按钮：不留图标与文字之间的间距
             .when(!self.label.is_empty(), |d| d.gap_2())
             .children(self.icon.map(|i| {

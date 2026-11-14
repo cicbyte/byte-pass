@@ -122,6 +122,7 @@ pub fn menu_body(p: &Palette, id: &'static str, items: Vec<MenuEntry>) -> Statef
                 .when(!item.disabled, |d| {
                     d.cursor_pointer().hover(move |s| s.bg(hbg).text_color(hfg))
                 })
+                .when(item.disabled, |d| d.cursor_not_allowed())
                 .when(!item.disabled, |d| {
                     d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();

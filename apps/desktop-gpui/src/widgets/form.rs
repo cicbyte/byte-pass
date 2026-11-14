@@ -75,13 +75,15 @@ pub fn link_btn_ex(
         .text_size(px(12.))
         .line_height(relative(1.))
         .text_color(fg)
-        .when_some(on_click, |d, f| {
-            d.cursor_pointer()
-                .hover(move |s| s.bg(hbg).text_color(hfg))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    cx.stop_propagation();
-                    f(window, cx);
-                })
+        .when(!disabled, |d| {
+            d.when_some(on_click, |d, f| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(hbg).text_color(hfg))
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        cx.stop_propagation();
+                        f(window, cx);
+                    })
+            })
         })
         .when(disabled, |d| d.cursor_not_allowed())
         .when(leading.is_some(), |d| d.gap(px(4.)))
@@ -133,10 +135,12 @@ pub fn radio_ex(
         })
         .when(!disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hfg)))
         .when(disabled, |d| d.cursor_not_allowed())
-        .when_some(on_click, |d, on_click| {
-            d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                cx.stop_propagation();
-                on_click(window, cx);
+        .when(!disabled, |d| {
+            d.when_some(on_click, |d, on_click| {
+                d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    on_click(window, cx);
+                })
             })
         })
         .child(
@@ -291,6 +295,7 @@ pub fn segmented(
                 .when(!disabled, |d| {
                     d.cursor_pointer().hover(move |s| s.bg(if selected { p.bg_surface } else { p.bg_elevated }))
                 })
+                .when(disabled, |d| d.cursor_not_allowed())
                 .when(!disabled, |d| {
                     d.on_mouse_down(MouseButton::Left, move |_, window, cx| {
                         cx.stop_propagation();
