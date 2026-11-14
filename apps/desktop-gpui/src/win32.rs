@@ -631,20 +631,6 @@ mod imp {
 
     // ===== 单实例 =====
 
-    /// 本进程是不是第一个实例。已有实例时把它唤到前台并返回 false（调用方应直接退出）
-    /// 距上次用户输入（键鼠）的秒数（自动锁定判定）
-    pub fn last_input_idle_secs() -> u64 {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-        unsafe {
-            let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-            if !GetLastInputInfo(&mut info).as_bool() {
-                return 0;
-            }
-            let now = windows::Win32::System::SystemInformation::GetTickCount();
-            now.wrapping_sub(info.dwTime) as u64 / 1000
-        }
-    }
-
     fn windows_credential_pids() -> Vec<u32> {
         use windows::core::BOOL;
         use windows::Win32::Foundation::LPARAM;
@@ -848,11 +834,6 @@ mod stub {
         }
         pub fn unregister_hotkey(&self, _: u32) {}
     }
-    /// 距上次用户输入的秒数（非 Windows 无实现，恒为 0 = 永不因闲置锁定）
-    pub fn last_input_idle_secs() -> u64 {
-        0
-    }
-
     /// 把 Windows Hello / 凭据验证弹窗（CredentialUIBroker）提到最前：
     /// 它不带属主窗口，默认落在主窗口后面，用户看不见
     pub fn raise_credential_dialog() {

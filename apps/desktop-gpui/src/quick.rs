@@ -150,8 +150,14 @@ impl QuickManager {
     fn on_native(&mut self, ev: crate::win32::NativeEvent, cx: &mut Context<Self>) {
         use crate::win32::NativeEvent as E;
         match ev {
-            E::Hotkey(HK_SEARCH) => self.toggle_search(cx),
-            E::Hotkey(HK_ADD) => self.toggle_add(cx),
+            E::Hotkey(HK_SEARCH) => {
+                self.state.record_activity();
+                self.toggle_search(cx);
+            }
+            E::Hotkey(HK_ADD) => {
+                self.state.record_activity();
+                self.toggle_add(cx);
+            }
             E::Hotkey(HK_LOCK) | E::TrayMenu(crate::win32::TRAY_LOCK) => {
                 self.state.lock();
                 self.state.notify_locked();
@@ -166,6 +172,7 @@ impl QuickManager {
                 cx.notify();
             }
             E::Hotkey(HK_TOGGLE) | E::TrayClick | E::TrayMenu(crate::win32::TRAY_TOGGLE) => {
+                self.state.record_activity();
                 let visible = crate::win32::is_visible(self.main_hwnd);
                 if visible {
                     crate::win32::hide(self.main_hwnd);
@@ -344,6 +351,7 @@ impl QuickSearch {
         }));
         // 键盘：上下选择、回车复制密码、Ctrl+U 用户名、Ctrl+T 验证码、Ctrl+B/Ctrl+Enter 开网址、Esc 隐藏
         this.subs.push(cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
+            this.state.record_activity();
             let ctrl = ev.keystroke.modifiers.control;
             match (ev.keystroke.key.as_str(), ctrl) {
                 ("escape", _) => {
@@ -403,6 +411,7 @@ impl QuickSearch {
 
     /// 每次唤出：清空上次查询与结果并聚焦输入框（对齐 Tauri 版 quick-search:show）
     fn on_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.record_activity();
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.results.clear();
         self.selected = 0;
@@ -475,6 +484,7 @@ impl Render for QuickSearch {
                     .text_size(px(11.))
                     .text_color(p.text_tertiary),
             )
+            .child(crate::activity::mouse_probe(self.state.clone()))
     }
 }
 
@@ -512,6 +522,7 @@ impl QuickAdd {
         };
         // 键盘：Esc 隐藏、Ctrl+Enter 保存（对齐 Tauri 版提示）
         this._subs.push(cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
+            this.state.record_activity();
             match (ev.keystroke.key.as_str(), ev.keystroke.modifiers.control) {
                 ("escape", _) => crate::win32::hide(crate::win32::hwnd_of(window)),
                 ("enter", true) => this.save(window, cx),
@@ -523,6 +534,7 @@ impl QuickAdd {
 
     /// 每次唤出：清空表单并聚焦标题（对齐 Tauri 版 quick-add:show）
     fn on_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.record_activity();
         for s in [&self.title, &self.username, &self.password, &self.url] {
             s.update(cx, |s, cx| s.set_value("", window, cx));
         }
@@ -639,5 +651,6 @@ impl Render for QuickAdd {
                     .text_size(px(11.))
                     .text_color(p.text_tertiary),
             )
+            .child(crate::activity::mouse_probe(self.state.clone()))
     }
 }

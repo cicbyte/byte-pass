@@ -6,6 +6,7 @@
 //!
 
 mod assets;
+mod activity;
 mod biometric;
 mod clipboard;
 mod docs_server;

@@ -4,7 +4,7 @@ use byte_pass_core::model::{CommonField, Entry};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 /// 内存中的 Vault 状态
@@ -151,6 +151,24 @@ impl AppState {
         }
     }
 
+    /// 记录一次应用内用户活动（键鼠操作本应用任意窗口）。
+    /// 200ms 节流避免高频 MouseMove 反复抢锁；已锁定时不记。
+    pub fn record_activity(&self) {
+        if let Ok(mut v) = self.vault.lock() {
+            if !v.is_locked && v.last_activity.elapsed() >= Duration::from_millis(200) {
+                v.record_activity();
+            }
+        }
+    }
+
+    /// 当前保险库是否已超过应用内闲置时限（minutes = 0 表示禁用自动锁定）
+    pub fn should_auto_lock(&self, minutes: u32) -> bool {
+        self.vault
+            .lock()
+            .map(|v| v.should_auto_lock(minutes))
+            .unwrap_or(false)
+    }
+
     /// 取走全部快捷键警告（取后清空）
     pub fn take_shortcut_warnings(&self) -> Vec<String> {
         self.shortcut_warnings
@@ -265,5 +283,27 @@ mod tests {
         assert_eq!(state.lock_epoch(), 1);
         state.lock(); // 已锁定再锁不重复计数
         assert_eq!(state.lock_epoch(), 1);
+    }
+
+    #[test]
+    fn auto_lock_tracks_app_activity_not_other_apps() {
+        let state = AppState::new();
+        {
+            let mut v = state.vault.lock().unwrap();
+            v.is_locked = false;
+            v.last_activity = Instant::now() - Duration::from_secs(61);
+        }
+        assert!(state.should_auto_lock(1), "应用内闲置超过 1 分钟应触发自动锁定");
+        assert!(!state.should_auto_lock(0), "0 分钟 = 禁用自动锁定");
+        assert!(!state.should_auto_lock(2), "未超过时限不锁");
+
+        // 本应用内任意操作把闲置计时清零（使用其他程序不会刷新这里）
+        state.record_activity();
+        assert!(!state.should_auto_lock(1));
+
+        state.lock();
+        assert!(!state.should_auto_lock(1), "已锁定状态不再触发");
+        state.record_activity();
+        assert!(state.vault.lock().unwrap().is_locked, "锁定时活动记录不会解锁");
     }
 }

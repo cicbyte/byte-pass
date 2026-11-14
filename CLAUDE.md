@@ -96,7 +96,7 @@ crates/core/src/
 - **加密导出导入**：`export_entries` 的 EncryptedJson 用独立随机盐；`import_entries/parse_import_entries` 接受 `password: Option<&str>`，识别信封需密码解密。
 - **Windows Hello 快速解锁**：`apps/desktop-gpui/src/biometric.rs`（DPAPI 封存 + UserConsentVerifier 弹窗，UI 线程 begin + 轮询，勿同步 `.get()`）+ 解锁页 / 设置页调用。core 的 `delete_vault` 会清理封存文件。
 - **系统锁屏联动**：`apps/desktop-gpui/src/system_events.rs`（Windows message-only 窗口监听 WTS 锁定 + 电源挂起）→ `AppState::lock()` + `notify_locked()`；`AppState::lock_epoch` 递增，快速窗口轮询到变化即隐藏并清空输入。
-- **自动锁定**：外壳 `check_auto_lock` 500ms 轮询（基于系统最后输入时间 `GetLastInputInfo`）；CLI shell = 命令执行前检查；TUI = 按键时检查超时即退出。**任何新解锁路径必须 `record_activity()`**。
+- **自动锁定**：外壳 `check_auto_lock` 500ms 轮询 `VaultState.last_activity`（按「距上次操作本应用」计时，用户在操作其他程序时也照常倒计时；`activity::mouse_probe` + `observe_keystrokes` 维护，快速窗口唤出/按键也刷新）；CLI shell = 命令执行前检查；TUI = 按键时检查超时即退出。**任何新解锁路径必须 `record_activity()`，新增窗口/输入入口也要刷新活动时间**。
 - **剪贴板自动清除**：`apps/desktop-gpui/src/clipboard.rs` 到点读取剪贴板比对，仅当仍是本次复制文本才清空；时长读 `clipboard_clear_seconds`。
 - **文档站**：`apps/desktop-gpui/src/docs_server.rs`（tiny_http `127.0.0.1:8767`）+ `webview.rs`（wry/WebView2 独立线程自带消息泵，禁止在 UI 线程创建/操作）。
 

@@ -83,6 +83,8 @@ impl App {
 
         // Esc：退出 Zen 全屏
         subs.push(cx.observe_keystrokes(|this, ev: &KeystrokeEvent, window, cx| {
+            // 键盘输入刷新自动锁定的闲置计时
+            this.state.record_activity();
             if ev.keystroke.key.as_str() == "escape" && (this.zen || window.is_fullscreen()) {
                 this.zen = false;
                 if window.is_fullscreen() {
@@ -334,9 +336,8 @@ impl App {
         if minutes == 0 {
             return;
         }
-        // 以系统级「距上次输入」为准（键鼠都算），比逐事件记活动准确
-        let idle = crate::win32::last_input_idle_secs();
-        if idle > u64::from(minutes) * 60 {
+        // 按「距上次操作本应用」计时：使用其他程序期间也继续倒计时，避免实际闲置仍不锁
+        if self.state.should_auto_lock(minutes) {
             eprintln!("[byte-pass] 闲置超时，自动锁定保险库");
             self.lock_vault(cx);
         }
@@ -1033,6 +1034,8 @@ impl Render for App {
                 .absolute()
                 .inset_0(),
             )
+            // 应用内键鼠活动探针（自动锁定计时）
+            .child(crate::activity::mouse_probe(self.state.clone()))
     }
 }
 
