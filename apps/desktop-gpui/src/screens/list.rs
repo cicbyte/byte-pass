@@ -149,6 +149,36 @@ fn copy_button(
     button
 }
 
+// 列表视图列宽：标题 / 用户名 / 分类 / 标签与 TOTP / 操作固定，备注自适应剩余宽度
+const COL_TITLE_W: f32 = 156.;
+const COL_USER_W: f32 = 124.;
+const COL_CATEGORY_W: f32 = 84.;
+const COL_ATTRS_W: f32 = 128.;
+const COL_ACTIONS_W: f32 = 96.;
+const TABLE_MIN_W: f32 = 760.;
+
+/// 列表视图表头：与数据行共用列宽与内边距
+fn table_header(p: &Palette) -> Div {
+    div()
+        .h(px(34.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap_2()
+        .bg(p.bg_elevated)
+        .border_b_1()
+        .border_color(p.border_light)
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.text_tertiary)
+        .child(div().w(px(COL_TITLE_W)).pl(px(20.)).child(text("标题 / 网址")))
+        .child(div().w(px(COL_USER_W)).child(text("用户名")))
+        .child(div().w(px(COL_CATEGORY_W)).child(text("分类")))
+        .child(div().flex_1().min_w_0().child(text("备注")))
+        .child(div().w(px(COL_ATTRS_W)).child(text("标签 / TOTP")))
+        .child(div().w(px(COL_ACTIONS_W)).flex().justify_end().child(text("操作")))
+}
+
 /// 视图记忆文件（数据目录下，键名对齐 Tauri 版 bp-list-view）
 fn view_pref_path() -> std::path::PathBuf {
     byte_pass_core::vault::data_dir().join("bp-list-view")
@@ -552,12 +582,13 @@ impl ListScreen {
             )
     }
 
-    fn entry_row(&self, p: &Palette, ix: usize, e: &Entry, cx: &mut Context<Self>) -> impl IntoElement {
+    fn entry_row(&self, p: &Palette, ix: usize, e: &Entry, last: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let e2 = e.clone();
         let favorite = e.favorite;
         let can_copy_user = !e.username.trim().is_empty();
         let can_copy_pass = !e.password.is_empty();
         let row_hover_bg = p.bg_input;
+        let has_totp = !e.totp_secret.is_empty();
         let fav_click = cb0(cx, {
             let id = e.id.clone();
             move |this, _window, cx| this.toggle_favorite(&id, cx)
@@ -576,48 +607,144 @@ impl ListScreen {
                 toast(window, cx, Toast::Success, "已复制密码");
             }
         });
+
+        let url = e.url.trim().to_string();
+        let username = e.username.trim().to_string();
+        // 备注压成单行：换行 / 连续空白折叠，避免撑高表格行
+        let note = e.note.split_whitespace().collect::<Vec<_>>().join(" ");
+        let category = if e.category.trim().is_empty() {
+            "未分类".to_string()
+        } else {
+            e.category.clone()
+        };
+        let tags_text = e.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ");
+
+        // 标题 / 网址列：两行紧凑显示，标题为主、网址弱化
+        let title_text = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .child(
+                text(e.title.clone())
+                    .min_w_0()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text_primary),
+            )
+            .when(!url.is_empty(), |d| {
+                d.child(
+                    text(url)
+                        .min_w_0()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(11.))
+                        .text_color(p.text_tertiary),
+                )
+            });
+        let title_cell = div()
+            .w(px(COL_TITLE_W))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(icon(IconName::KeyRound, 13.).text_color(p.text_tertiary))
+            .child(title_text);
+
+        // 标签 / TOTP 列：存在验证码时显示小徽标，标签以 #标签 文本单行省略
+        let mut attrs = div().w(px(COL_ATTRS_W)).min_w_0().flex().items_center().gap_1();
+        if has_totp {
+            attrs = attrs.child(
+                div()
+                    .id(format!("row-totp-{ix}"))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(3.))
+                    .h(px(20.))
+                    .px(px(6.))
+                    .rounded(px(RAD_SM))
+                    .bg(p.primary_bg)
+                    .text_color(p.primary)
+                    .child(icon(IconName::ShieldCheck, 10.))
+                    .child(text("TOTP").text_size(px(10.)).font_weight(FontWeight::MEDIUM)),
+            );
+        }
+        if tags_text.is_empty() {
+            if !has_totp {
+                attrs = attrs.child(text("—").text_size(px(12.)).text_color(p.text_disabled));
+            }
+        } else {
+            attrs = attrs.child(ellipsis(tags_text).text_size(px(11.)).text_color(p.text_secondary));
+        }
+
         div()
             .id(format!("row-{ix}"))
             .flex()
             .items_center()
-            .gap_3()
-            .px_4()
-            .h(px(44.))
-            .rounded(px(RAD_MD))
-            .border_b_1()
-            .border_color(p.border_light)
+            .gap_2()
+            .px(px(12.))
+            .h(px(48.))
+            .when(!last, |d| d.border_b_1().border_color(p.border_light))
             .hover(move |s| s.bg(row_hover_bg))
             .cursor_pointer()
-            .child(icon(IconName::KeyRound, 14.).text_color(p.text_tertiary))
-            .child(ellipsis(e.title.clone()).w(px(180.)).text_size(px(13.)).text_color(p.text_primary))
-            .child(ellipsis(e.username.clone()).flex_1().text_size(px(12.)).text_color(p.text_secondary))
+            .child(title_cell)
+            .child(
+                div().w(px(COL_USER_W)).min_w_0().flex().items_center().child(
+                    ellipsis(if username.is_empty() { "—".to_string() } else { username })
+                        .text_size(px(12.))
+                        .text_color(if can_copy_user { p.text_secondary } else { p.text_disabled }),
+                ),
+            )
+            .child(
+                div().w(px(COL_CATEGORY_W)).min_w_0().flex().items_center().child(
+                    tag(p, format!("row-cat-{ix}"), category, true).max_w(px(COL_CATEGORY_W)),
+                ),
+            )
+            .child(
+                div().flex_1().min_w_0().flex().items_center().child(
+                    ellipsis(if note.is_empty() { "—".to_string() } else { note })
+                        .text_size(px(12.))
+                        .text_color(if e.note.trim().is_empty() { p.text_disabled } else { p.text_secondary }),
+                ),
+            )
+            .child(attrs)
             .child(
                 div()
+                    .w(px(COL_ACTIONS_W))
                     .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(favorite_button(
-                        p,
-                        SharedString::from(format!("rfav-{ix}")),
-                        favorite,
-                        fav_click,
-                    ))
-                    .child(row_icon_button(
-                        p,
-                        SharedString::from(format!("rcu-{ix}")),
-                        IconName::Copy,
-                        "复制用户名",
-                        can_copy_user,
-                        user_click,
-                    ))
-                    .child(row_icon_button(
-                        p,
-                        SharedString::from(format!("rcp-{ix}")),
-                        IconName::Copy,
-                        "复制密码",
-                        can_copy_pass,
-                        pass_click,
-                    )),
+                    .justify_end()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(favorite_button(
+                                p,
+                                SharedString::from(format!("rfav-{ix}")),
+                                favorite,
+                                fav_click,
+                            ))
+                            .child(row_icon_button(
+                                p,
+                                SharedString::from(format!("rcu-{ix}")),
+                                IconName::Copy,
+                                "复制用户名",
+                                can_copy_user,
+                                user_click,
+                            ))
+                            .child(row_icon_button(
+                                p,
+                                SharedString::from(format!("rcp-{ix}")),
+                                IconName::Copy,
+                                "复制密码",
+                                can_copy_pass,
+                                pass_click,
+                            )),
+                    ),
             )
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
@@ -699,9 +826,26 @@ impl Render for ListScreen {
             }
             list = list.child(grid);
         } else {
+            let total = entries.len();
+            let mut rows = div().flex().flex_col();
             for (ix, e) in entries.iter().enumerate() {
-                list = list.child(self.entry_row(&p, ix, e, cx));
+                rows = rows.child(self.entry_row(&p, ix, e, ix + 1 == total, cx));
             }
+            // 真正的表格：带表头、列对齐；窄窗口下横向滚动而不是挤压字段
+            let table = div()
+                .id("list-table")
+                .w_full()
+                .min_w(px(TABLE_MIN_W))
+                .flex()
+                .flex_col()
+                .rounded(px(RAD_LG))
+                .border_1()
+                .border_color(p.border_light)
+                .overflow_hidden()
+                .bg(p.bg_surface)
+                .child(table_header(&p))
+                .child(rows);
+            list = list.child(div().id("list-table-scroll").w_full().overflow_x_scroll().child(table));
         }
 
         let content = div()
