@@ -765,7 +765,9 @@ impl App {
                     cx.notify();
                 })),
         );
-        Some(div().child(mask).child(popover_below(anchor, menu)).into_any_element())
+        // 浮层必须脱离文档流：直接作为根 flex 子项会多占一个 gap，右栏随之收窄 8px，
+        // 开合菜单时整页会左右跳一下（表现为闪屏）
+        Some(div().absolute().inset_0().child(mask).child(popover_below(anchor, menu)).into_any_element())
     }
 
     fn render_navbar(&self, cx: &mut Context<Self>) -> Div {
