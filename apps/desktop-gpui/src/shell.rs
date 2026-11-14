@@ -224,6 +224,10 @@ impl App {
         if self.route == route {
             return;
         }
+        // 「文档」是可选功能：未开启时没有入口，也不允许被路由进去
+        if route == Route::Docs && !self.prefs.docs_enabled {
+            return;
+        }
         // 锁定时只能待在解锁页
         if self.locked() && !route.is_focus() {
             self.route = Route::Unlock;
@@ -249,6 +253,26 @@ impl App {
         // 内嵌文档站跟随明暗
         crate::webview::set_theme(self.prefs.mode() == Mode::Dark);
         cx.refresh_windows();
+    }
+
+    /// 「内置文档」开关落地。开：起本地静态服务并预热内嵌浏览器（进文档页即显）；
+    /// 关：销毁内嵌浏览器、停掉服务、丢掉文档页缓存，正在文档页则回设置页。
+    fn set_docs_enabled(&mut self, enabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if enabled {
+            self.docs_base = crate::docs_server::ensure_running();
+            if let Some(base) = self.docs_base.clone() {
+                crate::webview::prewarm(crate::win32::hwnd_of(window), &base);
+            }
+        } else {
+            self.docs_base = None;
+            crate::webview::shutdown();
+            crate::docs_server::stop();
+            self.docs = None;
+            if self.route == Route::Docs {
+                self.route = Route::Settings;
+            }
+        }
+        cx.notify();
     }
 
     fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -494,6 +518,11 @@ impl App {
                 this.prefs.sync_nic = sp.sync_nic.clone();
                 this.save_prefs();
             }
+            crate::screens::settings::SettingsEvent::Docs(enabled) => {
+                this.prefs.docs_enabled = *enabled;
+                this.save_prefs();
+                this.set_docs_enabled(*enabled, window, cx);
+            }
             crate::screens::settings::SettingsEvent::App(e) => this.on_event(e, window, cx),
         }));
         self.settings = Some(s.clone());
@@ -604,6 +633,10 @@ impl App {
                 );
             }
             for item in items.iter() {
+                // 「文档」是可选功能：未开启时不显示入口
+                if item.key == "/docs" && !self.prefs.docs_enabled {
+                    continue;
+                }
                 let active = self.route.nav_key() == item.key;
                 nav = nav.child(self.nav_item_base(
                     &p,
@@ -977,6 +1010,10 @@ impl App {
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = cx.palette();
+        // 内置文档已关闭却还在文档页（开关刚关掉）：回设置页
+        if self.route == Route::Docs && !self.prefs.docs_enabled {
+            self.route = Route::Settings;
+        }
         // 锁定状态兜底：外部锁定后强制回解锁页
         if self.locked() && !self.route.is_focus() {
             self.route = Route::Unlock;

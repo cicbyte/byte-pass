@@ -64,8 +64,9 @@ fn main() {
             // 主题：跟随上次选的预设 + 明暗（默认纸墨暗色）
             theme::apply(cx, &theme::palette_for(&prefs));
 
-            // 文档静态服务预热
-            let docs_base = docs_server::ensure_running();
+            // 文档是可选功能：默认不带——不显示入口、不起服务、不建 WebView2。
+            // 用户在「设置 → 偏好」开启后才预热静态服务与内嵌浏览器
+            let docs_base = prefs.docs_enabled.then(docs_server::ensure_running).flatten();
 
             // 系统锁屏 / 睡眠联动锁定（Windows）
             system_events::spawn_system_lock_watcher(state.clone());
@@ -74,7 +75,7 @@ fn main() {
                 window.set_window_title("byte-pass");
                 // 托盘 / 全局快捷键 / 快速窗口（依赖主窗口句柄）
                 quick::init(state.clone(), win32::hwnd_of(window), cx);
-                // 文档内嵌浏览器预热：后台创建 + 加载好，进文档页即显
+                // 文档内嵌浏览器预热（仅开启了内置文档）：后台创建 + 加载好，进文档页即显
                 if let Some(base) = &docs_base {
                     webview::prewarm(win32::hwnd_of(window), base);
                 }

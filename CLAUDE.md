@@ -98,11 +98,11 @@ crates/core/src/
 - **系统锁屏联动**：`apps/desktop-gpui/src/system_events.rs`（Windows message-only 窗口监听 WTS 锁定 + 电源挂起）→ `AppState::lock()` + `notify_locked()`；`AppState::lock_epoch` 递增，快速窗口轮询到变化即隐藏并清空输入。
 - **自动锁定**：外壳 `check_auto_lock` 500ms 轮询 `VaultState.last_activity`（按「距上次操作本应用」计时，用户在操作其他程序时也照常倒计时；`activity::mouse_probe` + `observe_keystrokes` 维护，快速窗口唤出/按键也刷新）；CLI shell = 命令执行前检查；TUI = 按键时检查超时即退出。**任何新解锁路径必须 `record_activity()`，新增窗口/输入入口也要刷新活动时间**。
 - **剪贴板自动清除**：`apps/desktop-gpui/src/clipboard.rs` 到点读取剪贴板比对，仅当仍是本次复制文本才清空；时长读 `clipboard_clear_seconds`。
-- **文档站**：`apps/desktop-gpui/src/docs_server.rs`（tiny_http `127.0.0.1:8767`）+ `webview.rs`（wry/WebView2 独立线程自带消息泵，禁止在 UI 线程创建/操作）。
+- **文档站**：`apps/desktop-gpui/src/docs_server.rs`（tiny_http `127.0.0.1:8767`）+ `webview.rs`（wry/WebView2 独立线程自带消息泵，禁止在 UI 线程创建/操作）。**可选功能、默认关闭**（`prefs.docs_enabled`）：未开启时侧栏无「文档」入口、不起服务、不建 webview；用户在「设置 → 偏好 → 内置文档」开启后才显示并预热，关闭时 `webview::shutdown()` + `docs_server::stop()`（服务线程 ≤200ms 释放端口，可重新开启）。文档产物仍随包附带（约 1 MB），保证开启后离线可用。
 
 ### 桌面端结构（apps/desktop-gpui/src）
 
-- `main.rs`：启动、窗口选项（1280×800 / 最小 900×600 / 自绘标题栏）、单实例、文档服务预热
+- `main.rs`：启动、窗口选项（1280×800 / 最小 900×600 / 自绘标题栏）、单实例、文档服务预热（仅开启了内置文档时）
 - `shell.rs`：侧栏 / 顶栏 / 面包屑 / 内容面板 / 文档 webview 定位 / 自动锁定巡检 / 屏幕懒建缓存
 - `quick.rs`：托盘、全局快捷键、QuickSearch / QuickAdd 独立窗口（PopUp、always on top）
 - `screens/`：unlock、list、entry_form（新建/详情抽屉）、flag_list、audit、trash、meta_manager、generator（工具）、totp、docs、settings、settings_appearance、settings_common

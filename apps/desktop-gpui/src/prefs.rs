@@ -125,6 +125,10 @@ pub struct Prefs {
     /// 同步服务使用的网卡 IP（None = 自动选择局域网地址）
     #[serde(default)]
     pub sync_nic: Option<String>,
+    /// 内置文档：开启后侧栏才显示「文档」入口，并启动本地文档服务与内嵌阅读器。
+    /// 默认关闭——不显示入口、不起服务、不创建 WebView2，用户在「设置 → 偏好」里按需开启。
+    #[serde(default)]
+    pub docs_enabled: bool,
 }
 
 fn default_preset() -> String {
@@ -145,6 +149,7 @@ impl Default for Prefs {
             wallpaper: WallpaperPrefs::default(),
             motion: MotionPrefs::default(),
             sync_nic: None,
+            docs_enabled: false,
         }
     }
 }

@@ -80,6 +80,8 @@ pub enum SettingsEvent {
     Retheme,
     /// 同步网卡选择变了：外壳把 prefs 落盘
     SyncNic,
+    /// 「内置文档」开关变了：外壳落盘，并按开关启动 / 停止文档服务与内嵌浏览器、增减侧栏入口
+    Docs(bool),
     /// 转发给外壳的通用事件
     App(AppEvent),
 }
@@ -122,7 +124,7 @@ impl Tab {
         match self {
             Tab::Vault => "管理当前保险库、快速解锁与主密码",
             Tab::Storage => "查看数据目录，备份、导出与导入条目",
-            Tab::Preferences => "自动锁定、剪贴板清除与关闭窗口行为",
+            Tab::Preferences => "自动锁定、剪贴板清除、关闭窗口行为与内置文档",
             Tab::Shortcuts => "录制并注册全局快捷键",
             Tab::Sync => "局域网同步服务与移动端配对",
             Tab::Appearance => "主题配色、壁纸与动画偏好",
@@ -1645,7 +1647,7 @@ impl SettingsScreen {
                     )),
             )
             .child(
-                section(p, true).child(
+                section(p, false).child(
                     setting_row(
                         p,
                         "关闭窗口时最小化到托盘",
@@ -1664,6 +1666,31 @@ impl SettingsScreen {
                         ),
                     ),
                 ),
+            )
+            .child(
+                section(p, true).child(setting_row(
+                    p,
+                    "内置文档",
+                    Some(
+                        "开启后侧栏显示「文档」入口，并启动本地文档服务与内置阅读器（需系统已安装 WebView2 运行时）；\
+                         关闭后隐藏入口并停止文档服务与内嵌浏览器，可随时重新开启。"
+                            .into(),
+                    ),
+                    switch(
+                        p,
+                        "docs-switch",
+                        self.prefs.docs_enabled,
+                        false,
+                        false,
+                        cb0(cx, |this, _window, cx| {
+                            let next = !this.prefs.docs_enabled;
+                            this.prefs.docs_enabled = next;
+                            // 外壳负责落盘 + 启停文档服务 / 内嵌浏览器 + 侧栏入口
+                            cx.emit(SettingsEvent::Docs(next));
+                            cx.notify();
+                        }),
+                    ),
+                )),
             )
     }
 

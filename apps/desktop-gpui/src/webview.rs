@@ -35,6 +35,8 @@ enum Cmd {
     Hide,
     /// 同步深浅主题到 VitePress（documentElement class + localStorage）
     Theme(bool),
+    /// 关闭内置文档：销毁内嵌浏览器并结束工作线程（释放 WebView2 资源）
+    Shutdown,
 }
 
 /// 当前深浅（创建 webview 时也按它注入）
@@ -99,6 +101,15 @@ pub fn prewarm(hwnd: crate::win32::Hwnd, url: &str) {
     }
     ensure_worker(hwnd);
     send(Cmd::Prewarm { url: url.to_string() });
+}
+
+/// 关闭内置文档时调用：销毁内嵌浏览器、结束工作线程；之后再次 place/prewarm 会重新拉起
+pub fn shutdown() {
+    send(Cmd::Shutdown);
+    // 丢掉发送端：工作线程收到 Shutdown 后退出；下次 ensure_worker 才会重新建线程
+    if let Ok(mut guard) = TX.lock() {
+        *guard = None;
+    }
 }
 
 /// 应用主题切换（壳层 retheme 时调用）
@@ -198,6 +209,15 @@ fn worker(hwnd: crate::win32::Hwnd, rx: Receiver<Cmd>) {
                 if let Some(wv) = webview.as_ref() {
                     let _ = wv.evaluate_script(&theme_js(dark));
                 }
+            }
+            Ok(Cmd::Shutdown) => {
+                // 先销毁 WebView2 子窗口，再把销毁过程投递的窗口消息泵干净，然后退出线程
+                webview = None;
+                for _ in 0..10 {
+                    pump_messages();
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                break;
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
