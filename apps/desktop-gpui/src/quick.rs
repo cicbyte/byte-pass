@@ -484,6 +484,8 @@ pub struct QuickAdd {
     state: Arc<AppState>,
     title: Entity<InputState>,
     username: Entity<InputState>,
+    /// 用户名输入框 + 常用资料前缀联想
+    user_suggest: Entity<PrefixSuggest>,
     password: Entity<InputState>,
     url: Entity<InputState>,
     /// 锁定后待清空表单（set_value 需要 window，在 render 里做）
@@ -496,10 +498,13 @@ impl QuickAdd {
         let title_input = cx.new(|cx| InputState::new(window, cx).placeholder("标题 *"));
         let fh = title_input.focus_handle(cx);
         window.on_next_frame(move |window, cx| window.focus(&fh, cx));
+        let username = cx.new(|cx| InputState::new(window, cx).placeholder("用户名"));
+        let user_suggest = cx.new(|cx| PrefixSuggest::new(state.clone(), username.clone(), window, cx));
         let mut this = Self {
             state,
             title: title_input,
-            username: cx.new(|cx| InputState::new(window, cx).placeholder("用户名")),
+            username,
+            user_suggest,
             password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("密码 *")),
             url: cx.new(|cx| InputState::new(window, cx).placeholder("网址")),
             pending_clear: false,
@@ -609,7 +614,7 @@ impl Render for QuickAdd {
                     .text_color(p.text_primary),
             )
             .child(cx.new(|cx| TextInput::new(self.title.clone(), window, cx)))
-            .child(cx.new(|cx| TextInput::new(self.username.clone(), window, cx)))
+            .child(self.user_suggest.clone())
             .child(
                 div()
                     .flex()

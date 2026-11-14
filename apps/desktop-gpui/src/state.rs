@@ -1,6 +1,6 @@
 //! 应用状态
 
-use byte_pass_core::model::Entry;
+use byte_pass_core::model::{CommonField, Entry};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -13,6 +13,7 @@ pub struct VaultState {
     pub entries: Vec<Entry>,
     pub categories: Vec<String>,
     pub tags: Vec<String>,
+    pub common_fields: Vec<CommonField>,
     pub master_key: Option<Zeroizing<Vec<u8>>>,
     pub is_locked: bool,
     pub last_activity: Instant,
@@ -25,6 +26,7 @@ impl VaultState {
             entries: Vec::new(),
             categories: Vec::new(),
             tags: Vec::new(),
+            common_fields: Vec::new(),
             master_key: None,
             is_locked: true,
             last_activity: Instant::now(),
@@ -50,6 +52,7 @@ impl VaultState {
         self.entries.clear();
         self.categories.clear();
         self.tags.clear();
+        self.common_fields.clear();
         self.master_key = None; // drop 触发 Zeroizing 自动清零
         self.is_locked = true;
     }
@@ -191,6 +194,7 @@ impl AppState {
             entries: v.entries.clone(),
             categories: v.categories.clone(),
             tags: v.tags.clone(),
+            common_fields: v.common_fields.clone(),
         };
         drop(v);
         byte_pass_core::vault::save_vault(&name, &data, &key).map_err(|e| e.to_string())
@@ -229,12 +233,22 @@ mod tests {
             updated_at: 0,
         });
         v.master_key = Some(zeroize::Zeroizing::new(vec![1u8; 32]));
+        v.common_fields.push(CommonField {
+            id: "c1".into(),
+            kind: "email".into(),
+            label: "个人".into(),
+            value: "me@example.com".into(),
+            deleted: false,
+            created_at: 0,
+            updated_at: 0,
+        });
         v.is_locked = false;
         v.lock();
         assert!(v.is_locked);
         assert!(v.entries.is_empty());
         assert!(v.master_key.is_none());
         assert!(v.vault_name.is_empty());
+        assert!(v.common_fields.is_empty(), "锁定时常用资料（含手机/邮箱）也必须清出内存");
     }
 
     #[test]

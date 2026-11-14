@@ -1,6 +1,7 @@
 //! screens —— 各路由页面。
 
 pub mod audit;
+pub mod common_fields;
 pub mod docs;
 pub mod entry_form;
 pub mod flag_list;
@@ -15,6 +16,7 @@ pub mod trash;
 pub mod unlock;
 
 pub use audit::AuditScreen;
+pub use common_fields::CommonFieldsScreen;
 pub use docs::DocsScreen;
 pub use flag_list::{FlagKind, FlagListScreen};
 pub use list::ListScreen;

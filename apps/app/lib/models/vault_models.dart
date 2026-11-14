@@ -201,11 +201,14 @@ class VaultData {
   final List<Entry> entries;
   final List<String> categories;
   final List<String> tags;
+  /// 常用资料：移动端不编辑，原样透传以免覆盖桌面端保存的数据
+  final List<dynamic> commonFields;
 
   VaultData({
     this.entries = const [],
     this.categories = const [],
     this.tags = const [],
+    this.commonFields = const [],
   });
 
   factory VaultData.fromJson(Map<String, dynamic> json) {
@@ -216,6 +219,7 @@ class VaultData {
           [],
       categories: (json['categories'] as List?)?.cast<String>() ?? [],
       tags: (json['tags'] as List?)?.cast<String>() ?? [],
+      commonFields: (json['common_fields'] as List?) ?? const [],
     );
   }
 
@@ -223,5 +227,6 @@ class VaultData {
         'entries': entries.map((e) => e.toJson()).toList(),
         'categories': categories,
         'tags': tags,
+        'common_fields': commonFields,
       };
 }

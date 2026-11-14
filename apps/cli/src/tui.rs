@@ -34,6 +34,7 @@ struct App {
     entries: Vec<model::Entry>,
     categories: Vec<String>,
     tags: Vec<String>,
+    common_fields: Vec<model::CommonField>,
     master_key: zeroize::Zeroizing<Vec<u8>>,
     vault_name: String,
     selected_index: usize,
@@ -58,6 +59,7 @@ impl App {
             entries: data.entries,
             categories: data.categories,
             tags: data.tags,
+            common_fields: data.common_fields,
             master_key,
             vault_name,
             selected_index: 0,
@@ -211,6 +213,7 @@ impl App {
             entries: self.entries.clone(),
             categories: self.categories.clone(),
             tags: self.tags.clone(),
+            common_fields: self.common_fields.clone(),
         };
         if let Err(e) = byte_pass_core::vault::save_vault(&self.vault_name, &data, &self.master_key) {
             eprintln!("警告: 自动保存失败 - {}", e);

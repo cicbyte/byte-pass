@@ -23,7 +23,7 @@ use crate::events::AppEvent;
 use crate::prefs::{Prefs, WindowRect};
 use crate::route::{Route, GROUPS, TOP_ITEMS};
 use crate::screens::{
-    AuditScreen, DocsScreen, FlagKind, FlagListScreen, ListScreen, MetaKind, MetaManagerScreen,
+    AuditScreen, CommonFieldsScreen, DocsScreen, FlagKind, FlagListScreen, ListScreen, MetaKind, MetaManagerScreen,
     SettingsScreen, TrashScreen, UnlockScreen,
 };
 use crate::screens::unlock::Mode as UnlockMode;
@@ -63,6 +63,7 @@ pub struct App {
     trash: Option<Entity<TrashScreen>>,
     categories: Option<Entity<MetaManagerScreen>>,
     tags: Option<Entity<MetaManagerScreen>>,
+    common: Option<Entity<CommonFieldsScreen>>,
     docs: Option<Entity<DocsScreen>>,
     settings: Option<Entity<SettingsScreen>>,
     subs: Vec<Subscription>,
@@ -138,6 +139,7 @@ impl App {
             trash: None,
             categories: None,
             tags: None,
+            common: None,
             docs: None,
             settings: None,
             subs,
@@ -280,6 +282,7 @@ impl App {
         self.trash = None;
         self.categories = None;
         self.tags = None;
+        self.common = None;
     }
 
     fn on_event(&mut self, ev: &AppEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -441,6 +444,19 @@ impl App {
             this.on_event(ev, window, cx);
         }));
         *cache = Some(s.clone());
+        s
+    }
+
+    fn common_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<CommonFieldsScreen> {
+        if let Some(s) = &self.common {
+            return s.clone();
+        }
+        let state = self.state.clone();
+        let s = cx.new(|cx| CommonFieldsScreen::new(state, window, cx));
+        self.subs.push(cx.subscribe_in(&s, window, |this, _, ev, window, cx| {
+            this.on_event(ev, window, cx);
+        }));
+        self.common = Some(s.clone());
         s
     }
 
@@ -898,6 +914,9 @@ impl App {
             }
             Route::Tags => {
                 div().id("tag-scroll").size_full().overflow_y_scroll().child(self.meta_screen(MetaKind::Tag, window, cx)).into_any_element()
+            }
+            Route::Common => {
+                div().id("common-scroll").size_full().overflow_y_scroll().child(self.common_screen(window, cx)).into_any_element()
             }
             Route::Docs => {
                 div().size_full().child(self.docs_screen(window, cx)).into_any_element()

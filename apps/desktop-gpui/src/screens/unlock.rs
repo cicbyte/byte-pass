@@ -155,6 +155,7 @@ impl UnlockScreen {
                     v.entries = res.data.entries;
                     v.categories = res.data.categories;
                     v.tags = res.data.tags;
+                    v.common_fields = res.data.common_fields;
                     v.master_key = Some(res.master_key);
                     v.is_locked = false;
                     v.record_activity();
@@ -241,6 +242,7 @@ impl UnlockScreen {
                         v.entries = data.entries;
                         v.categories = data.categories;
                         v.tags = data.tags;
+                        v.common_fields = data.common_fields;
                         v.master_key = Some(zeroize::Zeroizing::new(key));
                         v.is_locked = false;
                         v.record_activity();

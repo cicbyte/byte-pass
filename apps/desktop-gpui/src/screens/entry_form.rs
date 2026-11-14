@@ -30,6 +30,8 @@ pub struct EntryEditor {
     entry_id: Option<String>,
     title: Entity<InputState>,
     username: Entity<InputState>,
+    /// 用户名输入框 + 常用资料前缀联想
+    user_suggest: Entity<PrefixSuggest>,
     password: Entity<InputState>,
     url: Entity<InputState>,
     totp: Entity<InputState>,
@@ -103,6 +105,7 @@ impl EntryEditor {
         };
         let title = cx.new(|cx| InputState::new(window, cx).placeholder("标题，如 GitHub"));
         let username = cx.new(|cx| InputState::new(window, cx).placeholder("用户名 / 邮箱"));
+        let user_suggest = cx.new(|cx| PrefixSuggest::new(state.clone(), username.clone(), window, cx));
         let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("密码"));
         let url = cx.new(|cx| InputState::new(window, cx).placeholder("https://"));
         let totp = cx.new(|cx| InputState::new(window, cx).placeholder("Base32 密钥或 otpauth:// URI"));
@@ -158,6 +161,7 @@ impl EntryEditor {
             entry_id,
             title,
             username,
+            user_suggest,
             password,
             url,
             totp,
@@ -615,7 +619,7 @@ impl Render for EntryEditor {
         let archived = entry.as_ref().map(|e| e.archived).unwrap_or(false);
 
         let title_input = cx.new(|cx| TextInput::new(self.title.clone(), window, cx));
-        let user_input = cx.new(|cx| TextInput::new(self.username.clone(), window, cx));
+        let user_input = self.user_suggest.clone();
         let pass_input = cx.new(|cx| TextInput::new(self.password.clone(), window, cx).mask_toggle());
         let url_input = cx.new(|cx| TextInput::new(self.url.clone(), window, cx));
         let totp_input = cx.new(|cx| TextInput::new(self.totp.clone(), window, cx));

@@ -101,6 +101,7 @@ pub fn cmd_shell(vault_name: &Option<String>) -> Result<(), Box<dyn std::error::
                 entries: Vec::new(),
                 categories: Vec::new(),
                 tags: Vec::new(),
+                common_fields: Vec::new(),
             };
             key = zeroize::Zeroizing::new(Vec::new());
             match super::read_password("重新输入主密码: ") {

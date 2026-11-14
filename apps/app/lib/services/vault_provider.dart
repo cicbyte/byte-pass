@@ -514,7 +514,7 @@ class VaultProvider extends ChangeNotifier with WidgetsBindingObserver {
     for (final t in local.tags) {
       if (!tags.contains(t)) tags.add(t);
     }
-    return VaultData(entries: entries, categories: categories, tags: tags);
+    return VaultData(entries: entries, categories: categories, tags: tags, commonFields: pulled.commonFields);
   }
 
   /// 推送本地修改（需已用主密码解锁；用主密钥 + 新随机 nonce 重新加密，推回当前库）

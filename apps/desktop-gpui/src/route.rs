@@ -14,6 +14,7 @@ pub enum Route {
     Trash,
     Categories,
     Tags,
+    Common,
     Docs,
     Settings,
 }
@@ -46,6 +47,7 @@ pub const GROUPS: [(&str, &[NavItem]); 3] = [
         &[
             NavItem { key: "/categories", label: "分类管理", icon: IconName::FolderTree },
             NavItem { key: "/tags", label: "标签管理", icon: IconName::Tags },
+            NavItem { key: "/common", label: "常用资料", icon: IconName::IdCard },
         ],
     ),
     (
@@ -84,6 +86,7 @@ impl Route {
             "/tools" => Route::Tools,
             "/categories" => Route::Categories,
             "/tags" => Route::Tags,
+            "/common" => Route::Common,
             "/docs" => Route::Docs,
             "/settings" => Route::Settings,
             _ => Route::List,
@@ -102,6 +105,7 @@ impl Route {
             Route::Tools => (Some("管理"), "工具箱"),
             Route::Categories => (Some("数据"), "分类管理"),
             Route::Tags => (Some("数据"), "标签管理"),
+            Route::Common => (Some("数据"), "常用资料"),
             Route::Docs => (Some("系统"), "文档"),
             Route::Settings => (Some("系统"), "设置"),
         }
@@ -118,6 +122,7 @@ impl Route {
             Route::Tools => "/tools",
             Route::Categories => "/categories",
             Route::Tags => "/tags",
+            Route::Common => "/common",
             Route::Docs => "/docs",
             Route::Settings => "/settings",
         }

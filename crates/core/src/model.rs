@@ -47,6 +47,52 @@ pub struct EntryInput {
     pub favorite: bool,
 }
 
+/// 常用资料类型（稳定存储值 + 中文展示名）
+pub const COMMON_FIELD_KINDS: [(&str, &str); 6] = [
+    ("username", "用户名"),
+    ("email", "邮箱"),
+    ("phone", "手机"),
+    ("name", "姓名"),
+    ("address", "地址"),
+    ("other", "其他"),
+];
+
+/// 常用资料类型展示名
+pub fn common_kind_label(kind: &str) -> &'static str {
+    COMMON_FIELD_KINDS
+        .iter()
+        .find(|(key, _)| *key == kind)
+        .map(|(_, label)| *label)
+        .unwrap_or("其他")
+}
+
+/// 常用资料：手机、邮箱、用户名、姓名、地址等，加密保存在保险库内。
+/// 条目表单输入前缀时据此联想；deleted 为软删除墓碑，供多端合并时传播删除。
+#[derive(Debug, Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct CommonField {
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub label: String,
+    pub value: String,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// 新增 / 编辑常用资料输入
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommonFieldInput {
+    pub kind: String,
+    #[serde(default)]
+    pub label: String,
+    pub value: String,
+}
+
 /// Vault 文件头（明文存储）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultHeader {
@@ -88,6 +134,9 @@ pub struct VaultData {
     pub categories: Vec<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// 常用资料（手机 / 邮箱 / 用户名等），旧保险库缺省为空
+    #[serde(default)]
+    pub common_fields: Vec<CommonField>,
 }
 
 /// 保险库注册条目（存储在 vaults.json 中）
@@ -183,4 +232,35 @@ pub struct SearchQuery {
     pub keyword: String,
     pub category: Option<String>,
     pub include_archived: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vault_data_without_common_fields_remains_compatible() {
+        // 旧版保险库明文没有 common_fields 字段：按缺省空列表解析
+        let legacy: VaultData =
+            serde_json::from_str(r#"{"entries":[],"categories":["工作"],"tags":["旧"]}"#).unwrap();
+        assert!(legacy.common_fields.is_empty());
+        assert_eq!(legacy.categories, vec!["工作"]);
+
+        // 新字段随 VaultData 一并序列化 / 反序列化
+        let mut data = legacy;
+        data.common_fields.push(CommonField {
+            id: "f1".into(),
+            kind: "phone".into(),
+            label: "工作".into(),
+            value: "13800138000".into(),
+            deleted: false,
+            created_at: 1,
+            updated_at: 2,
+        });
+        let json = serde_json::to_string(&data).unwrap();
+        let restored: VaultData = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.common_fields.len(), 1);
+        assert_eq!(restored.common_fields[0].value, "13800138000");
+        assert_eq!(restored.common_fields[0].kind, "phone");
+    }
 }

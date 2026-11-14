@@ -420,7 +420,7 @@ fn route_request(
                     }
 
                     // 重新加载到内存
-                    let (data, key) = {
+                    let (data, key, has_common_fields) = {
                         let mut vs = match state.vault.lock() {
                             Ok(v) => v,
                             Err(_) => return respond_json(request, 500, &json!({"error": "状态错误"})),
@@ -437,9 +437,14 @@ fn route_request(
                                         // 解析 VaultData
                                         let vd: byte_pass_core::model::VaultData =
                                             serde_json::from_slice(&plain)
-                                            .unwrap_or(byte_pass_core::model::VaultData { entries: Vec::new(), categories: Vec::new(), tags: Vec::new() });
+                                            .unwrap_or(byte_pass_core::model::VaultData { entries: Vec::new(), categories: Vec::new(), tags: Vec::new(), common_fields: Vec::new() });
+                                        // 旧版移动端不认识 common_fields，推送里没有该键：保留内存里的常用资料，
+                                        // 避免旧客户端一次同步把新功能数据清空；新客户端会显式带上该键（含空数组）。
+                                        let has_common_fields = serde_json::from_slice::<serde_json::Value>(&plain)
+                                            .ok()
+                                            .is_some_and(|v| v.get("common_fields").is_some());
                                         let k = mk.to_vec();
-                                        (vd, k)
+                                        (vd, k, has_common_fields)
                                     }
                                     Err(e) => {
                                         return respond_json(request, 500, &json!({"error": format!("解密失败: {}", e)}));
@@ -455,6 +460,9 @@ fn route_request(
                         vs.entries = data.entries;
                         vs.categories = data.categories;
                         vs.tags = data.tags;
+                        if has_common_fields {
+                            vs.common_fields = data.common_fields;
+                        }
                     }
 
                     app.notify_vault_replaced();

@@ -11,12 +11,14 @@ pub mod menu;
 pub mod select;
 pub mod select_single;
 pub mod slider;
+pub mod suggestions;
 pub mod tag_input;
 
 pub use menu::{MenuEntry, menu_popup, menu_rule};
 pub use select::{MultiSelect, SelectEvent, multi_select};
 pub use select_single::{SingleSelect, single_select};
 pub use slider::{SliderEvent, SliderState, slider, slider_fill};
+pub use suggestions::PrefixSuggest;
 pub use tag_input::{TagInput, TagInputEvent};
 
 use gpui_kit::assets::IconName;

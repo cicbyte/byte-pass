@@ -191,6 +191,7 @@ pub fn create_vault(name: &str, password: &str, hint: &str) -> Result<()> {
         entries: Vec::new(),
         categories: Vec::new(),
         tags: Vec::new(),
+        common_fields: Vec::new(),
     };
 
     // 序列化数据
@@ -254,6 +255,7 @@ fn parse_vault_data(plaintext: &[u8]) -> Result<VaultData> {
                 entries,
                 categories: Vec::new(),
                 tags: Vec::new(),
+                common_fields: Vec::new(),
             })
         }
     }
@@ -313,6 +315,18 @@ fn merge_with_disk(data: &VaultData, vault_file: &VaultFile, key: &[u8]) -> Vaul
     for t in disk.tags {
         if !merged.tags.contains(&t) {
             merged.tags.push(t);
+        }
+    }
+    for df in disk.common_fields {
+        match merged.common_fields.iter_mut().find(|f| f.id == df.id) {
+            // 旁路新增：其他客户端保存的常用资料，保留
+            None => merged.common_fields.push(df),
+            // 同 id：最近更新者胜（含软删除墓碑，删除可传播）
+            Some(f) => {
+                if df.updated_at > f.updated_at {
+                    *f = df;
+                }
+            }
         }
     }
     for de in disk.entries {
@@ -652,6 +666,10 @@ mod tests {
             ],
             categories: vec!["工作".into()],
             tags: vec!["t1".into()],
+            common_fields: vec![
+                CommonField { id: "f1".into(), kind: "email".into(), label: "个人".into(), value: "mem@example.com".into(), deleted: false, created_at: 1, updated_at: 100 },
+                CommonField { id: "f2".into(), kind: "phone".into(), label: "".into(), value: "13800000000".into(), deleted: false, created_at: 1, updated_at: 50 },
+            ],
         };
         let disk = VaultData {
             entries: vec![
@@ -661,6 +679,11 @@ mod tests {
             ],
             categories: vec!["生活".into()],
             tags: vec!["t2".into()],
+            common_fields: vec![
+                CommonField { id: "f1".into(), kind: "email".into(), label: "旧".into(), value: "old@example.com".into(), deleted: false, created_at: 1, updated_at: 60 },
+                CommonField { id: "f2".into(), kind: "phone".into(), label: "".into(), value: "13800000000".into(), deleted: true, created_at: 1, updated_at: 90 },
+                CommonField { id: "f3".into(), kind: "username".into(), label: "旁路".into(), value: "disk-user".into(), deleted: false, created_at: 1, updated_at: 70 },
+            ],
         };
         let disk_file = encrypted_disk(&disk, &key);
 
@@ -681,13 +704,19 @@ mod tests {
         assert!(merged.tags.contains(&"t1".to_string()));
         assert!(merged.tags.contains(&"t2".to_string()));
         assert_eq!(merged.entries.len(), 4);
+        // 常用资料：同 id 最近更新者胜（含删除墓碑），单侧新增保留
+        let field = |id: &str| merged.common_fields.iter().find(|f| f.id == id).unwrap();
+        assert_eq!(field("f1").value, "mem@example.com");
+        assert!(field("f2").deleted, "盘上较新的删除应胜过内存旧值");
+        assert_eq!(field("f3").value, "disk-user");
+        assert_eq!(merged.common_fields.len(), 3);
     }
 
     /// 盘上文件解不开（密钥不符/损坏）：退回整库覆盖行为，不 panic
     #[test]
     fn test_merge_with_disk_undecryptable_falls_back() {
         let key = [7u8; 32];
-        let mem = VaultData { entries: vec![entry("a", "A", 1, false)], categories: vec![], tags: vec![] };
+        let mem = VaultData { entries: vec![entry("a", "A", 1, false)], categories: vec![], tags: vec![], common_fields: vec![] };
         let disk_file = encrypted_disk(&mem, &[9u8; 32]); // 用别的钥匙加密
         let merged = merge_with_disk(&mem, &disk_file, &key);
         assert_eq!(merged.entries.len(), 1);
