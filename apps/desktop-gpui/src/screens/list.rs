@@ -11,6 +11,7 @@ use byte_pass_core::model::{Entry, SearchQuery};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -21,6 +22,132 @@ use crate::state::AppState;
 use crate::style::*;
 use crate::widgets::form::*;
 use crate::widgets::*;
+
+/// 卡片 / 列表共用的收藏钮：28×28 命中区、悬停描边、按下反馈、轻提示
+fn favorite_button(
+    p: &Palette,
+    id: SharedString,
+    favorite: bool,
+    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+) -> Stateful<Div> {
+    let (bg, fg, border) = if favorite {
+        (p.warning_bg, p.warning, p.warning.opacity(0.35))
+    } else {
+        (hsla(0., 0., 0., 0.), p.text_tertiary, hsla(0., 0., 0., 0.))
+    };
+    let (hbg, hfg, hborder) = if favorite {
+        (p.warning_bg, p.warning, p.warning.opacity(0.55))
+    } else {
+        (p.bg_input, p.text_primary, p.primary_border)
+    };
+    let (abg, afg) = if favorite {
+        (p.warning_bg, p.warning)
+    } else {
+        (p.primary_bg, p.primary)
+    };
+    div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded(px(RAD_SM))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .text_color(fg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(hbg).text_color(hfg).border_color(hborder))
+        .active(move |s| s.bg(abg).text_color(afg))
+        .tooltip(move |window, cx| {
+            Tooltip::new(if favorite { "取消收藏" } else { "收藏" }).build(window, cx)
+        })
+        .child(icon(if favorite { IconName::StarFill } else { IconName::Star }, 15.))
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            on_click(window, cx);
+        })
+}
+
+/// 列表行右侧的紧凑图标动作钮：同款 28×28 命中区 + 悬停 / 按下反馈 + 轻提示
+fn row_icon_button(
+    p: &Palette,
+    id: SharedString,
+    icon_name: IconName,
+    tooltip: &'static str,
+    enabled: bool,
+    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+) -> Stateful<Div> {
+    let mut button = div()
+        .id(id)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(28.))
+        .rounded(px(RAD_SM))
+        .border_1()
+        .border_color(hsla(0., 0., 0., 0.))
+        .text_color(p.text_tertiary)
+        .child(icon(icon_name, 14.));
+    if enabled {
+        button = button
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.bg_input).text_color(p.primary).border_color(p.primary_border))
+            .active(move |s| s.bg(p.primary_bg).text_color(p.primary))
+            .tooltip(move |window, cx| Tooltip::new(tooltip).build(window, cx))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                on_click(window, cx);
+            });
+    } else {
+        button = button.opacity(0.35).cursor_not_allowed();
+    }
+    button
+}
+
+/// 卡片底部的带文字复制动作：等宽铺满、悬停主色描边、按下主色浅底
+fn copy_button(
+    p: &Palette,
+    id: SharedString,
+    label: &'static str,
+    enabled: bool,
+    on_click: Rc<dyn Fn(&mut Window, &mut App)>,
+) -> Stateful<Div> {
+    let mut button = div()
+        .id(id)
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(5.))
+        .h(px(30.))
+        .px(px(8.))
+        .rounded(px(RAD_MD))
+        .border_1()
+        .border_color(p.border_light)
+        .bg(p.bg_input)
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.text_secondary);
+    if enabled {
+        button = button
+            .cursor_pointer()
+            .hover(move |s| s.bg(p.bg_surface).border_color(p.primary_border).text_color(p.primary))
+            .active(move |s| s.bg(p.primary_bg).border_color(p.primary).text_color(p.primary))
+            .child(icon(IconName::Copy, 13.))
+            .child(text(label))
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                on_click(window, cx);
+            });
+    } else {
+        button = button.opacity(0.42).cursor_not_allowed().child(icon(IconName::Copy, 13.)).child(text(label));
+    }
+    button
+}
 
 /// 视图记忆文件（数据目录下，键名对齐 Tauri 版 bp-list-view）
 fn view_pref_path() -> std::path::PathBuf {
@@ -252,30 +379,83 @@ impl ListScreen {
     }
 
     fn entry_card(&self, p: &Palette, ix: usize, e: &Entry, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = e.id.clone();
         let favorite = e.favorite;
         let has_totp = !e.totp_secret.is_empty();
         let user = e.username.clone();
         let pass = e.password.clone();
+        let can_copy_user = !user.trim().is_empty();
+        let can_copy_pass = !pass.is_empty();
         let hover = self.hover_card == Some(ix);
-        let mut chips = div().flex().flex_wrap().gap_1();
-        if !e.category.is_empty() {
-            chips = chips.child(tag(p, format!("chip-c-{ix}"), e.category.clone(), true));
-        }
+        let fav_click = cb0(cx, {
+            let id = e.id.clone();
+            move |this, _window, cx| this.toggle_favorite(&id, cx)
+        });
+        let user_click = cb0(cx, {
+            let user = user.clone();
+            move |_this, window, cx| {
+                clipboard::copy(&user, 20);
+                toast(window, cx, Toast::Success, "已复制用户名");
+            }
+        });
+        let pass_click = cb0(cx, {
+            let pass = pass.clone();
+            move |_this, window, cx| {
+                clipboard::copy(&pass, 20);
+                toast(window, cx, Toast::Success, "已复制密码");
+            }
+        });
+
+        // 元信息区始终占满剩余高度（最多两行标签），空分类给「未分类」占位，卡片高度固定不塌陷
+        let mut chips = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_wrap()
+            .items_start()
+            .gap_1()
+            .overflow_hidden();
+        let category = if e.category.trim().is_empty() {
+            "未分类".to_string()
+        } else {
+            e.category.clone()
+        };
+        chips = chips.child(tag(p, format!("chip-c-{ix}"), category, true));
         if has_totp {
             chips = chips.child(
                 div()
+                    .id(format!("chip-totp-{ix}"))
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .h(px(18.))
-                    .px(px(6.))
+                    .gap(px(4.))
+                    .h(px(22.))
+                    .px(px(7.))
                     .rounded(px(RAD_SM))
                     .bg(p.primary_bg)
-                    .child(text("TOTP").text_size(px(10.)).text_color(p.primary)),
+                    .text_color(p.primary)
+                    .child(icon(IconName::ShieldCheck, 11.))
+                    .child(text("TOTP").text_size(px(10.)).font_weight(FontWeight::MEDIUM)),
             );
         }
-        for t in e.tags.iter().take(2) {
-            chips = chips.child(tag(p, format!("chip-t-{ix}-{t}"), t.clone(), true));
+        for (ti, t) in e.tags.iter().take(2).enumerate() {
+            chips = chips.child(tag(p, format!("chip-t-{ix}-{ti}"), t.clone(), true));
+        }
+        if e.tags.len() > 2 {
+            chips = chips.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .h(px(22.))
+                    .px(px(6.))
+                    .rounded(px(RAD_SM))
+                    .border_1()
+                    .border_color(p.border_light)
+                    .bg(p.bg_input)
+                    .text_size(px(11.))
+                    .text_color(p.text_tertiary)
+                    .child(text(format!("+{}", e.tags.len() - 2))),
+            );
         }
 
         div()
@@ -283,11 +463,13 @@ impl ListScreen {
             .flex()
             .flex_col()
             .gap_2()
-            .p_4()
+            .h(px(160.))
+            .p_3()
             .rounded(px(RAD_LG))
             .border_1()
             .border_color(if hover { p.primary_border } else { p.border_light })
             .bg(p.bg_elevated)
+            .when(hover, |d| d.shadow(p.shadow_md()))
             .cursor_pointer()
             .on_hover(cx.listener(move |this, hov: &bool, _, cx| {
                 this.hover_card = (*hov).then_some(ix);
@@ -308,8 +490,10 @@ impl ListScreen {
                     this.open_editor(Some(e.clone()), window, cx);
                 }
             }))
+            // 头部：标题 + 用户名（固定高度保持栅格对齐），右上角独立收藏钮
             .child(
                 div()
+                    .h(px(38.))
                     .flex()
                     .items_start()
                     .justify_between()
@@ -320,63 +504,78 @@ impl ListScreen {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(text(e.title.clone()).text_size(px(14.)).font_weight(FontWeight::MEDIUM).text_color(p.text_primary))
+                            .gap(px(2.))
+                            .child(
+                                text(e.title.clone())
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(p.text_primary),
+                            )
                             .when(!e.username.is_empty(), |d| {
-                                d.child(ellipsis(e.username.clone()).text_size(px(12.)).text_color(p.text_secondary))
+                                d.child(
+                                    text(e.username.clone())
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .text_color(p.text_secondary),
+                                )
                             }),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .id(format!("fav-{ix}"))
-                                    .cursor_pointer()
-                                    .child(icon(IconName::Star, 14.).text_color(if favorite { p.warning } else { p.text_disabled }))
-                                    .on_mouse_down(MouseButton::Left, cx.listener({
-                                        let id = id.clone();
-                                        move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.toggle_favorite(&id, cx);
-                                        }
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .id(format!("cu-{ix}"))
-                                    .cursor_pointer()
-                                    .child(icon(IconName::User, 13.).text_color(p.text_disabled))
-                                    .hover(|s| s.text_color(p.primary))
-                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        clipboard::copy(&user, 20);
-                                        toast(window, cx, Toast::Success, "已复制用户名");
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .id(format!("cp-{ix}"))
-                                    .cursor_pointer()
-                                    .child(icon(IconName::KeyRound, 13.).text_color(p.text_disabled))
-                                    .hover(|s| s.text_color(p.primary))
-                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        clipboard::copy(&pass, 20);
-                                        toast(window, cx, Toast::Success, "已复制密码");
-                                    }),
-                            ),
-                    ),
+                    .child(favorite_button(p, SharedString::from(format!("fav-{ix}")), favorite, fav_click)),
             )
             .child(chips)
+            // 底部快捷动作：带文字、完整命中区、悬停描边与按下反馈
+            .child(
+                div()
+                    .h(px(32.))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(copy_button(
+                        p,
+                        SharedString::from(format!("cu-{ix}")),
+                        "复制用户名",
+                        can_copy_user,
+                        user_click,
+                    ))
+                    .child(copy_button(
+                        p,
+                        SharedString::from(format!("cp-{ix}")),
+                        "复制密码",
+                        can_copy_pass,
+                        pass_click,
+                    )),
+            )
     }
 
     fn entry_row(&self, p: &Palette, ix: usize, e: &Entry, cx: &mut Context<Self>) -> impl IntoElement {
         let e2 = e.clone();
-        let id = e.id.clone();
-        let user = e.username.clone();
-        let pass = e.password.clone();
+        let favorite = e.favorite;
+        let can_copy_user = !e.username.trim().is_empty();
+        let can_copy_pass = !e.password.is_empty();
+        let row_hover_bg = p.bg_input;
+        let fav_click = cb0(cx, {
+            let id = e.id.clone();
+            move |this, _window, cx| this.toggle_favorite(&id, cx)
+        });
+        let user_click = cb0(cx, {
+            let user = e.username.clone();
+            move |_this, window, cx| {
+                clipboard::copy(&user, 20);
+                toast(window, cx, Toast::Success, "已复制用户名");
+            }
+        });
+        let pass_click = cb0(cx, {
+            let pass = e.password.clone();
+            move |_this, window, cx| {
+                clipboard::copy(&pass, 20);
+                toast(window, cx, Toast::Success, "已复制密码");
+            }
+        });
         div()
             .id(format!("row-{ix}"))
             .flex()
@@ -387,6 +586,7 @@ impl ListScreen {
             .rounded(px(RAD_MD))
             .border_b_1()
             .border_color(p.border_light)
+            .hover(move |s| s.bg(row_hover_bg))
             .cursor_pointer()
             .child(icon(IconName::KeyRound, 14.).text_color(p.text_tertiary))
             .child(ellipsis(e.title.clone()).w(px(180.)).text_size(px(13.)).text_color(p.text_primary))
@@ -395,42 +595,29 @@ impl ListScreen {
                 div()
                     .flex()
                     .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id(format!("rfav-{ix}"))
-                            .cursor_pointer()
-                            .child(icon(IconName::Star, 13.).text_color(if e.favorite { p.warning } else { p.text_disabled }))
-                            .on_mouse_down(MouseButton::Left, cx.listener({
-                                let id = id.clone();
-                                move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.toggle_favorite(&id, cx);
-                                }
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id(format!("rcu-{ix}"))
-                            .cursor_pointer()
-                            .child(icon(IconName::Copy, 13.).text_color(p.text_disabled))
-                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                cx.stop_propagation();
-                                clipboard::copy(&user, 20);
-                                toast(window, cx, Toast::Success, "已复制用户名");
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id(format!("rcp-{ix}"))
-                            .cursor_pointer()
-                            .child(icon(IconName::KeyRound, 13.).text_color(p.text_disabled))
-                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                cx.stop_propagation();
-                                clipboard::copy(&pass, 20);
-                                toast(window, cx, Toast::Success, "已复制密码");
-                            }),
-                    ),
+                    .gap(px(4.))
+                    .child(favorite_button(
+                        p,
+                        SharedString::from(format!("rfav-{ix}")),
+                        favorite,
+                        fav_click,
+                    ))
+                    .child(row_icon_button(
+                        p,
+                        SharedString::from(format!("rcu-{ix}")),
+                        IconName::Copy,
+                        "复制用户名",
+                        can_copy_user,
+                        user_click,
+                    ))
+                    .child(row_icon_button(
+                        p,
+                        SharedString::from(format!("rcp-{ix}")),
+                        IconName::Copy,
+                        "复制密码",
+                        can_copy_pass,
+                        pass_click,
+                    )),
             )
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
