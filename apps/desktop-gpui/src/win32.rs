@@ -48,7 +48,9 @@ mod imp {
     use gpui_kit::Window;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::core::{w, PCWSTR};
-    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows::Win32::Foundation::{
+        CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    };
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GdiFlush,
     };
@@ -772,19 +774,31 @@ mod imp {
         }
     }
 
+    /// 本进程持有的单实例互斥体句柄（存整数避免 HANDLE 的平台线程安全约束）。
+    /// 句柄故意不关闭，确保命名内核对象在本进程整个生命周期内一直存在。
+    static INSTANCE_MUTEX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+    /// 单实例闸门：抢到命名互斥体返回 true；已有实例则尝试唤醒它并返回 false。
     pub fn single_instance() -> bool {
         unsafe {
-            let Ok(mutex) = CreateMutexW(None, true, w!("Local\\byte-pass-desktop-gpui")) else { return true };
+            let mutex = match CreateMutexW(None, false, w!("Local\\byte-pass-desktop-gpui")) {
+                Ok(handle) => handle,
+                Err(e) => {
+                    // 无法确认互斥体状态时宁可拒绝启动，也不冒险放行第二个实例。
+                    eprintln!("[byte-pass] 单实例互斥体创建失败，拒绝启动：{e}");
+                    return false;
+                }
+            };
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                // 主窗口标题固定是 byte-pass（悬浮窗 / 弹幕窗标题不同，不会误中）
+                let _ = CloseHandle(mutex);
+                // 主窗口标题固定是 byte-pass（快速搜索/添加等独立窗口标题不同，不会误中）
                 if let Ok(other) = FindWindowW(PCWSTR::null(), w!("byte-pass")) {
-                    let _ = ShowWindow(other, SW_RESTORE);
-                    let _ = SetForegroundWindow(other);
+                    // 已有实例可能被最小化或藏进托盘，先恢复显示再置前
+                    show(other.0 as Hwnd, true);
                 }
                 return false;
             }
-            // 不关句柄：互斥对象随本进程结束才消失（HANDLE 不需要显式持有）
-            let _ = mutex;
+            let _ = INSTANCE_MUTEX.set(mutex.0 as usize);
             true
         }
     }
@@ -956,5 +970,38 @@ mod tests {
         assert!(!is_web_url("javascript:alert(1)"));
         assert!(!is_web_url("mailto:a@b.c"));
         assert!(!is_web_url(""));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn single_instance_rejects_second_process() {
+        if std::env::var_os("BP_INSTANCE_PROBE_CHILD").is_some() {
+            return;
+        }
+        // 首次调用：本进程持有命名互斥体；再次调用：同一命名对象已存在，必须拒绝。
+        assert!(super::single_instance(), "首个实例应成功取得单实例互斥体");
+        assert!(!super::single_instance(), "重复启动应被单实例闸门拒绝");
+        // 再起一个真实子进程，验证跨进程同样被拒绝（而不是只在同一进程内生效）。
+        let exe = std::env::current_exe().expect("无法定位当前测试进程");
+        let status = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "win32::tests::single_instance_child_probe",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("BP_INSTANCE_PROBE_CHILD", "1")
+            .status()
+            .expect("无法启动单实例探针子进程");
+        assert!(status.success(), "已有实例运行时，第二进程必须被拒绝并退出");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn single_instance_child_probe() {
+        if std::env::var_os("BP_INSTANCE_PROBE_CHILD").is_none() {
+            return;
+        }
+        assert!(!super::single_instance(), "子进程不应取得已被父进程持有的单实例互斥体");
     }
 }

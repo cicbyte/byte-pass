@@ -44,8 +44,9 @@ fn main() {
             init(cx);
             gpui_kit::component::set_locale("zh-CN");
 
-            // 单实例：已有实例在跑就把它唤到前台，自己退出。要在开数据目录之前做
-            if std::env::var_os("BP_SCENE").is_none() && !win32::single_instance() {
+            // 单实例：已有实例在跑就把它唤到前台，自己退出。要在开数据目录之前做；
+            // 不做任何环境变量豁免，否则测试/调试入口可能绕开互斥体造成多实例并存。
+            if !win32::single_instance() {
                 cx.quit();
                 return;
             }
